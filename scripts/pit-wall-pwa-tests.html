@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Pit Wall PWA tests</title></head>
+<body>
+  <h1>Pit Wall PWA tests</h1>
+  <pre id="results">Running...</pre>
+  <script type="module">
+    const results = document.querySelector("#results");
+    const assert = (condition, message) => {
+      if (!condition) throw new Error(message);
+    };
+    const waitFor = async (condition, message) => {
+      for (let i = 0; i < 200; i += 1) {
+        if (condition()) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error(message);
+    };
+
+    try {
+      const response = await fetch("../pit-wall.webmanifest");
+      assert(response.ok, "Manifest must be available");
+      const manifest = await response.json();
+      assert(manifest.display === "standalone"
+        && new URL(manifest.start_url, response.url).searchParams.get("app") === "pit-wall",
+      "The installed app must open Pit Wall in standalone mode");
+      for (const size of [192, 512]) {
+        const icon = manifest.icons.find((item) => item.sizes === `${size}x${size}`);
+        assert(icon && icon.type === "image/png", `Missing ${size}px PNG icon`);
+        const image = new Image();
+        image.src = new URL(icon.src, response.url).href;
+        await image.decode();
+        assert(image.naturalWidth === size && image.naturalHeight === size, `Invalid ${size}px icon`);
+      }
+
+      const frame = document.createElement("iframe");
+      frame.src = "../index.html?app=pit-wall";
+      document.body.append(frame);
+      await new Promise((resolve, reject) => {
+        frame.onload = resolve;
+        frame.onerror = reject;
+      });
+      await waitFor(() => frame.contentDocument.querySelector('[data-action="new-game"]'),
+        "Pit Wall did not mount from the app URL");
+      const doc = frame.contentDocument;
+      assert(doc.title === "Pit Wall" && doc.querySelector("#room-dialog").open && !doc.querySelector("#games-pit-wall").hidden
+        && doc.querySelector('meta[name="apple-mobile-web-app-capable"]').content === "yes"
+        && doc.querySelector('link[rel="apple-touch-icon"]'),
+      "The app URL and iOS metadata must open the Pit Wall interface");
+      assert("serviceWorker" in navigator && window.isSecureContext, "PWA tests require HTTPS or localhost");
+      const registration = await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("Offline cache did not install")), 20000)),
+      ]);
+      assert(registration.active, "Offline service worker must activate");
+      const cache = await caches.open("pit-wall-shell-v1");
+      const files = (await cache.keys()).map((request) => new URL(request.url).pathname);
+      assert(files.some((path) => path.endsWith("/index.html"))
+        && files.filter((path) => path.endsWith("-route.json")).length === 24
+        && files.filter((path) => path.endsWith("_Circuit_Trimmed.png")).length === 24
+        && !files.some((path) => path.endsWith("/assets/HoH-Blueprint-V4.png")),
+      "Offline cache must contain the game shell, all circuits and routes, but not unrelated site assets");
+      doc.querySelector(".pit-wall-exit").click();
+      assert(!doc.querySelector("#games-room-start").hidden
+        && doc.title === "House of Hedaux"
+        && !doc.querySelector('link[rel="manifest"]')
+        && !new URL(frame.contentWindow.location.href).searchParams.has("app"),
+      "Leaving Pit Wall must restore the normal Games Room URL");
+      doc.querySelector('a[href="#games-pit-wall"]').click();
+      assert(doc.querySelector('link[rel="manifest"]')
+        && new URL(frame.contentWindow.location.href).searchParams.get("app") === "pit-wall",
+        "Opening Pit Wall from the Games Room must expose an installable URL for iOS");
+      frame.remove();
+      results.textContent = "All Pit Wall PWA tests passed.";
+    } catch (error) {
+      results.textContent = `FAILED: ${error.stack || error.message}`;
+      console.error(error);
+    }
+  </script>
+</body>
+</html>

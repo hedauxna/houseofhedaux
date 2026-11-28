@@ -6,6 +6,25 @@
   <meta name="theme-color" content="#06264a">
   <meta name="description" content="Step inside the House of Hedaux: a family archive of memories, stories, and the rooms that hold them.">
   <title>House of Hedaux</title>
+  <script>
+    function setPitWallInstallMetadata(enabled) {
+      document.head.querySelectorAll("[data-pit-wall-install]").forEach((element) => element.remove());
+      if (!enabled) return;
+      for (const [tag, attributes] of [
+        ["meta", { name: "apple-mobile-web-app-capable", content: "yes" }],
+        ["meta", { name: "apple-mobile-web-app-status-bar-style", content: "black" }],
+        ["meta", { name: "apple-mobile-web-app-title", content: "Pit Wall" }],
+        ["link", { rel: "manifest", href: "pit-wall.webmanifest" }],
+        ["link", { rel: "apple-touch-icon", href: "assets/pit-wall-icon-180.png" }],
+      ]) {
+        const element = document.createElement(tag);
+        Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, value));
+        element.setAttribute("data-pit-wall-install", "");
+        document.head.append(element);
+      }
+    }
+    if (new URLSearchParams(location.search).get("app") === "pit-wall") setPitWallInstallMetadata(true);
+  </script>
   <style>
     :root {
       color-scheme: dark;
@@ -7086,6 +7105,7 @@
     const caseTimelineEntries = [...document.querySelectorAll("[data-case-timeline]")];
     const caseCountElements = [...document.querySelectorAll("[data-case-count]")];
     const caseEmptyState = document.querySelector("[data-case-empty]");
+    const siteTitle = document.title;
 
     function caseCategories(caseElement) {
       return (caseElement.dataset.caseCategories || "").split(/\s+/).filter(Boolean);
@@ -7120,6 +7140,32 @@
       roomDialog.showModal();
       dialogContent.scrollTop = 0;
       dialogContent.scrollLeft = 0;
+    }
+
+    function showGamesPage(selectedPage) {
+      gamesRoomPages.forEach((page) => {
+        page.hidden = page !== selectedPage;
+      });
+      dialogTitle.textContent = selectedPage.dataset.gamesTitle;
+      dialogContent.scrollTop = 0;
+      dialogContent.scrollLeft = 0;
+
+      const url = new URL(location.href);
+      if (selectedPage.dataset.gamesPage === "pit-wall") {
+        document.title = "Pit Wall";
+        setPitWallInstallMetadata(true);
+        url.searchParams.set("app", "pit-wall");
+        if ("serviceWorker" in navigator && window.isSecureContext) {
+          navigator.serviceWorker.register("./pit-wall-sw.js").catch((error) => {
+            console.error("Could not enable Pit Wall offline support.", error);
+          });
+        }
+      } else {
+        document.title = siteTitle;
+        setPitWallInstallMetadata(false);
+        url.searchParams.delete("app");
+      }
+      history.replaceState(history.state, "", url);
     }
 
     dialogContent.addEventListener("click", (event) => {
@@ -7160,12 +7206,7 @@
       }
 
       event.preventDefault();
-      gamesRoomPages.forEach((page) => {
-        page.hidden = page !== selectedPage;
-      });
-      dialogTitle.textContent = selectedPage.dataset.gamesTitle;
-      dialogContent.scrollTop = 0;
-      dialogContent.scrollLeft = 0;
+      showGamesPage(selectedPage);
     });
 
     caseFilterButtons.forEach((button) => {
@@ -7211,6 +7252,21 @@
         roomDialog.close();
       }
     });
+
+    roomDialog.addEventListener("close", () => {
+      document.title = siteTitle;
+      setPitWallInstallMetadata(false);
+      const url = new URL(location.href);
+      if (url.searchParams.get("app") === "pit-wall") {
+        url.searchParams.delete("app");
+        history.replaceState(history.state, "", url);
+      }
+    });
+
+    if (new URLSearchParams(location.search).get("app") === "pit-wall") {
+      enterRoom("gamesroom");
+      showGamesPage(gamesRoomPages.find((page) => page.dataset.gamesPage === "pit-wall"));
+    }
   </script>
   <script type="module">
     const pitWallRoot = document.querySelector("[data-pit-wall-root]");
