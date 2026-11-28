@@ -4,9 +4,10 @@ import { DEFAULT_BALANCE, DISCOVERY_PACE_FIELDS, createBalance } from "./pit-wal
 import { mountBalancePanel } from "./pit-wall-balance-panel.js";
 import { createPracticeClassification, advancePracticeClassification, practiceClassification } from "./practice-classification.js";
 import { createSprintRace, advanceSprintRace, sprintClassification, SPRINT_POINTS, GRAND_PRIX_POINTS } from "./sprint-race.js";
+import { advanceWeather, createSessionWeather, timeToWeatherStep, trackCondition, validSessionWeather, weatherForecast } from "./pit-wall-weather.js";
 import {
   PRACTICE_DURATION, SPRINT_QUALIFYING_DURATION, MINIMUM_LAPS, createPracticeSession, advancePracticeSession, fuelPerLap,
-  formatSessionTime, formatLapTime, setDriverMode, callToPit, cancelPitCall, parkPracticeSession, sendPracticeOut,
+  formatSessionTime, formatLapTime, setDriverMode, callToPit, cancelPitCall, parkPracticeSession, sendPracticeOut, engineCondition, engineFailureRisk, updateLapTarget,
 } from "./practice-session.js";
 
 /**
@@ -15,16 +16,16 @@ import {
  */
 
 const DRIVERS = [
-  { name: "Aria Vale", strengths: ["Qualifying pace", "Technical feedback"], weakness: "Tyre management" },
-  { name: "Marcus Bell", strengths: ["Racecraft", "Wet conditions"], weakness: "Qualifying pace" },
-  { name: "Sofia Moretti", strengths: ["Consistency", "Tyre management"], weakness: "Aggressive overtakes" },
-  { name: "Kai Nakamura", strengths: ["Quick starts", "Adaptability"], weakness: "Technical feedback" },
-  { name: "Amara Okafor", strengths: ["Braking", "Racecraft"], weakness: "Wet conditions" },
-  { name: "Leo Andersson", strengths: ["Technical feedback", "Consistency"], weakness: "Quick starts" },
-  { name: "Maya Rios", strengths: ["Wet conditions", "Adaptability"], weakness: "Tyre management" },
-  { name: "Theo Laurent", strengths: ["Qualifying pace", "Braking"], weakness: "Consistency" },
-  { name: "Nina Petrov", strengths: ["Tyre management", "Quick starts"], weakness: "Qualifying pace" },
-  { name: "Elias Mercer", strengths: ["Aggressive overtakes", "Technical feedback"], weakness: "Braking" },
+  { name: "Aria Vale", colour: "#f4a8ba", strengths: ["Qualifying pace", "Technical feedback"], weakness: "Tyre management" },
+  { name: "Marcus Bell", colour: "#f2ae72", strengths: ["Racecraft", "Wet conditions"], weakness: "Qualifying pace" },
+  { name: "Sofia Moretti", colour: "#c5a6f2", strengths: ["Consistency", "Tyre management"], weakness: "Aggressive overtakes" },
+  { name: "Kai Nakamura", colour: "#6bd4ec", strengths: ["Quick starts", "Adaptability"], weakness: "Technical feedback" },
+  { name: "Amara Okafor", colour: "#f1d177", strengths: ["Braking", "Racecraft"], weakness: "Wet conditions" },
+  { name: "Leo Andersson", colour: "#a9c8f5", strengths: ["Technical feedback", "Consistency"], weakness: "Quick starts" },
+  { name: "Maya Rios", colour: "#78dfb9", strengths: ["Wet conditions", "Adaptability"], weakness: "Tyre management" },
+  { name: "Theo Laurent", colour: "#ef8b89", strengths: ["Qualifying pace", "Braking"], weakness: "Consistency" },
+  { name: "Nina Petrov", colour: "#e8a4ed", strengths: ["Tyre management", "Quick starts"], weakness: "Qualifying pace" },
+  { name: "Elias Mercer", colour: "#b8dc87", strengths: ["Aggressive overtakes", "Technical feedback"], weakness: "Braking" },
 ];
 
 const TEAMS = [
@@ -234,17 +235,18 @@ for (const item of DISCOVERIES.filter((discovery) => discovery.stat)) {
 }
 
 const SESSION_DURATION = 5000;
-function eligibleDiscoveries(postGrandPrix, exclude, owned, uniqueRewards) {
+function eligibleDiscoveries(postGrandPrix, exclude, owned, uniqueRewards, category = null) {
   return DISCOVERIES.filter((item) => {
-    if ((postGrandPrix && item.category === "weekend") || exclude.some((other) => other.id === item.id)) return false;
+    if ((category && item.category !== category) || (postGrandPrix && item.category === "weekend")
+      || exclude.some((other) => other.id === item.id)) return false;
     const existing = owned.find((other) => other.id === item.id);
     if (!item.stackable && (existing || uniqueRewards.has(item.id))) return false;
     return item.maxLevel == null || (existing ? existing.level : 0) < item.maxLevel;
   });
 }
 
-function drawDiscovery(postGrandPrix, exclude = [], owned = [], uniqueRewards = new Set(), balance = DEFAULT_BALANCE) {
-  const eligible = eligibleDiscoveries(postGrandPrix, exclude, owned, uniqueRewards);
+function drawDiscovery(postGrandPrix, exclude = [], owned = [], uniqueRewards = new Set(), balance = DEFAULT_BALANCE, category = null) {
+  const eligible = eligibleDiscoveries(postGrandPrix, exclude, owned, uniqueRewards, category);
   const weights = Object.entries(postGrandPrix ? balance.rewardWeights.afterGrandPrix : balance.rewardWeights.beforeGrandPrix);
   const available = weights.filter(([rarity, weight]) => weight > 0 && eligible.some((item) => item.rarity === rarity));
   const total = available.reduce((sum, [, weight]) => sum + weight, 0);
@@ -258,12 +260,12 @@ function drawDiscovery(postGrandPrix, exclude = [], owned = [], uniqueRewards = 
   return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
-function discoveryOffer(postGrandPrix, owned, uniqueRewards, balance = DEFAULT_BALANCE) {
+function discoveryOffer(postGrandPrix, owned, uniqueRewards, balance = DEFAULT_BALANCE, category = null) {
   const options = [];
   const weights = postGrandPrix ? balance.rewardWeights.afterGrandPrix : balance.rewardWeights.beforeGrandPrix;
-  while (options.length < 3 && eligibleDiscoveries(postGrandPrix, options, owned, uniqueRewards)
+  while (options.length < 3 && eligibleDiscoveries(postGrandPrix, options, owned, uniqueRewards, category)
     .some((item) => weights[item.rarity] > 0)) {
-    options.push(drawDiscovery(postGrandPrix, options, owned, uniqueRewards, balance));
+    options.push(drawDiscovery(postGrandPrix, options, owned, uniqueRewards, balance, category));
   }
   return options;
 }
@@ -303,21 +305,38 @@ function shortlist(pool) {
 }
 
 function portrait(driver) {
-  return `<span class="pit-wall-driver-portrait" aria-hidden="true">${driverInitials(driver)}</span>`;
+  return `<span class="pit-wall-driver-portrait" style="--identity-colour:${driver.colour}" aria-hidden="true">${driverInitials(driver)}</span>`;
 }
 
 function driverInitials(driver) {
   return driver.name.split(" ").map((part) => part[0]).join("");
 }
 
+function driverCode(driver) {
+  return driver.name.split(" ").at(-1).slice(0, 3).toUpperCase();
+}
+
+function identitySwatch(colour) {
+  return `<span class="pit-wall-identity-swatch" style="background-color:${colour}" aria-hidden="true"></span>`;
+}
+
+function markerStyle(entry) {
+  return `background-color:${entry.team.colour};--identity-colour:${entry.driver.colour}`;
+}
+
+function draftAttributes(ratings) {
+  return `<span class="pit-wall-draft-attributes" aria-label="Attributes">${Object.entries(ratings).map(([name, value]) =>
+    `<span class="pit-wall-draft-attribute"><span>${name}</span> <b>${value}</b></span>`).join("")}</span>`;
+}
+
 function classificationRows(entries) {
   const gap = (entry, reference) => entry.bestLap === null || !reference || entry === reference
     ? "—" : `+${((entry.bestLap - reference.bestLap) / 1000).toFixed(3)}s`;
   return entries.map((entry, index) => `
-    <li class="pit-wall-classification-row${entry.player ? " is-player" : ""}" role="row">
+    <li class="pit-wall-classification-row${entry.player ? " is-player" : ""}" role="row" tabindex="0" data-inspect-driver="${entry.driver.name}" aria-label="Inspect ${entry.driver.name}">
       <span class="pit-wall-classification-position" role="cell">${entry.bestLap === null ? "–" : `P${index + 1}`}</span>
-      <span class="pit-wall-classification-marker${entry.inPit ? " is-in-pit" : ""}" role="cell" style="background-color:${entry.team.colour}" aria-label="${entry.driver.name}, ${entry.team.name}${entry.inPit ? ", in pit" : ""}"${entry.inPit ? ' title="In pit"' : ""}>${driverInitials(entry.driver)}</span>
-      <strong class="pit-wall-classification-driver" role="cell">${entry.driver.name}</strong>
+      <span class="pit-wall-classification-marker${entry.inPit ? " is-in-pit" : ""}" role="cell" style="${markerStyle(entry)}" aria-label="${entry.driver.name}, ${entry.team.name}${entry.inPit ? ", in pit" : ""}"${entry.inPit ? ' title="In pit"' : ""}></span>
+      <strong class="pit-wall-classification-driver" role="cell" title="${entry.driver.name}">${driverCode(entry.driver)}</strong>
       <span class="pit-wall-classification-team" role="cell">${entry.team.name}</span>
       <span class="pit-wall-classification-tyre" role="cell">${tyreLabel(entry.currentTyre)}</span>
       <span class="pit-wall-classification-best${index === 0 && entry.bestLap !== null ? " is-fastest" : ""}" role="cell"${index === 0 && entry.bestLap !== null ? ` aria-label="Fastest lap of the session, ${formatLapTime(entry.bestLap)}"` : ""}>${formatLapTime(entry.bestLap)}</span>
@@ -350,10 +369,10 @@ function fastestRaceEntry(entries) {
 function raceRows(entries) {
   const fastest = fastestRaceEntry(entries);
   return entries.map((entry, index) => `
-    <li class="pit-wall-classification-row${entry.player ? " is-player" : ""}" data-race-driver="${entry.driver.name}" role="row">
+    <li class="pit-wall-classification-row${entry.player ? " is-player" : ""}" data-race-driver="${entry.driver.name}" data-inspect-driver="${entry.driver.name}" tabindex="0" aria-label="Inspect ${entry.driver.name}" role="row">
       <span class="pit-wall-classification-position" role="cell">P${index + 1}</span>
-      <span class="pit-wall-classification-marker" role="cell" style="background-color:${entry.team.colour}" aria-label="${entry.driver.name}, ${entry.team.name}">${driverInitials(entry.driver)}</span>
-      <strong class="pit-wall-classification-driver" role="cell">${entry.driver.name}</strong>
+      <span class="pit-wall-classification-marker" role="cell" style="${markerStyle(entry)}" aria-label="${entry.driver.name}, ${entry.team.name}"></span>
+      <strong class="pit-wall-classification-driver" role="cell" title="${entry.driver.name}">${driverCode(entry.driver)}</strong>
       <span class="pit-wall-classification-team" role="cell">${entry.team.name}</span>
       <span class="pit-wall-classification-tyre" data-race-tyre role="cell">${tyreLabel(entry.session.tyre)}</span>
       <span class="pit-wall-classification-best${entry === fastest ? " is-fastest" : ""}" data-race-best role="cell"${entry === fastest ? ` aria-label="Fastest lap of the session, ${formatLapTime(entry.bestLap)}"` : ""}>${formatLapTime(entry.bestLap)}</span>
@@ -375,8 +394,8 @@ function finalRaceTable(race) {
   return `<section class="pit-wall-final-classification" aria-label="Final Classification">
     <h4 id="pit-wall-review-title" tabindex="-1">Final Classification</h4>
     <table><thead><tr><th scope="col">Pos</th><th scope="col">Driver / Team</th><th scope="col">Time / Gap</th><th scope="col">Best</th><th scope="col">Pts</th></tr></thead>
-      <tbody>${entries.map((entry, index) => `<tr${entry.player ? ' class="is-player"' : ""}>
-        <td>P${index + 1}</td><td><span class="pit-wall-classification-marker" style="background-color:${entry.team.colour}">${driverInitials(entry.driver)}</span> <span class="pit-wall-result-person"><strong>${entry.driver.name}</strong><span>${entry.team.name} ${tyreLabel(entry.session.tyre)}</span></span></td>
+      <tbody>${entries.map((entry, index) => `<tr data-inspect-driver="${entry.driver.name}" tabindex="0" aria-label="Inspect ${entry.driver.name}"${entry.player ? ' class="is-player"' : ""}>
+        <td>P${index + 1}</td><td><span class="pit-wall-classification-marker" style="${markerStyle(entry)}" aria-hidden="true"></span> <span class="pit-wall-result-person"><strong>${entry.driver.name}</strong><span>${entry.team.name} ${tyreLabel(entry.session.tyre)}</span></span></td>
         <td>${entry.retired ? "DNF" : index === 0 ? formatRaceTime(entry.finishedAt) : raceGap(entry, entries[0])}</td>
         <td${entry === fastest ? ' class="is-fastest" aria-label="Fastest lap of the race"' : ""}>${formatLapTime(entry.bestLap)}</td><td>${entry.points}</td>
       </tr>`).join("")}</tbody></table>
@@ -385,12 +404,24 @@ function finalRaceTable(race) {
 
 function championshipTable(championship) {
   const entries = [...championship].sort((a, b) => b.points - a.points || a.order - b.order);
+  const teams = new Map();
+  for (const entry of championship) {
+    const standing = teams.get(entry.team.name) || { team: entry.team, points: 0, order: entry.order, player: false };
+    standing.points += entry.points;
+    standing.order = Math.min(standing.order, entry.order);
+    standing.player ||= entry.player;
+    teams.set(entry.team.name, standing);
+  }
+  const constructors = [...teams.values()].sort((a, b) => b.points - a.points || a.order - b.order);
   return `<section class="pit-wall-standings" aria-label="Championship Standings">
     <h4>Championship Standings</h4>
-    ${entries.length ? `<table><thead><tr><th scope="col">Pos</th><th scope="col">Driver / Team</th><th scope="col">Pts</th></tr></thead>
+    ${entries.length ? `<div class="pit-wall-standings-tables"><table aria-label="Drivers Championship"><thead><tr><th scope="col">Pos</th><th scope="col">Driver / Team</th><th scope="col">Pts</th></tr></thead>
       <tbody>${entries.map((entry, index) => `<tr${entry.player ? ' class="is-player"' : ""}>
-        <td>P${index + 1}</td><td><span class="pit-wall-classification-marker" style="background-color:${entry.team.colour}">${driverInitials(entry.driver)}</span> <span class="pit-wall-result-person"><strong>${entry.driver.name}</strong><span>${entry.team.name}</span></span></td><td>${entry.points}</td>
-      </tr>`).join("")}</tbody></table>` : '<p>No championship results yet.</p>'}
+        <td>P${index + 1}</td><td><span class="pit-wall-classification-marker" style="${markerStyle(entry)}" aria-hidden="true"></span> <span class="pit-wall-result-person"><strong>${entry.driver.name}</strong><span>${entry.team.name}</span></span></td><td>${entry.points}</td>
+      </tr>`).join("")}</tbody></table><table aria-label="Constructors Championship"><thead><tr><th scope="col">Pos</th><th scope="col">Team</th><th scope="col">Pts</th></tr></thead>
+      <tbody>${constructors.map((entry, index) => `<tr${entry.player ? ' class="is-player"' : ""}>
+        <td>P${index + 1}</td><td>${identitySwatch(entry.team.colour)}${entry.team.name}</td><td>${entry.points}</td>
+      </tr>`).join("")}</tbody></table></div>` : '<p>No championship results yet.</p>'}
   </section>`;
 }
 
@@ -476,6 +507,7 @@ class PitWallConsole {
           <main class="pit-wall-panel pit-wall-panel-centre">
             <div class="pit-wall-panel-header">
               <h3>Main</h3>
+              <span class="pit-wall-engineering-notice" role="status" aria-live="polite"></span>
             </div>
             <div class="pit-wall-panel-content pit-wall-track-display">
               <div class="pit-wall-placeholder-block pit-wall-track-placeholder">
@@ -514,12 +546,19 @@ class PitWallConsole {
           <div class="pit-wall-route-tools" hidden></div>
         </footer>
         ${this.routeDebugEnabled ? '<section id="pit-wall-balance-panel" class="pit-wall-balance-panel" aria-label="Developer balance panel" hidden></section>' : ""}
+        <dialog class="pit-wall-inspection" aria-labelledby="pit-wall-inspection-title"></dialog>
       </div>
     `;
 
     if (this.routeDebugEnabled) {
       mountBalancePanel(this.rootElement, this.balance, DISCOVERIES, () => {
         this.refreshBalanceUpgrades();
+        for (const [kind, ratings] of [["driver", this.balance.driverAttributes], ["team", this.balance.teamAttributes]]) {
+          this.rootElement.querySelectorAll(`[data-${kind}-index]`).forEach((card) => {
+            const name = card.querySelector(".pit-wall-driver-name").textContent;
+            card.querySelector(".pit-wall-draft-attributes").outerHTML = draftAttributes(ratings[name]);
+          });
+        }
         if (this.driver) this.renderProfile(this.rootElement.querySelector(".pit-wall-profile-status")?.textContent);
         if (this.weekendState) this.renderSession();
       }, () => {
@@ -574,6 +613,17 @@ class PitWallConsole {
   parseCareer(raw) {
     const save = JSON.parse(raw);
     const fail = () => { throw new Error("Invalid or unsupported career save"); };
+    if (save && save.version === 1 && save.balance && typeof save.balance === "object" && !Array.isArray(save.balance)) {
+      for (const key of ["driverAttributes", "teamAttributes", "identity"]) {
+        if (!Object.hasOwn(save.balance, key)) save.balance[key] = structuredClone(DEFAULT_BALANCE[key]);
+      }
+      if (!Object.hasOwn(save.balance, "weather")) save.balance.weather = structuredClone(DEFAULT_BALANCE.weather);
+      if (save.balance.lap && typeof save.balance.lap === "object" && !Array.isArray(save.balance.lap)) {
+        for (const key of ["punctureRiskConditionPercent", "punctureHazard"]) {
+          if (!Object.hasOwn(save.balance.lap, key)) save.balance.lap[key] = DEFAULT_BALANCE.lap[key];
+        }
+      }
+    }
     if (!save || save.version !== 1 || !Array.isArray(save.weekends) || !save.weekends.length
       || new Set(save.weekends).size !== save.weekends.length
       || !save.weekends.every((id) => WEEKENDS.some((weekend) => weekend.id === id))
@@ -594,7 +644,8 @@ class PitWallConsole {
       || !Number.isFinite(state.setup.fuel) || state.setup.fuel < .1 || state.setup.fuel > 100
       || (state.setup.mode && !Object.hasOwn(save.balance.modes, state.setup.mode))
       || !Number.isInteger(state.rerollsRemaining) || state.rerollsRemaining < 0
-      || !Number.isInteger(state.replacementsRemaining) || state.replacementsRemaining < 0) fail();
+      || !Number.isInteger(state.replacementsRemaining) || state.replacementsRemaining < 0
+      || (state.weather !== undefined && !validSessionWeather(state.weather))) fail();
     const validDiscovery = (item) => item && DISCOVERIES.some((base) => base.id === item.id)
       && (item.level === undefined || (Number.isInteger(item.level) && item.level > 0))
       && (item.amount === undefined || Number.isFinite(item.amount));
@@ -628,6 +679,21 @@ class PitWallConsole {
     save.permanentUpgrades = save.permanentUpgrades.map(canonicalDiscovery);
     save.weekendDiscoveries = save.weekendDiscoveries.map(canonicalDiscovery);
     state.options = state.options.map(canonicalDiscovery);
+    if (save.engines === undefined) save.engines = {};
+    if (save.aiDevelopment === undefined) save.aiDevelopment = {};
+    if (!save.engines || typeof save.engines !== "object" || Array.isArray(save.engines)
+      || !save.aiDevelopment || typeof save.aiDevelopment !== "object" || Array.isArray(save.aiDevelopment)) fail();
+    for (const driver of DRIVERS) {
+      const engine = save.engines[driver.name];
+      if (engine && (!Number.isFinite(engine.distance) || engine.distance < 0)) fail();
+      const development = save.aiDevelopment[driver.name];
+      if (development) {
+        if (![development.permanent, development.weekend].every(
+          (items) => Array.isArray(items) && items.every(validDiscovery))) fail();
+        development.permanent = development.permanent.map(canonicalDiscovery);
+        development.weekend = development.weekend.map(canonicalDiscovery);
+      }
+    }
     return save;
   }
 
@@ -640,9 +706,11 @@ class PitWallConsole {
       roundsCompleted: this.roundsCompleted, championship: this.championship,
       permanentUpgrades: this.permanentUpgrades, weekendDiscoveries: this.weekendDiscoveries,
       uniqueRewards: [...this.uniqueRewards], balance: this.balance,
+      engines: this.engines, aiDevelopment: this.aiDevelopment,
       state: {
         phase: state.phase, sessionIndex: state.sessionIndex, sessionResults: state.sessionResults,
         setup: state.setup, sprintGrid: state.sprintGrid, grandPrixGrid: state.grandPrixGrid,
+        weather: state.weather,
         options: state.options, rerollsRemaining: state.rerollsRemaining,
         replacementsRemaining: state.replacementsRemaining,
       },
@@ -670,11 +738,14 @@ class PitWallConsole {
     this.championship = save.championship;
     this.permanentUpgrades = save.permanentUpgrades;
     this.uniqueRewards = new Set(save.uniqueRewards);
+    this.engines = save.engines;
+    this.aiDevelopment = save.aiDevelopment;
     Object.assign(this.balance, save.balance);
     this.renderWeekend(this.seasonWeekends[this.currentRoundIndex]);
     this.weekendDiscoveries = save.weekendDiscoveries;
     Object.assign(this.weekendState, save.state);
     const state = this.weekendState;
+    if (!save.state.weather && state.sessionIndex < state.weekend.sessions.length) this.resetSessionWeather();
     if (state.phase === "review") {
       if (state.options.length) {
         state.phase = "discovery";
@@ -708,6 +779,12 @@ class PitWallConsole {
     this.permanentUpgrades = [];
     this.weekendDiscoveries = [];
     this.uniqueRewards = new Set();
+    this.engines = {};
+    this.aiDevelopment = {};
+    this.engineeringEvents = [];
+    clearTimeout(this.engineeringNoticeTimer);
+    this.engineeringNoticeTimer = null;
+    this.rootElement.querySelector(".pit-wall-engineering-notice").textContent = "";
     this.weekendState = null;
     this.rootElement.querySelector(".pit-wall-route-tools").innerHTML = "";
     this.rootElement.querySelector(".pit-wall-route-tools").hidden = true;
@@ -747,7 +824,7 @@ class PitWallConsole {
         <p class="pit-wall-driver-name">${this.driver.name}</p>
         ${this.team ? `
           <p class="pit-wall-driver-profile-label">Selected Team</p>
-          <p class="pit-wall-driver-name">${this.team.name}</p>
+          <p class="pit-wall-driver-name">${identitySwatch(this.team.colour)} ${this.team.name}</p>
           <span class="pit-wall-driver-profile-label">Driver Traits</span>
         ` : ""}
         ${driverDetails(this.driver)}
@@ -780,8 +857,8 @@ class PitWallConsole {
         <section class="pit-wall-classification" aria-label="Practice Classification"><h4>Practice Classification</h4>
           <div role="table" aria-label="Classification">
             <div class="pit-wall-classification-columns" role="row">
-              <span role="columnheader">Pos</span><span role="columnheader" aria-label="Driver initials">ID</span>
-              <span class="pit-wall-classification-driver" role="columnheader">Driver</span><span class="pit-wall-classification-team" role="columnheader">Team</span><span role="columnheader">Tyre</span>
+              <span role="columnheader">Pos</span><span role="columnheader" aria-label="Team colour">Car</span>
+              <span class="pit-wall-classification-driver" role="columnheader">Code</span><span class="pit-wall-classification-team" role="columnheader">Team</span><span role="columnheader">Tyre</span>
               <span role="columnheader">Best Lap</span><span role="columnheader">Gap<br>Ahead</span><span role="columnheader">Gap<br>Leader</span>
             </div>
             <ol role="rowgroup"></ol>
@@ -791,8 +868,8 @@ class PitWallConsole {
           <h4>Driver Details</h4>
           <button type="button" class="pit-wall-details-toggle" aria-expanded="${Boolean(this.weekendState.driverDetailsExpanded)}">Driver Details</button>
           <div class="pit-wall-driver-details-content">
-          <p><strong>Driver</strong> ${this.driver.name}</p>
-          <p><strong>Team</strong> ${this.team.name}</p>
+          <p><strong>Driver</strong> ${identitySwatch(this.driver.colour)} ${this.driver.name}</p>
+          <p><strong>Team</strong> ${identitySwatch(this.team.colour)} ${this.team.name}</p>
           <p><strong>Strengths</strong> ${this.driver.strengths.join(" · ")}</p>
           <p><strong>Weakness</strong> ${this.driver.weakness}</p>
           <p><strong>Team traits</strong> +${this.team.bonus} · −${this.team.weakness}</p>
@@ -809,6 +886,19 @@ class PitWallConsole {
       driverPanel.querySelector(".pit-wall-details-toggle").addEventListener("click", (event) => {
         this.weekendState.driverDetailsExpanded = !this.weekendState.driverDetailsExpanded;
         event.currentTarget.setAttribute("aria-expanded", String(this.weekendState.driverDetailsExpanded));
+      });
+      const list = driverPanel.querySelector(".pit-wall-classification ol");
+      list.addEventListener("click", (event) => {
+        const row = event.target.closest("[data-inspect-driver]");
+        if (row) this.inspectDriver(row.dataset.inspectDriver);
+      });
+      list.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        const row = event.target.closest("[data-inspect-driver]");
+        if (row) {
+          event.preventDefault();
+          this.inspectDriver(row.dataset.inspectDriver);
+        }
       });
       this.updateClassification();
     }
@@ -889,11 +979,14 @@ class PitWallConsole {
         <p class="pit-wall-draft-intro">Choose one ${kind} from your shortlist.</p>
         <div class="pit-wall-draft-cards">
           ${candidates.map((candidate, index) => `
-            <label class="pit-wall-driver-card" data-${kind}-index="${index}">
+            <label class="pit-wall-driver-card" style="--identity-colour:${candidate.colour}" data-${kind}-index="${index}">
               <input class="pit-wall-selection-input" type="radio" name="pit-wall-${kind}-draft" value="${index}" aria-label="${candidate.name}">
               <span class="pit-wall-card-choice">
-                ${isDriver ? portrait(candidate) : ""}
-                <span class="pit-wall-driver-name">${candidate.name}</span>
+                <span class="pit-wall-draft-card-header">
+                  ${isDriver ? portrait(candidate) : identitySwatch(candidate.colour)}
+                  <span class="pit-wall-driver-name">${candidate.name}</span>
+                </span>
+                ${draftAttributes((isDriver ? this.balance.driverAttributes : this.balance.teamAttributes)[candidate.name])}
                 ${isDriver ? driverDetails(candidate) : teamDetails(candidate, true)}
               </span>
               <span class="pit-wall-card-footer"><span class="pit-wall-driver-select">Select ${kind}</span></span>
@@ -1030,6 +1123,7 @@ class PitWallConsole {
       race: null,
       setup: { tyre: "Medium", fuel: 100 },
     };
+    this.resetSessionWeather();
     const championship = this.rootElement.querySelector(".pit-wall-championship");
     championship.innerHTML = `<strong>2027 Championship</strong>
       <span>Round ${weekend.round} / ${WEEKENDS.length}</span>
@@ -1047,9 +1141,9 @@ class PitWallConsole {
             <span>${weekend.dates}</span>
           </div>
           <div class="pit-wall-weekend-facts">
-            <span>${weekend.weatherIcon ? `<span aria-hidden="true">${weekend.weatherIcon}</span> ` : ""}${weekend.weather || "Weather: Not available"}</span>
-            <span>Forecast: ${weekend.forecast || "Not available"}</span>
-            <span>Track Conditions: ${weekend.trackCondition || "Green"}</span>
+            <span class="pit-wall-weather-fact" data-weather-current></span>
+            <span class="pit-wall-weather-fact" data-weather-forecast></span>
+            <span class="pit-wall-weather-fact pit-wall-track-condition" data-weather-track></span>
             <span>Circuit: ${weekend.circuitLength || "TBC"}</span>
             <span>Race Distance: ${weekend.laps ? `${weekend.laps} Laps` : "TBC"}</span>
           </div>
@@ -1111,7 +1205,7 @@ class PitWallConsole {
       <div class="pit-wall-weekend-overview">
         <p class="pit-wall-placeholder-label">Weekend Overview</p>
         <dl>
-          <dt>Weather</dt><dd>${weekend.weather || "Not available"}</dd>
+          <dt>Weather</dt><dd>${state.weather?.weather || "Not available"}</dd>
           <dt>Circuit Length</dt><dd>${weekend.circuitLength || "TBC"}</dd>
           <dt>Lap Count</dt><dd>${weekend.laps ? `${weekend.laps} Laps` : "TBC"}</dd>
           <dt>Weekend Format</dt><dd>${weekend.format}</dd>
@@ -1124,7 +1218,7 @@ class PitWallConsole {
     const timing = this.rootElement.querySelector(".pit-wall-telemetry");
     if (!timing) return;
     const practice = this.weekendState.practice;
-    const useSetupFuel = !practice || (!this.isRace() && ["stopped", "entering"].includes(practice.pitState));
+    const useSetupFuel = !practice || (!this.isRace() && !practice.terminated && ["stopped", "entering"].includes(practice.pitState));
     const fuel = useSetupFuel ? this.weekendState.setup.fuel : practice.fuel;
     const mode = practice ? practice.mode : this.weekendState.setup.mode || "Balanced";
     const rate = fuelPerLap(this.balance, mode, practice ? practice.upgrades : this.activeDiscoveries(),
@@ -1154,7 +1248,7 @@ class PitWallConsole {
       meter.firstElementChild.style.backgroundColor = colour;
     }
     const list = this.rootElement.querySelector(".pit-wall-lap-list");
-    const running = this.weekendState.phase === "running" && practice
+    const running = this.weekendState.phase === "running" && practice && !this.playerSessionEnded()
       && (practice.pitState === "none" || practice.pitState === "called");
     const qualifying = this.isQualifying();
     const version = `${laps.length}:${running}:${qualifying && practice?.outLap}:${qualifying && practice?.lapValid}`;
@@ -1235,7 +1329,7 @@ class PitWallConsole {
         content.querySelector('[data-action="continue-review"]')?.addEventListener("click", () => {
           if (state.phase !== "review") return;
           if (enoughData) this.offerDiscoveries();
-          else this.advanceSession("No discovery awarded: insufficient data.");
+          else this.advanceSession(this.isPractice() ? "No discovery awarded: insufficient data." : "Qualifying complete.");
         });
         content.querySelector('[data-action="reroll-discoveries"]')?.addEventListener("click", () => this.rerollDiscoveries());
         content.querySelector('[data-action="replace-discovery"]')?.addEventListener("click", () => {
@@ -1293,7 +1387,7 @@ class PitWallConsole {
           ${running ? `
           <button type="button" class="pit-wall-discovery-action" data-action="call-pit" disabled hidden>Call To Pit</button>
           <button type="button" class="pit-wall-discovery-action" data-action="send-out" disabled${race ? " hidden" : ""}>Send Out</button>
-          ${race ? "" : `<button type="button" class="pit-wall-discovery-action" data-action="complete-session"${this.hasSessionRoute() && !this.routeMarker ? " disabled" : ""}>Complete Session</button>`}` : '<button type="button" class="pit-wall-discovery-action" data-action="start-session">Start Race</button>'}
+          <button type="button" class="pit-wall-discovery-action" data-action="complete-session"${this.hasSessionRoute() && !this.routeMarker ? " disabled" : ""}>Complete Session</button>` : '<button type="button" class="pit-wall-discovery-action" data-action="start-session">Start Race</button>'}
           </div>
           </div>
         </div>
@@ -1309,7 +1403,7 @@ class PitWallConsole {
         this.completeSession();
         return false;
       }
-      return state.phase === "running";
+      return state.phase === "running" && !this.playerSessionEnded();
     };
     content.querySelectorAll("[data-driver-mode]").forEach((button) => {
       button.addEventListener("click", () => {
@@ -1392,19 +1486,27 @@ class PitWallConsole {
     const call = content.querySelector('[data-action="call-pit"]');
     if (!call) return;
     const racer = race ? state.race.entries.find((entry) => entry.player) : null;
-    const onTrack = ["none", "called"].includes(practice.pitState)
+    const ended = this.playerSessionEnded();
+    content.querySelectorAll("[data-driver-mode], [data-setup-tyre], [data-speed]").forEach((button) => {
+      button.disabled = ended;
+    });
+    if (ended) content.querySelector("[data-setup-fuel]").disabled = true;
+    const runningStatus = this.rootElement.querySelector(".pit-wall-session-running");
+    if (ended && runningStatus) runningStatus.textContent = "Session Ended";
+    const onTrack = !ended && ["none", "called"].includes(practice.pitState)
       && (!race || (state.race.started && !racer.retired && racer.finishedAt === null));
     call.hidden = !onTrack || practice.speed === 0 || state.debugPaused;
     call.disabled = !["none", "called"].includes(practice.pitState) || (race && (!state.race.started || racer.retired || racer.finishedAt !== null));
     call.textContent = practice.pitState === "called" ? "Cancel Pit Call" : "Call To Pit";
     const send = content.querySelector('[data-action="send-out"]');
-    send.hidden = race || onTrack;
-    send.disabled = practice.pitState !== "stopped"
+    send.hidden = race || onTrack || ended;
+    send.disabled = ended || practice.pitState !== "stopped"
       || (this.hasSessionRoute() && !this.routeMarker);
     const status = this.rootElement.querySelector("[data-pit-status]");
     const fuelShort = race && rate > 0 && practice.fuel / rate + 1e-6
       < state.race.laps - practice.completedLaps - practice.lapProgress;
-    const statusText = race && racer.retired ? "Out of fuel · retired"
+    const retirementReason = practice.failure || (race && practice.fuel <= 1e-9 ? "Out of fuel" : "");
+    const statusText = ended ? [retirementReason, "Retired"].filter(Boolean).join(" · ")
       : race && racer.finishedAt !== null ? "Finished"
       : practice.pitState === "called" ? "Pit requested · awaiting lap end"
       : practice.pitState === "entering" ? `Pit entry · ${Math.ceil(practice.pitRemaining / 1000)}s`
@@ -1497,8 +1599,37 @@ class PitWallConsole {
     return this.isPractice() || this.isQualifying() || this.isRace();
   }
 
+  resetSessionWeather(previous = null) {
+    const state = this.weekendState;
+    const length = parseFloat(state.weekend.circuitLength);
+    const duration = this.isRace()
+      ? this.raceLaps() * this.balance.lap.baseTimeMs * length / this.balance.lap.referenceLengthKm
+      : this.isQualifying() ? SPRINT_QUALIFYING_DURATION : PRACTICE_DURATION;
+    state.weather = createSessionWeather(state.weekend.id, state.sessionIndex, duration, previous);
+  }
+
+  updateWeatherDisplay() {
+    const weather = this.weekendState?.weather;
+    if (!weather) return;
+    const current = this.rootElement.querySelector("[data-weather-current]");
+    const forecast = this.rootElement.querySelector("[data-weather-forecast]");
+    const track = this.rootElement.querySelector("[data-weather-track]");
+    if (!current || !forecast || !track) return;
+    current.textContent = `Weather: ${weather.weather}`;
+    forecast.textContent = `Forecast: ${weatherForecast(weather)}`;
+    track.textContent = `Track: ${trackCondition(weather.moisture)}`;
+    track.dataset.condition = trackCondition(weather.moisture).toLowerCase();
+  }
+
+  playerSessionEnded() {
+    const state = this.weekendState;
+    if (!state?.practice || state.phase !== "running") return false;
+    return this.isRace() ? state.race.entries.find((entry) => entry.player).retired : state.practice.terminated;
+  }
+
   renderSession() {
     const state = this.weekendState;
+    this.updateWeatherDisplay();
     const tracker = this.rootElement.querySelector(".pit-wall-session-tracker");
     const panel = this.rootElement.querySelector(".pit-wall-session-panel");
     const circuit = this.rootElement.querySelector(".pit-wall-circuit");
@@ -1545,6 +1676,18 @@ class PitWallConsole {
             ${finalRaceTable(state.race)}
             ${championshipTable(this.championship)}
           </section>`;
+        const results = panel.querySelector(".pit-wall-final-classification");
+        results.addEventListener("click", (event) => {
+          const row = event.target.closest("[data-inspect-driver]");
+          if (row) this.inspectDriver(row.dataset.inspectDriver);
+        });
+        results.addEventListener("keydown", (event) => {
+          const row = event.target.closest("[data-inspect-driver]");
+          if (row && (event.key === "Enter" || event.key === " ")) {
+            event.preventDefault();
+            this.inspectDriver(row.dataset.inspectDriver);
+          }
+        });
         return;
       }
       if (this.isQualifying()) {
@@ -1747,8 +1890,8 @@ class PitWallConsole {
       fallbackGrid.push({ driver: this.driver, team: this.team, player: true });
       const grid = this.isGrandPrix() ? state.grandPrixGrid : state.sprintGrid;
       state.race = createSprintRace(grid?.entries || fallbackGrid, length,
-        state.weekend.weather, state.weekend.trackCondition, state.setup, this.activeDiscoveries(), this.balance,
-        Math.random, { laps: this.raceLaps(), grandPrix: this.isGrandPrix() });
+        state.weather.weather, trackCondition(state.weather.moisture), state.setup, this.activeDiscoveries(), this.balance,
+        Math.random, { laps: this.raceLaps(), grandPrix: this.isGrandPrix(), profiles: this.profiles(), weatherState: state.weather });
       state.race.started = false;
       state.race.startElapsed = 0;
       state.race.startDuration = 3000 + 1000 + Math.random() * 1000;
@@ -1764,7 +1907,8 @@ class PitWallConsole {
       const length = parseFloat(state.weekend.circuitLength);
       if (!Number.isFinite(length) || length <= 0) throw new Error("Practice circuit length is unavailable");
       state.practice = createPracticeSession(this.driver, this.team, this.activeDiscoveries(), length, Math.random,
-        state.setup, this.balance, 0, this.isQualifying());
+        state.setup, this.balance, 0, this.isQualifying(),
+        { engine: this.driverProfile(this.driver).engine, endOnEngineFailure: true, weatherState: state.weather });
       parkPracticeSession(state.practice);
       const teamSlots = TEAMS.flatMap((team) => [team, team]);
       const playerTeam = teamSlots.findIndex((team) => team.name === this.team.name);
@@ -1773,10 +1917,12 @@ class PitWallConsole {
       const opponents = DRIVERS.filter((driver) => driver.name !== this.driver.name)
         .map((driver, index) => ({ driver, team: teamSlots[index] }));
       state.classification = createPracticeClassification(this.driver, this.team, opponents, length,
-        state.weekend.weather, state.weekend.trackCondition, this.balance, Math.random, this.isQualifying());
+        state.weather.weather, trackCondition(state.weather.moisture), this.balance, Math.random,
+        this.isQualifying(), this.profiles(), state.weather);
       this.renderProfile();
     } else state.practice = null;
     this.renderSession();
+    if (this.isTimedSession()) this.notifySessionEvents();
     if (this.hasSessionRoute()) this.startRouteMarker();
     else if (!state.debugPaused) this.resumeSessionTimer();
   }
@@ -1901,6 +2047,7 @@ class PitWallConsole {
   resumeSessionTimer() {
     const state = this.weekendState;
     this.clearSessionTimer();
+    if (this.isTimedSession() && this.playerSessionEnded()) return;
     if (this.isTimedSession()) {
       state.timerStartedAt = performance.now();
       this.sessionTimer = setInterval(() => {
@@ -1943,16 +2090,46 @@ class PitWallConsole {
       if (race.started && raceDelta > 0) {
         race.finished = advanceSprintRace(race, raceDelta * state.practice.speed, state.setup.tyre);
       }
+      this.notifySessionEvents();
+      this.updateWeatherDisplay();
       this.routeMarkers?.forEach((marker) => marker.update());
+      if (this.playerSessionEnded()) {
+        this.clearSessionTimer();
+        this.routeMarkers?.forEach((marker) => marker.pause());
+      }
       this.updateTiming();
-      return Boolean(race.finished);
+      return Boolean(race.finished && !this.playerSessionEnded());
     }
-    const before = state.practice.elapsed;
-    advancePracticeSession(state.practice, delta * state.practice.speed);
-    advancePracticeClassification(state.classification, state.practice.elapsed - before);
+    this.advanceTimedWeather(delta * state.practice.speed, true);
+    this.notifySessionEvents();
+    this.updateWeatherDisplay();
     this.routeMarkers?.forEach((marker) => marker.update());
+    if (this.playerSessionEnded()) {
+      this.clearSessionTimer();
+      this.routeMarkers?.forEach((marker) => marker.pause());
+    }
     this.updateTiming();
-    return state.practice.elapsed >= state.practice.duration;
+    return !this.playerSessionEnded() && state.practice.elapsed >= state.practice.duration;
+  }
+
+  advanceTimedWeather(milliseconds, includePlayer) {
+    const state = this.weekendState;
+    let remaining = Math.max(0, milliseconds);
+    while (remaining > 0) {
+      const step = Math.min(remaining, timeToWeatherStep(state.weather));
+      const before = state.practice.elapsed;
+      if (includePlayer) advancePracticeSession(state.practice, step);
+      const elapsed = includePlayer ? state.practice.elapsed - before : step;
+      advancePracticeClassification(state.classification, elapsed);
+      if (advanceWeather(state.weather, elapsed, this.balance)) {
+        if (includePlayer) updateLapTarget(state.practice);
+        state.classification.opponents.forEach((entry) => {
+          if (entry.session) updateLapTarget(entry.session);
+        });
+      }
+      remaining -= elapsed;
+      if (elapsed < step || (includePlayer && state.practice.terminated)) break;
+    }
   }
 
   practiceProgress(practice = this.weekendState.practice) {
@@ -1976,7 +2153,7 @@ class PitWallConsole {
 
   setPracticeSpeed(speed) {
     const state = this.weekendState;
-    if (state.phase !== "running" || !this.isTimedSession() || ![0, 1, 10, 50].includes(speed)) return;
+    if (state.phase !== "running" || !this.isTimedSession() || this.playerSessionEnded() || ![0, 1, 10, 50].includes(speed)) return;
     if (this.sessionTimer != null && this.syncPracticeClock()) {
       this.completeSession();
       return;
@@ -1994,11 +2171,22 @@ class PitWallConsole {
     const state = this.weekendState;
     if (state.phase !== "running" || (this.hasSessionRoute() && !this.routeMarker)) return;
     if (this.isTimedSession() && this.sessionTimer != null) this.syncPracticeClock();
-    if (this.isRace() && !state.race.finished) return;
     this.clearSessionTimer();
+    if (this.isRace() && !state.race.finished) {
+      const player = state.race.entries.find((entry) => entry.player);
+      if (player.finishedAt === null) player.retired = true;
+      state.race.started = true;
+      state.race.finished = advanceSprintRace(state.race, Infinity, state.setup.tyre);
+      this.notifySessionEvents();
+    } else if (this.isTimedSession() && !this.isRace()) {
+      this.advanceTimedWeather(Math.max(0, state.practice.duration - state.practice.elapsed), false);
+      this.notifySessionEvents();
+    }
     this.clearRouteMarker();
     state.sessionResults[state.sessionIndex] = "completed";
     if (this.isTimedSession()) {
+      if (this.isPractice()) this.developOpponents(state.classification.opponents, "weekend");
+      if (this.isRace()) this.developOpponents(state.race.entries, "permanent");
       if (this.isRace()) {
         const results = sprintClassification(state.race);
         const points = this.isGrandPrix() ? GRAND_PRIX_POINTS : SPRINT_POINTS;
@@ -2047,7 +2235,8 @@ class PitWallConsole {
     state.rerollsRemaining = this.permanentUpgrades.filter((item) => item.id === "research-charter").length * this.balance.discoveries.fullRerolls;
     state.replacementsRemaining = this.permanentUpgrades.filter((item) => item.id === "design-review").length * this.balance.discoveries.singleRerolls;
     state.replacementMode = false;
-    state.options = discoveryOffer(this.isPostGrandPrix(), this.activeDiscoveries(), this.uniqueRewards, this.balance);
+    state.options = discoveryOffer(this.isRace(), this.activeDiscoveries(), this.uniqueRewards, this.balance,
+      this.isRace() ? "permanent" : "weekend");
     state.discoveryPrepared = true;
   }
 
@@ -2084,6 +2273,105 @@ class PitWallConsole {
     return [...this.permanentUpgrades, ...this.weekendDiscoveries];
   }
 
+  driverProfile(driver) {
+    this.engines ||= {};
+    this.aiDevelopment ||= {};
+    this.engines[driver.name] ||= { distance: 0 };
+    const development = this.aiDevelopment[driver.name] ||= { permanent: [], weekend: [] };
+    return {
+      engine: this.engines[driver.name],
+      upgrades: driver.name === this.driver.name ? this.activeDiscoveries() : [...development.permanent, ...development.weekend],
+    };
+  }
+
+  profiles() {
+    return Object.fromEntries(DRIVERS.map((driver) => [driver.name, this.driverProfile(driver)]));
+  }
+
+  developOpponents(entries, category) {
+    for (const entry of entries.filter((item) => !item.player)) {
+      const ratings = this.balance.driverAttributes[entry.driver.name];
+      const team = this.balance.teamAttributes[entry.team.name];
+      if (Math.random() >= this.balance.identity.aiDevelopmentChance * (ratings.Development + team.Innovation) / 150) continue;
+      const upgrades = this.aiDevelopment[entry.driver.name][category];
+      const rare = category === "permanent" && Math.random() < this.balance.identity.aiRareChance;
+      let candidates = DISCOVERIES.filter((item) => item.category === category
+        && (category === "weekend" || item.rarity === (rare ? "purple" : "blue"))
+        && (item.stackable || !upgrades.some((owned) => owned.id === item.id)));
+      if (!candidates.length && rare) candidates = DISCOVERIES.filter((item) =>
+        item.category === "permanent" && item.rarity === "blue"
+        && (item.stackable || !upgrades.some((owned) => owned.id === item.id)));
+      if (!candidates.length) continue;
+      const item = candidates[Math.floor(Math.random() * candidates.length)];
+      const owned = upgrades.find((upgrade) => upgrade.id === item.id);
+      if (owned) {
+        owned.level += 1;
+        if (item.stat) owned.amount += this.balance.discoveries.statPoints[item.id];
+      } else {
+        upgrades.push({ ...item, ...(item.stackable ? { level: 1 } : {}),
+          ...(item.stat ? { amount: this.balance.discoveries.statPoints[item.id] } : {}) });
+      }
+    }
+  }
+
+  inspectDriver(name) {
+    const state = this.weekendState;
+    const entry = state.race?.entries.find((item) => item.driver.name === name)
+      || (name === this.driver.name ? { driver: this.driver, team: this.team }
+        : state.classification?.opponents.find((item) => item.driver.name === name));
+    if (!entry) return;
+    const profile = this.driverProfile(entry.driver);
+    const ratings = (values) => Object.entries(values).map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("");
+    const upgrades = (category) => profile.upgrades.filter((item) => item.category === category)
+      .map((item) => `${item.name}${item.level ? ` (Lv ${item.level})` : ""}`).join(", ") || "None";
+    const energyGain = profile.upgrades.filter((item) => item.stat === "Energy Recovery")
+      .reduce((sum, item) => sum + Math.min(item.amount, this.balance.lap.statPointCap),
+        Math.min(this.balance.vehicleStats["Energy Recovery"].base, this.balance.lap.statPointCap))
+      * this.balance.vehicleStats["Energy Recovery"].lapGainMs;
+    const risk = engineFailureRisk(this.balance, entry.driver, entry.team, profile.upgrades, profile.engine);
+    const dialog = this.rootElement.querySelector(".pit-wall-inspection");
+    dialog.innerHTML = `<header><h4 id="pit-wall-inspection-title">${identitySwatch(entry.driver.colour)} ${entry.driver.name} · ${identitySwatch(entry.team.colour)} ${entry.team.name}</h4>
+      <button type="button" class="pit-wall-discovery-action" data-close-inspection>Close</button></header>
+      <div class="pit-wall-inspection-grid">
+        <section><strong>Driver Attributes</strong><dl>${ratings(this.balance.driverAttributes[entry.driver.name])}</dl></section>
+        <section><strong>Team Attributes</strong><dl>${ratings(this.balance.teamAttributes[entry.team.name])}</dl></section>
+        <section><strong>Active Upgrades</strong><p>${upgrades("permanent")}</p><strong>Current Discoveries</strong><p>${upgrades("weekend")}</p>
+        <strong>Energy Recovery</strong><p>Up to ${energyGain} ms/lap before the overall upgrade pace cap</p>
+        <strong>Engine</strong><p>${profile.engine.distance.toFixed(1)} km · ${engineCondition(profile.engine, this.balance).toFixed(1)}% condition · ${((1 - risk) * 100).toFixed(2)}% reliability/lap</p></section>
+      </div>`;
+    dialog.querySelector("[data-close-inspection]").addEventListener("click", () => dialog.close());
+    dialog.showModal();
+  }
+
+  notifySessionEvents() {
+    const state = this.weekendState;
+    const sources = state.race ? state.race.entries.map((entry) => ({ driver: entry.driver, player: entry.player, events: entry.session.events }))
+      : [{ driver: this.driver, player: true, events: state.practice.events },
+        ...state.classification.opponents.map((entry) => ({ driver: entry.driver, events: entry.events }))];
+    sources.unshift({ system: true, events: state.weather.events });
+    this.engineeringEvents ||= [];
+    for (const source of sources) {
+      for (const event of source.events.splice(0)) {
+        this.engineeringEvents.push({ text: source.system ? event : `${source.driver.name}: ${event}`,
+          major: source.system || /failure|issue|puncture|blowout/i.test(event), player: Boolean(source.player) });
+      }
+    }
+    this.engineeringEvents.sort((a, b) => Number(b.major) - Number(a.major) || Number(b.player) - Number(a.player));
+    if (this.engineeringEvents.length > 12) this.engineeringEvents.length = 12;
+    this.showNextEngineeringNotice();
+  }
+
+  showNextEngineeringNotice() {
+    if (!this.engineeringEvents.length || this.engineeringNoticeTimer) return;
+    const notice = this.rootElement.querySelector(".pit-wall-engineering-notice");
+    notice.textContent = this.engineeringEvents.shift().text;
+    this.engineeringNoticeTimer = setTimeout(() => {
+      notice.textContent = "";
+      this.engineeringNoticeTimer = null;
+      this.showNextEngineeringNotice();
+    }, 2500);
+  }
+
   balanceContext() {
     const active = this.permanentUpgrades ? this.activeDiscoveries() : [];
     const stats = Object.entries(this.balance.vehicleStats).map(([name, stat]) => {
@@ -2109,7 +2397,9 @@ class PitWallConsole {
   rerollDiscoveries() {
     const state = this.weekendState;
     if (state.phase !== "discovery" || !state.rerollsRemaining) return;
-    const options = discoveryOffer(this.isPostGrandPrix(), this.activeDiscoveries(), this.uniqueRewards, this.balance);
+    const postRace = this.isRace() || this.isPostGrandPrix();
+    const category = postRace ? "permanent" : "weekend";
+    const options = discoveryOffer(postRace, this.activeDiscoveries(), this.uniqueRewards, this.balance, category);
     if (!options.length) {
       state.message = "No eligible discoveries available to reroll.";
       this.renderSession();
@@ -2128,16 +2418,18 @@ class PitWallConsole {
     const state = this.weekendState;
     if (state.phase !== "discovery" || !state.replacementMode || !state.replacementsRemaining || !state.options[index]) return;
     const excluded = state.options.filter((_, optionIndex) => optionIndex !== index);
-    const weights = this.isPostGrandPrix() ? this.balance.rewardWeights.afterGrandPrix : this.balance.rewardWeights.beforeGrandPrix;
-    if (!eligibleDiscoveries(this.isPostGrandPrix(), excluded, this.activeDiscoveries(), this.uniqueRewards)
+    const postRace = this.isRace() || this.isPostGrandPrix();
+    const category = postRace ? "permanent" : "weekend";
+    const weights = postRace ? this.balance.rewardWeights.afterGrandPrix : this.balance.rewardWeights.beforeGrandPrix;
+    if (!eligibleDiscoveries(postRace, excluded, this.activeDiscoveries(), this.uniqueRewards, category)
       .some((item) => weights[item.rarity] > 0)) {
       state.replacementMode = false;
       state.message = "No eligible discoveries available to reroll.";
       this.renderSession();
       return;
     }
-    state.options[index] = drawDiscovery(this.isPostGrandPrix(),
-      excluded, this.activeDiscoveries(), this.uniqueRewards, this.balance);
+    state.options[index] = drawDiscovery(postRace,
+      excluded, this.activeDiscoveries(), this.uniqueRewards, this.balance, category);
     state.replacementsRemaining -= 1;
     state.replacementMode = false;
     state.message = "";
@@ -2220,11 +2512,13 @@ class PitWallConsole {
     state.setup = { tyre: "Medium", fuel: 100 };
     state.sessionIndex += 1;
     state.phase = state.sessionIndex === state.weekend.sessions.length ? "complete" : "ready";
+    if (state.phase === "ready") this.resetSessionWeather(state.weather);
     this.renderProfile("Race Weekend Ready");
     if (state.phase === "complete") {
       this.roundsCompleted += 1;
       this.rootElement.querySelector(".pit-wall-championship progress").value = this.roundsCompleted;
       this.weekendDiscoveries = [];
+      Object.values(this.aiDevelopment).forEach((development) => { development.weekend = []; });
       if (this.currentRoundIndex === this.seasonWeekends.length - 1) {
         this.renderSeasonComplete(message);
         this.saveCareer();

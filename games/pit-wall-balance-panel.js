@@ -1,4 +1,8 @@
 const SECTION_DETAILS = {
+  driverAttributes: ["Driver attributes", "Ratings from 0 to 100 affect pace, mistakes and development."],
+  teamAttributes: ["Team attributes", "Ratings from 0 to 100 affect pace, reliability and development."],
+  identity: ["Identity and reliability", "Lap variation, incidents, engine life and AI development."],
+  weather: ["Weather and track conditions", "Surface moisture, tyre suitability, wet driving and AI strategy."],
   vehicleStats: ["Base vehicle stats", "Zero base points are the current baseline. Reliability reduces lap-time variation."],
   lap: ["Lap, tyre and fuel model", "Wear and fuel pace effects are sampled at the start of each lap."],
   driverTraits: ["Driver traits and weaknesses", "A strength saves this time; the same weakness adds it."],
@@ -27,6 +31,32 @@ const LAP_FIELDS = {
   fuelPerLap: ["Fuel consumption", "% / reference lap", 0, 100],
   pitBaseMs: ["Base pit time", "ms", 0, 300000],
   pitMinimumMs: ["Minimum pit time", "ms", 0, 300000],
+  punctureRiskConditionPercent: ["Puncture risk begins below", "% tyre condition", 0, 100],
+  punctureHazard: ["Puncture risk at zero condition", "cumulative hazard", 0, 20],
+};
+
+const WEATHER_FIELDS = {
+  drizzleWetPerMinute: ["Drizzle accumulation", "% moisture / minute", 0, 100],
+  rainWetPerMinute: ["Rain accumulation", "% moisture / minute", 0, 100],
+  heavyRainWetPerMinute: ["Heavy rain accumulation", "% moisture / minute", 0, 100],
+  sunnyDryPerMinute: ["Sunny drying", "% moisture / minute", 0, 100],
+  cloudyDryPerMinute: ["Cloudy drying", "% moisture / minute", 0, 100],
+  dryIntermediatePenaltyMs: ["Dry intermediate penalty", "ms / lap", 0, 60000],
+  dryWetPenaltyMs: ["Dry wet penalty", "ms / lap", 0, 60000],
+  dampSlickPenaltyMs: ["Damp slick penalty", "ms / lap", 0, 60000],
+  dampIntermediatePenaltyMs: ["Damp intermediate penalty", "ms / lap", 0, 60000],
+  dampWetPenaltyMs: ["Damp wet penalty", "ms / lap", 0, 60000],
+  wetSlickPenaltyMs: ["Wet slick penalty", "ms / lap", 0, 60000],
+  wetIntermediatePenaltyMs: ["Wet intermediate penalty", "ms / lap", 0, 60000],
+  wetWetPenaltyMs: ["Wet wet penalty", "ms / lap", 0, 60000],
+  soakedSlickPenaltyMs: ["Soaked slick penalty", "ms / lap", 0, 60000],
+  soakedIntermediatePenaltyMs: ["Soaked intermediate penalty", "ms / lap", 0, 60000],
+  soakedWetPenaltyMs: ["Soaked wet penalty", "ms / lap", 0, 60000],
+  wetDriverPenaltyMs: ["Wet driver attribute penalty", "ms / rating point", 0, 1000],
+  wetMistakeMultiplier: ["Wet mistake risk multiplier", "multiplier", 0, 20],
+  wetTyreMistakePenaltyScaleMs: ["Wrong tyre mistake scale", "ms / lap", 1, 60000],
+  aiSwitchThresholdMs: ["AI weather tyre switch", "ms / lap advantage", 0, 30000],
+  aiForecastWeight: ["AI forecast influence", "fraction", 0, 1],
 };
 
 const DISCOVERY_FIELDS = {
@@ -90,6 +120,14 @@ function humanize(value) {
 
 function fieldDetails(path, discoveries) {
   const [group, name, property] = path;
+  if ((group === "driverAttributes" || group === "teamAttributes") && path.length === 3) {
+    return [`${name} · ${property}`, "rating", 0, 100];
+  }
+  if (group === "identity" && path.length === 2) {
+    const probability = name.endsWith("Chance") || name.endsWith("PerLap");
+    return [humanize(name), probability ? "probability" : "value", 0, probability ? 1 : 100000];
+  }
+  if (group === "weather" && path.length === 2 && Object.hasOwn(WEATHER_FIELDS, name)) return WEATHER_FIELDS[name];
   if (group === "lap" && path.length === 2 && Object.hasOwn(LAP_FIELDS, name)) return LAP_FIELDS[name];
   if (group === "practiceAI" && path.length === 2 && Object.hasOwn(AI_FIELDS, name)) return AI_FIELDS[name];
   if (group === "qualifyingAI" && path.length === 2 && Object.hasOwn(QUALIFYING_AI_FIELDS, name)) return QUALIFYING_AI_FIELDS[name];
@@ -129,6 +167,16 @@ function fieldDetails(path, discoveries) {
 function isSimulated(path, balance, discoveries) {
   const [group, name, property] = path;
   if (!Number.isFinite(valueAt(balance, path))) return false;
+  if (group === "driverAttributes") return path.length === 3
+    && ["Aggression", "Setup", "Development", "Mental", "Consistency", "Adaptability", "Fitness"].includes(property);
+  if (group === "teamAttributes") return path.length === 3
+    && ["Teamwork", "Innovation", "Communication", "Reliability"].includes(property);
+  if (group === "identity") return path.length === 2 && [
+    "attributePaceMs", "varianceMs", "perfectChance", "perfectGainMs", "mistakeChance", "mistakePenaltyMs",
+    "trafficGapSeconds", "trafficPenaltyMs", "engineLifeKm", "baseFailurePerLap", "wornEngineFailurePerLap",
+    "reliabilityReductionPerPoint", "interruptionMs", "aiRareChance", "aiDevelopmentChance",
+  ].includes(name);
+  if (group === "weather") return path.length === 2 && Object.hasOwn(WEATHER_FIELDS, name);
   if (group === "lap") return path.length === 2 && Object.hasOwn(LAP_FIELDS, name);
   if (group === "vehicleStats" && path.length === 3) {
     const stat = balance.vehicleStats[name];

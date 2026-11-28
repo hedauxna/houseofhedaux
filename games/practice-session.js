@@ -1,10 +1,37 @@
 import { DEFAULT_BALANCE, DISCOVERY_PACE_FIELDS } from "./pit-wall-balance.js";
+import { tyreWeatherPenalty } from "./pit-wall-weather.js";
 
 export const PRACTICE_DURATION = 60 * 60 * 1000;
 export const SPRINT_QUALIFYING_DURATION = 15 * 60 * 1000;
 export const MINIMUM_LAPS = 3;
 
 export const TYRES = DEFAULT_BALANCE.tyres;
+
+export function identityRatings(balance, driver, team) {
+  const driverRatings = balance.driverAttributes[driver.name];
+  const teamRatings = balance.teamAttributes[team.name];
+  return driverRatings && teamRatings ? { driver: driverRatings, team: teamRatings } : null;
+}
+
+export function engineCondition(engine, balance) {
+  return Math.max(0, 100 * (1 - engine.distance / Math.max(1, balance.identity.engineLifeKm)));
+}
+
+export function engineFailureRisk(balance, driver, team, upgrades, engine) {
+  const ratings = identityRatings(balance, driver, team);
+  if (!ratings) return 0;
+  const points = upgrades.filter((upgrade) => upgrade.stat === "Reliability")
+    .reduce((sum, upgrade) => sum + upgrade.amount, balance.vehicleStats.Reliability.base);
+  return Math.min(1, Math.max(0, (balance.identity.baseFailurePerLap
+    + (1 - engineCondition(engine, balance) / 100) * balance.identity.wornEngineFailurePerLap)
+    * (1.5 - ratings.team.Reliability / 100)
+    / (1 + Math.max(0, points) * balance.identity.reliabilityReductionPerPoint)));
+}
+
+function sessionEvent(session, message) {
+  session.events.push(message);
+  if (session.events.length > 12) session.events.shift();
+}
 
 function traitPace(traits, trait) {
   if (trait === "None") return 0;
@@ -40,21 +67,54 @@ function baseLapTarget(session) {
   const reliability = upgrades.filter((upgrade) => upgrade.stat === "Reliability")
     .reduce((total, upgrade) => total + Math.min(upgrade.amount, lap.statPointCap),
       Math.min(vehicleStats.Reliability.base, lap.statPointCap));
-  const variation = (random() - .5) * lap.variationMs
+  let variation = (random() - .5) * lap.variationMs
     / (1 + reliability * vehicleStats.Reliability.variationReductionPerPoint);
+  const ratings = identityRatings(balance, driver, team);
+  if (ratings) {
+    const d = ratings.driver;
+    const t = ratings.team;
+    const pace = (d.Setup + d.Development + d.Mental + d.Adaptability + d.Fitness
+      + t.Teamwork + t.Innovation + t.Communication - 8 * 50) * balance.identity.attributePaceMs;
+    variation += (random() - .5) * balance.identity.varianceMs
+      * Math.max(.1, 1 + (d.Aggression - d.Consistency) / 100);
+    const roll = random();
+    const perfectChance = balance.identity.perfectChance * (d.Mental + d.Adaptability) / 100;
+    const moisture = session.weatherState?.moisture || 0;
+    const wetRisk = moisture / 100 * balance.weather.wetMistakeMultiplier
+      * (1 + (100 - d.Consistency + 100 - d.Mental + d.Aggression) / 300)
+      * (1 + tyreWeatherPenalty(balance, session.tyre, moisture) / Math.max(1, balance.weather.wetTyreMistakePenaltyScaleMs));
+    const mistakeChance = Math.max(0, balance.identity.mistakeChance
+      * (1 + (d.Aggression - d.Consistency + 50 - d.Mental) / 200) * (1 + wetRisk));
+    if (roll < perfectChance) {
+      variation -= balance.identity.perfectGainMs;
+      session.lapEvent = "Perfect Lap";
+    } else if (roll < perfectChance + mistakeChance) {
+      variation += balance.identity.mistakePenaltyMs;
+      const mistakes = ["Minor Mistake", "Lockup", "Track Limits"];
+      session.lapEvent = mistakes[Math.floor(random() * mistakes.length)];
+      if (session.qualifying && session.lapEvent === "Track Limits") session.lapValid = false;
+    }
+    variation -= pace;
+  }
   const result = base + variation - Math.min(upgradeGain, lap.maxUpgradeGainMs) - driverGain + weaknessPenalty - teamGain + teamPenalty;
   return Math.max(base - lap.baseClampMs, Math.min(base + lap.baseClampMs, result));
 }
 
 export function updateLapTarget(session) {
   const { lap, tyres, modes } = session.balance;
+  const moisture = session.weatherState?.moisture || 0;
+  const ratings = identityRatings(session.balance, session.driver, session.team);
+  const wetDriverPenalty = ratings ? Math.max(0, 200 - ratings.driver.Adaptability - ratings.driver.Consistency
+    - ratings.driver.Mental + ratings.driver.Aggression) * session.balance.weather.wetDriverPenaltyMs * moisture / 100 : 0;
   session.lapTargetBeforeMode = session.baseLapTarget + tyres[session.tyre].pace
     + session.tyreWear * lap.tyreWearMsPerPercent - (100 - session.fuel) * lap.fuelSavingMsPerPercent
-    + session.programPaceMs;
+    + session.programPaceMs + (session.trafficPenalty || 0) + wetDriverPenalty
+    + (session.weatherState ? tyreWeatherPenalty(session.balance, session.tyre, moisture) : 0);
   session.lapTarget = Math.max(lap.minimumLapMs, Math.round(session.lapTargetBeforeMode + modes[session.mode].pace));
 }
 
 function startLap(session) {
+  session.lapEvent = null;
   session.baseLapTarget = baseLapTarget(session);
   updateLapTarget(session);
 }
@@ -68,7 +128,8 @@ export function fuelPerLap(balance, mode, upgrades, circuitLength) {
 }
 
 export function createPracticeSession(driver, team, upgrades, circuitLength, random = Math.random,
-  setup = { tyre: "Medium", fuel: 100 }, balance = DEFAULT_BALANCE, programPaceMs = 0, qualifying = false) {
+  setup = { tyre: "Medium", fuel: 100 }, balance = DEFAULT_BALANCE, programPaceMs = 0, qualifying = false,
+  options = {}) {
   if (!Object.hasOwn(balance.tyres, setup.tyre)) throw new Error(`Unknown tyre compound: ${setup.tyre}`);
   if (!Number.isFinite(setup.fuel) || setup.fuel < (qualifying ? .1 : 10) || setup.fuel > 100) {
     throw new Error(`Invalid starting fuel: ${setup.fuel}`);
@@ -88,10 +149,20 @@ export function createPracticeSession(driver, team, upgrades, circuitLength, ran
     speed: 1,
     tyre: setup.tyre,
     tyreWear: 0,
+    punctureAt: null,
+    tyrePunctured: false,
+    terminated: false,
     fuel: setup.fuel,
     mode: "Balanced",
     pitState: "none",
     pitRemaining: 0,
+    engine: options.engine || { distance: 0 },
+    race: Boolean(options.race),
+    endOnEngineFailure: Boolean(options.endOnEngineFailure),
+    weatherState: options.weatherState || null,
+    events: [],
+    lapEvent: null,
+    failure: null,
   };
   startLap(session);
   return session;
@@ -125,15 +196,18 @@ export function sendPracticeOut(session, setup) {
   if (!Number.isFinite(setup.fuel) || setup.fuel < (session.qualifying ? .1 : 10) || setup.fuel > 100) {
     throw new Error(`Invalid starting fuel: ${setup.fuel}`);
   }
-  if (session.pitState !== "stopped") return false;
+  if (session.pitState !== "stopped" || session.terminated) return false;
   session.tyre = setup.tyre;
   session.fuel = setup.fuel;
   session.tyreWear = 0;
+  session.punctureAt = null;
+  session.tyrePunctured = false;
   session.lapElapsed = 0;
   session.lapProgress = 0;
   session.outLap = session.qualifying;
   session.lapValid = true;
   session.pitState = "none";
+  session.failure = null;
   startLap(session);
   return true;
 }
@@ -143,15 +217,43 @@ export function serviceRacePit(session, tyre) {
   if (session.pitState !== "stopped") return false;
   session.tyre = tyre;
   session.tyreWear = 0;
+  session.punctureAt = null;
+  session.tyrePunctured = false;
   session.pitState = "none";
   startLap(session);
   return true;
 }
 
+function tyreWearPerLap(session) {
+  const { tyres, modes, discoveries } = session.balance;
+  const tyreLife = session.upgrades.filter((upgrade) => upgrade.id === "tyre-insight")
+    .reduce((total, upgrade) => total + discoveries.tyreLifePerLevel * (upgrade.level || 1), 0);
+  return tyres[session.tyre].wear * modes[session.mode].wear / (1 + tyreLife);
+}
+
+export function timeToTyreEvent(session) {
+  if (session.terminated || ["stopped", "entering"].includes(session.pitState)) return Infinity;
+  if (session.tyreWear >= 100) return 0;
+  const wearRate = tyreWearPerLap(session);
+  if (wearRate <= 0) return Infinity;
+  const { punctureRiskConditionPercent, punctureHazard } = session.balance.lap;
+  const riskWindow = Math.max(0, Math.min(100, punctureRiskConditionPercent));
+  const riskStart = 100 - riskWindow;
+  if (session.punctureAt === null && session.tyreWear >= riskStart) {
+    session.punctureAt = riskWindow && punctureHazard > 0
+      ? riskStart + Math.max(1e-8, riskWindow * Math.sqrt(-Math.log(1 - session.random()) / punctureHazard))
+      : Infinity;
+  }
+  const target = session.punctureAt === null ? riskStart : Math.min(100, session.punctureAt);
+  return Math.max(0, (target - session.tyreWear) / wearRate * session.lapTarget);
+}
+
 export function advancePracticeSession(session, simulatedMilliseconds) {
+  if (session.terminated) return;
   let remaining = Math.min(Math.max(0, simulatedMilliseconds), session.duration - session.elapsed);
   session.elapsed += remaining;
-  while (remaining > 0) {
+  while (remaining > 0 || ((session.tyreWear >= 100 || session.lapProgress >= 1)
+    && !["stopped", "entering"].includes(session.pitState))) {
     if (session.pitState === "stopped") break;
     if (session.pitState === "entering") {
       const pitTime = Math.min(remaining, session.pitRemaining);
@@ -161,20 +263,47 @@ export function advancePracticeSession(session, simulatedMilliseconds) {
       continue;
     }
     const untilLap = (1 - session.lapProgress) * session.lapTarget;
-    const time = Math.min(remaining, untilLap);
+    const untilTyre = timeToTyreEvent(session);
+    const time = Math.min(remaining, untilLap, untilTyre);
     const distance = time / session.lapTarget;
+    session.engine.distance += Math.max(0, distance) * session.circuitLength;
     session.lapProgress = time >= untilLap ? 1 : session.lapProgress + distance;
     session.lapElapsed += time;
-    const { lap, tyres, modes, discoveries, vehicleStats } = session.balance;
-    const tyreLife = session.upgrades.filter((upgrade) => upgrade.id === "tyre-insight")
-      .reduce((total, upgrade) => total + discoveries.tyreLifePerLevel * (upgrade.level || 1), 0);
-    session.tyreWear = Math.min(100, session.tyreWear + distance * tyres[session.tyre].wear * modes[session.mode].wear / (1 + tyreLife));
+    const { lap, vehicleStats } = session.balance;
+    session.tyreWear = Math.min(100, session.tyreWear + distance * tyreWearPerLap(session));
     const fuelUsed = distance * fuelPerLap(session.balance, session.mode, session.upgrades, session.circuitLength);
     if (session.qualifying && fuelUsed > session.fuel + 1e-9) session.lapValid = false;
     session.fuel = Math.max(0, session.fuel - fuelUsed);
     remaining -= time;
-    if (session.lapProgress < 1) break;
+    if (time >= untilTyre) {
+      const riskStart = 100 - Math.max(0, Math.min(100, lap.punctureRiskConditionPercent));
+      session.tyreWear = session.tyreWear >= 100 ? 100
+        : session.punctureAt === null ? riskStart : Math.min(100, session.punctureAt);
+      if (session.tyreWear >= 100) {
+        session.failure = "Tyre Blowout";
+        session.terminated = true;
+        session.pitState = "stopped";
+        sessionEvent(session, `Tyre Blowout — tyre condition reached 0%; ${session.race ? "car retired" : "session ended"}.`);
+        session.elapsed -= remaining;
+        break;
+      }
+      if (session.punctureAt !== null) {
+        session.tyrePunctured = true;
+        session.pitState = "entering";
+        const efficiency = session.upgrades.filter((upgrade) => upgrade.stat === "Pit Efficiency")
+          .reduce((total, upgrade) => total + upgrade.amount, vehicleStats["Pit Efficiency"].base);
+        session.pitRemaining = Math.max(lap.pitMinimumMs, lap.pitBaseMs - efficiency * vehicleStats["Pit Efficiency"].pitGainMs);
+        sessionEvent(session, "Puncture — tyre damaged; returning to the pits.");
+        if (session.lapProgress < 1) continue;
+      }
+    }
+    if (session.lapProgress < 1) {
+      if (time >= untilTyre) continue;
+      break;
+    }
     session.completedLaps += 1;
+    if (session.lapEvent) sessionEvent(session, session.lapEvent);
+    session.lapEvent = null;
     if (session.outLap) session.outLap = false;
     else if (session.lapValid) {
       session.lapTimes.push(Math.round(session.lapElapsed));
@@ -183,6 +312,28 @@ export function advancePracticeSession(session, simulatedMilliseconds) {
     session.lapValid = true;
     session.lapElapsed = 0;
     session.lapProgress = 0;
+    const ratings = identityRatings(session.balance, session.driver, session.team);
+    if (ratings) {
+      const condition = engineCondition(session.engine, session.balance);
+      const risk = engineFailureRisk(session.balance, session.driver, session.team, session.upgrades, session.engine);
+      if (session.random() < risk) {
+        const failures = ["Engine failure", "Gearbox failure", "Brake issue", "Hydraulic issue", "Mechanical issue"];
+        session.failure = failures[Math.floor(session.random() * failures.length)];
+        sessionEvent(session, session.failure);
+        if (!session.race) {
+          if (session.endOnEngineFailure && session.failure === "Engine failure") {
+            session.terminated = true;
+            session.pitState = "stopped";
+            session.elapsed -= remaining;
+            break;
+          }
+          session.pitState = "entering";
+          session.pitRemaining = session.balance.identity.interruptionMs;
+        }
+      } else if (condition < 30 && session.completedLaps % 10 === 0) {
+        sessionEvent(session, "Engine Concern");
+      }
+    }
     startLap(session);
     if (session.pitState === "called") {
       const efficiency = session.upgrades.filter((upgrade) => upgrade.stat === "Pit Efficiency")
