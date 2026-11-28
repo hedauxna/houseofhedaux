@@ -174,7 +174,7 @@ function isSimulated(path, balance, discoveries) {
   if (group === "identity") return path.length === 2 && [
     "attributePaceMs", "varianceMs", "perfectChance", "perfectGainMs", "mistakeChance", "mistakePenaltyMs",
     "trafficGapSeconds", "trafficPenaltyMs", "engineLifeKm", "baseFailurePerLap", "wornEngineFailurePerLap",
-    "reliabilityReductionPerPoint", "interruptionMs", "aiRareChance", "aiDevelopmentChance",
+    "reliabilityReductionPerPoint", "interruptionMs",
   ].includes(name);
   if (group === "weather") return path.length === 2 && Object.hasOwn(WEATHER_FIELDS, name);
   if (group === "lap") return path.length === 2 && Object.hasOwn(LAP_FIELDS, name);

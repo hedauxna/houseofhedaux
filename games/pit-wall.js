@@ -3,7 +3,7 @@ import { mountRouteMarkers } from "./route-marker.js";
 import { DEFAULT_BALANCE, DISCOVERY_PACE_FIELDS, createBalance } from "./pit-wall-balance.js";
 import { mountBalancePanel } from "./pit-wall-balance-panel.js";
 import { createPracticeClassification, advancePracticeClassification, practiceClassification } from "./practice-classification.js";
-import { createSprintRace, advanceSprintRace, sprintClassification, SPRINT_POINTS, GRAND_PRIX_POINTS } from "./sprint-race.js";
+import { createSprintRace, advanceSprintRace, retireRaceEntry, sprintClassification, SPRINT_POINTS, GRAND_PRIX_POINTS } from "./sprint-race.js";
 import { advanceWeather, createSessionWeather, timeToWeatherStep, trackCondition, validSessionWeather, weatherForecast } from "./pit-wall-weather.js";
 import {
   PRACTICE_DURATION, SPRINT_QUALIFYING_DURATION, MINIMUM_LAPS, createPracticeSession, advancePracticeSession, fuelPerLap,
@@ -507,7 +507,6 @@ class PitWallConsole {
           <main class="pit-wall-panel pit-wall-panel-centre">
             <div class="pit-wall-panel-header">
               <h3>Main</h3>
-              <span class="pit-wall-engineering-notice" role="status" aria-live="polite"></span>
             </div>
             <div class="pit-wall-panel-content pit-wall-track-display">
               <div class="pit-wall-placeholder-block pit-wall-track-placeholder">
@@ -525,6 +524,10 @@ class PitWallConsole {
             <div class="pit-wall-panel-content">
               ${TIMING_PLACEHOLDER}
             </div>
+            <section class="pit-wall-event-feed" aria-label="Event Feed" hidden>
+              <button type="button" class="pit-wall-event-feed-title">Event Feed</button>
+              <ol aria-live="polite"></ol>
+            </section>
           </aside>
         </div>
 
@@ -553,6 +556,7 @@ class PitWallConsole {
     if (this.routeDebugEnabled) {
       mountBalancePanel(this.rootElement, this.balance, DISCOVERIES, () => {
         this.refreshBalanceUpgrades();
+        Object.values(this.aiDevelopment || {}).forEach((development) => this.refreshBalanceUpgrades(development.permanent));
         for (const [kind, ratings] of [["driver", this.balance.driverAttributes], ["team", this.balance.teamAttributes]]) {
           this.rootElement.querySelectorAll(`[data-${kind}-index]`).forEach((card) => {
             const name = card.querySelector(".pit-wall-driver-name").textContent;
@@ -565,6 +569,9 @@ class PitWallConsole {
         if (this.sessionTimer != null && this.weekendState?.practice && this.syncPracticeClock()) this.completeSession();
       }, () => this.balanceContext());
     }
+    this.rootElement.querySelector(".pit-wall-event-feed-title").addEventListener("click", () => {
+      this.showListDialog("Event Feed", (this.engineeringEvents || []).map((event) => event.text));
+    });
     const continueButton = this.rootElement.querySelector('[data-action="continue-game"]');
     let saved = null;
     let hasSave = false;
@@ -618,6 +625,10 @@ class PitWallConsole {
         if (!Object.hasOwn(save.balance, key)) save.balance[key] = structuredClone(DEFAULT_BALANCE[key]);
       }
       if (!Object.hasOwn(save.balance, "weather")) save.balance.weather = structuredClone(DEFAULT_BALANCE.weather);
+      if (save.balance.identity && typeof save.balance.identity === "object") {
+        delete save.balance.identity.aiRareChance;
+        delete save.balance.identity.aiDevelopmentChance;
+      }
       if (save.balance.lap && typeof save.balance.lap === "object" && !Array.isArray(save.balance.lap)) {
         for (const key of ["punctureRiskConditionPercent", "punctureHazard"]) {
           if (!Object.hasOwn(save.balance.lap, key)) save.balance.lap[key] = DEFAULT_BALANCE.lap[key];
@@ -681,8 +692,15 @@ class PitWallConsole {
     state.options = state.options.map(canonicalDiscovery);
     if (save.engines === undefined) save.engines = {};
     if (save.aiDevelopment === undefined) save.aiDevelopment = {};
+    if (save.raceIncidents === undefined) save.raceIncidents = [];
     if (!save.engines || typeof save.engines !== "object" || Array.isArray(save.engines)
-      || !save.aiDevelopment || typeof save.aiDevelopment !== "object" || Array.isArray(save.aiDevelopment)) fail();
+      || !save.aiDevelopment || typeof save.aiDevelopment !== "object" || Array.isArray(save.aiDevelopment)
+      || !Array.isArray(save.raceIncidents)
+      || !save.raceIncidents.every((race) => race && save.weekends.includes(race.weekend)
+        && ["Sprint Race", "Grand Prix"].includes(race.session) && Array.isArray(race.incidents)
+        && race.incidents.every((incident) => incident && DRIVERS.some((driver) => driver.name === incident.driver)
+          && Number.isInteger(incident.lap) && incident.lap > 0
+          && typeof incident.message === "string" && incident.message.length <= 240))) fail();
     for (const driver of DRIVERS) {
       const engine = save.engines[driver.name];
       if (engine && (!Number.isFinite(engine.distance) || engine.distance < 0)) fail();
@@ -706,7 +724,7 @@ class PitWallConsole {
       roundsCompleted: this.roundsCompleted, championship: this.championship,
       permanentUpgrades: this.permanentUpgrades, weekendDiscoveries: this.weekendDiscoveries,
       uniqueRewards: [...this.uniqueRewards], balance: this.balance,
-      engines: this.engines, aiDevelopment: this.aiDevelopment,
+      engines: this.engines, aiDevelopment: this.aiDevelopment, raceIncidents: this.raceIncidents || [],
       state: {
         phase: state.phase, sessionIndex: state.sessionIndex, sessionResults: state.sessionResults,
         setup: state.setup, sprintGrid: state.sprintGrid, grandPrixGrid: state.grandPrixGrid,
@@ -740,6 +758,7 @@ class PitWallConsole {
     this.uniqueRewards = new Set(save.uniqueRewards);
     this.engines = save.engines;
     this.aiDevelopment = save.aiDevelopment;
+    this.raceIncidents = save.raceIncidents;
     Object.assign(this.balance, save.balance);
     this.renderWeekend(this.seasonWeekends[this.currentRoundIndex]);
     this.weekendDiscoveries = save.weekendDiscoveries;
@@ -781,10 +800,9 @@ class PitWallConsole {
     this.uniqueRewards = new Set();
     this.engines = {};
     this.aiDevelopment = {};
+    this.raceIncidents = [];
     this.engineeringEvents = [];
-    clearTimeout(this.engineeringNoticeTimer);
-    this.engineeringNoticeTimer = null;
-    this.rootElement.querySelector(".pit-wall-engineering-notice").textContent = "";
+    this.renderEventFeed();
     this.weekendState = null;
     this.rootElement.querySelector(".pit-wall-route-tools").innerHTML = "";
     this.rootElement.querySelector(".pit-wall-route-tools").hidden = true;
@@ -1675,7 +1693,12 @@ class PitWallConsole {
           <section class="pit-wall-session-review is-race-review" aria-labelledby="pit-wall-review-title">
             ${finalRaceTable(state.race)}
             ${championshipTable(this.championship)}
+            ${this.incidentSummary(state.race.incidents.length)}
           </section>`;
+        panel.querySelector("[data-view-incidents]").addEventListener("click", () => {
+          this.showListDialog("Race Incident Summary", state.race.incidents.map((incident) =>
+            `Lap ${incident.lap} · ${incident.driver}: ${incident.message}`));
+        });
         const results = panel.querySelector(".pit-wall-final-classification");
         results.addEventListener("click", (event) => {
           const row = event.target.closest("[data-inspect-driver]");
@@ -1878,6 +1901,7 @@ class PitWallConsole {
     state.markerLoading = false;
     state.markerError = "";
     state.markerRequest = null;
+    state.eventFastest = null;
     if (this.isRace()) {
       const length = parseFloat(state.weekend.circuitLength);
       if (!Number.isFinite(length) || length <= 0) throw new Error("Sprint circuit length is unavailable");
@@ -1909,6 +1933,11 @@ class PitWallConsole {
       state.practice = createPracticeSession(this.driver, this.team, this.activeDiscoveries(), length, Math.random,
         state.setup, this.balance, 0, this.isQualifying(),
         { engine: this.driverProfile(this.driver).engine, endOnEngineFailure: true, weatherState: state.weather });
+      state.practice.eventTimes = [];
+      state.practice.onEvent = (_car, _message, time) => {
+        state.practice.eventTimes.push(time);
+        if (state.practice.eventTimes.length > 12) state.practice.eventTimes.shift();
+      };
       parkPracticeSession(state.practice);
       const teamSlots = TEAMS.flatMap((team) => [team, team]);
       const playerTeam = teamSlots.findIndex((team) => team.name === this.team.name);
@@ -2174,7 +2203,7 @@ class PitWallConsole {
     this.clearSessionTimer();
     if (this.isRace() && !state.race.finished) {
       const player = state.race.entries.find((entry) => entry.player);
-      if (player.finishedAt === null) player.retired = true;
+      if (player.finishedAt === null) retireRaceEntry(state.race, player, "Session ended early");
       state.race.started = true;
       state.race.finished = advanceSprintRace(state.race, Infinity, state.setup.tyre);
       this.notifySessionEvents();
@@ -2185,7 +2214,8 @@ class PitWallConsole {
     this.clearRouteMarker();
     state.sessionResults[state.sessionIndex] = "completed";
     if (this.isTimedSession()) {
-      if (this.isPractice()) this.developOpponents(state.classification.opponents, "weekend");
+      if (!this.isRace()) this.developOpponents(state.classification.opponents
+        .filter((entry) => !this.isPractice() || entry.timedLaps >= MINIMUM_LAPS), "weekend");
       if (this.isRace()) this.developOpponents(state.race.entries, "permanent");
       if (this.isRace()) {
         const results = sprintClassification(state.race);
@@ -2196,6 +2226,13 @@ class PitWallConsole {
           standing.points += entry.points;
         });
         const player = results.find((entry) => entry.player);
+        const fastest = fastestRaceEntry(results);
+        if (fastest) state.race.incidents.push({ driver: fastest.driver.name,
+          lap: fastest.session.lapTimes.indexOf(fastest.bestLap) + 1,
+          message: `Fastest Lap — ${formatLapTime(fastest.bestLap)}` });
+        this.raceIncidents ||= [];
+        this.raceIncidents.push({ weekend: state.weekend.id,
+          session: state.weekend.sessions[state.sessionIndex], incidents: [...state.race.incidents] });
         const laps = player.session.lapTimes;
         state.raceResult = {
           position: results.indexOf(player) + 1, retired: player.retired,
@@ -2290,26 +2327,51 @@ class PitWallConsole {
 
   developOpponents(entries, category) {
     for (const entry of entries.filter((item) => !item.player)) {
-      const ratings = this.balance.driverAttributes[entry.driver.name];
-      const team = this.balance.teamAttributes[entry.team.name];
-      if (Math.random() >= this.balance.identity.aiDevelopmentChance * (ratings.Development + team.Innovation) / 150) continue;
-      const upgrades = this.aiDevelopment[entry.driver.name][category];
-      const rare = category === "permanent" && Math.random() < this.balance.identity.aiRareChance;
-      let candidates = DISCOVERIES.filter((item) => item.category === category
-        && (category === "weekend" || item.rarity === (rare ? "purple" : "blue"))
-        && (item.stackable || !upgrades.some((owned) => owned.id === item.id)));
-      if (!candidates.length && rare) candidates = DISCOVERIES.filter((item) =>
-        item.category === "permanent" && item.rarity === "blue"
-        && (item.stackable || !upgrades.some((owned) => owned.id === item.id)));
-      if (!candidates.length) continue;
-      const item = candidates[Math.floor(Math.random() * candidates.length)];
+      this.driverProfile(entry.driver);
+      const development = this.aiDevelopment[entry.driver.name];
+      const upgrades = development[category];
+      const active = [...development.permanent, ...development.weekend];
+      const unique = new Set(development.permanent.filter((item) => !item.stackable).map((item) => item.id));
+      const postRace = category === "permanent";
+      let options = discoveryOffer(postRace, active, unique, this.balance, category);
+      const premium = (item) => item.rarity === "purple" || item.rarity === "gold";
+      const rerolls = development.permanent.some((item) => item.id === "research-charter")
+        ? this.balance.discoveries.fullRerolls : 0;
+      for (let i = 0; i < rerolls && options.length && !options.some(premium); i += 1) {
+        options = discoveryOffer(postRace, active, unique, this.balance, category);
+      }
+      const replacements = development.permanent.some((item) => item.id === "design-review")
+        ? this.balance.discoveries.singleRerolls : 0;
+      for (let i = 0; i < replacements && options.length && !options.some(premium); i += 1) {
+        const excluded = options.slice(1);
+        if (eligibleDiscoveries(postRace, excluded, active, unique, category)
+          .some((item) => (postRace ? this.balance.rewardWeights.afterGrandPrix : this.balance.rewardWeights.beforeGrandPrix)[item.rarity] > 0)) {
+          options[0] = drawDiscovery(postRace, excluded, active, unique, this.balance, category);
+        }
+      }
+      if (!options.length) continue;
+      const score = (option) => {
+        const effective = this.effectiveDiscovery(option, development.permanent);
+        const current = upgrades.find((upgrade) => upgrade.id === option.id);
+        const pace = this.balance.vehicleStats[option.stat]?.lapGainMs || 0;
+        const gain = pace * Math.max(0, Math.min(effective.amount || 0,
+          this.balance.lap.statPointCap - (current?.amount || 0)));
+        const discoveryPace = this.balance.discoveries[DISCOVERY_PACE_FIELDS[option.id]] || 0;
+        return (option.rarity === "gold" ? 100000 : option.rarity === "purple" ? 50000 : 0)
+          + gain + discoveryPace;
+      };
+      const item = this.effectiveDiscovery(options.reduce((best, option) =>
+        score(option) > score(best) ? option : best), development.permanent);
       const owned = upgrades.find((upgrade) => upgrade.id === item.id);
       if (owned) {
         owned.level += 1;
-        if (item.stat) owned.amount += this.balance.discoveries.statPoints[item.id];
+        if (item.stat) {
+          owned.amount += item.amount;
+          owned.effect = `+${owned.amount} ${owned.stat}`;
+        }
       } else {
-        upgrades.push({ ...item, ...(item.stackable ? { level: 1 } : {}),
-          ...(item.stat ? { amount: this.balance.discoveries.statPoints[item.id] } : {}) });
+        upgrades.push({ ...item, ...(item.stackable ? { level: 1 } : {}) });
+        if (item.id === "legacy-lab") this.refreshBalanceUpgrades(development.permanent);
       }
     }
   }
@@ -2345,31 +2407,73 @@ class PitWallConsole {
 
   notifySessionEvents() {
     const state = this.weekendState;
-    const sources = state.race ? state.race.entries.map((entry) => ({ driver: entry.driver, player: entry.player, events: entry.session.events }))
-      : [{ driver: this.driver, player: true, events: state.practice.events },
-        ...state.classification.opponents.map((entry) => ({ driver: entry.driver, events: entry.events }))];
-    sources.unshift({ system: true, events: state.weather.events });
+    const sources = state.race ? [] : [{ driver: this.driver, events: state.practice.events, times: state.practice.eventTimes },
+        ...state.classification.opponents.map((entry) => ({ driver: entry.driver, events: entry.events, times: entry.eventTimes }))];
     this.engineeringEvents ||= [];
+    const now = state.race ? state.race.elapsed : state.classification.elapsed;
+    const weatherTimes = state.weather.eventTimes?.splice(0) || [];
+    const pending = state.weather.events.splice(0).map((text, index) => ({ text, time: weatherTimes[index] ?? now }));
     for (const source of sources) {
-      for (const event of source.events.splice(0)) {
-        this.engineeringEvents.push({ text: source.system ? event : `${source.driver.name}: ${event}`,
-          major: source.system || /failure|issue|puncture|blowout/i.test(event), player: Boolean(source.player) });
-      }
+      const times = source.times.splice(0);
+      source.events.splice(0).forEach((event, index) => {
+        pending.push({ text: `${source.driver.name}: ${event}`, time: times[index] ?? now });
+      });
     }
-    this.engineeringEvents.sort((a, b) => Number(b.major) - Number(a.major) || Number(b.player) - Number(a.player));
+    if (state.race) {
+      for (const event of state.race.events.splice(0)) {
+        pending.push({ text: `${event.driver}: ${event.message}`, time: event.time });
+      }
+      state.race.entries.forEach((entry) => { entry.session.events.length = 0; });
+    }
+    pending.sort((a, b) => a.time - b.time);
+    pending.forEach(({ text }) => this.engineeringEvents.unshift({ text }));
+    const fastest = state.race ? fastestRaceEntry(state.race.entries)
+      : practiceClassification(state.classification, state.practice).find((entry) => entry.bestLap !== null);
+    if (fastest && (state.eventFastest == null || fastest.bestLap < state.eventFastest)) {
+      state.eventFastest = fastest.bestLap;
+      this.engineeringEvents.unshift({ text: `${fastest.driver.name}: Fastest Lap — ${formatLapTime(fastest.bestLap)}` });
+    }
     if (this.engineeringEvents.length > 12) this.engineeringEvents.length = 12;
-    this.showNextEngineeringNotice();
+    this.renderEventFeed();
   }
 
-  showNextEngineeringNotice() {
-    if (!this.engineeringEvents.length || this.engineeringNoticeTimer) return;
-    const notice = this.rootElement.querySelector(".pit-wall-engineering-notice");
-    notice.textContent = this.engineeringEvents.shift().text;
-    this.engineeringNoticeTimer = setTimeout(() => {
-      notice.textContent = "";
-      this.engineeringNoticeTimer = null;
-      this.showNextEngineeringNotice();
-    }, 2500);
+  renderEventFeed() {
+    const feed = this.rootElement.querySelector(".pit-wall-event-feed");
+    const events = this.engineeringEvents || [];
+    feed.hidden = !events.length;
+    const list = feed.querySelector("ol");
+    list.replaceChildren(...events.slice(0, 3).map((event) => {
+      const row = list.ownerDocument.createElement("li");
+      row.textContent = event.text;
+      row.title = event.text;
+      return row;
+    }));
+    feed.querySelector("button").textContent = `Event Feed (${events.length})`;
+  }
+
+  showListDialog(title, lines) {
+    const dialog = this.rootElement.querySelector(".pit-wall-inspection");
+    dialog.innerHTML = `<header><h4 id="pit-wall-inspection-title"></h4>
+      <button type="button" class="pit-wall-discovery-action" data-close-inspection>Close</button></header>`;
+    dialog.querySelector("h4").textContent = title;
+    const list = dialog.ownerDocument.createElement("ol");
+    list.className = "pit-wall-incident-list";
+    for (const line of lines.length ? lines : ["No major events recorded."]) {
+      const row = dialog.ownerDocument.createElement("li");
+      row.textContent = line;
+      list.append(row);
+    }
+    dialog.append(list);
+    dialog.querySelector("[data-close-inspection]").addEventListener("click", () => dialog.close());
+    dialog.showModal();
+  }
+
+  incidentSummary(count) {
+    return `<section class="pit-wall-incidents" aria-label="Race Incident Summary">
+      <strong>Race Incident Summary</strong>
+      <span>${count ? `${count} major ${count === 1 ? "event" : "events"}` : "No major events recorded"}</span>
+      <button type="button" class="pit-wall-discovery-action" data-view-incidents>View incidents</button>
+    </section>`;
   }
 
   balanceContext() {
@@ -2438,14 +2542,14 @@ class PitWallConsole {
     this.rootElement.querySelector(`[data-discovery-index="${index}"]`).focus();
   }
 
-  effectiveDiscovery(discovery) {
+  effectiveDiscovery(discovery, permanent = this.permanentUpgrades) {
     const values = this.balance.discoveries;
     if (discovery.stat && !Object.hasOwn(values.statPoints, discovery.id)) {
       throw new Error(`Unregistered balance upgrade: ${discovery.id}`);
     }
     if (Object.hasOwn(values.statPoints, discovery.id)) {
       const multiplier = discovery.rarity === "blue"
-        ? 1 + this.permanentUpgrades.filter((item) => item.id === "legacy-lab").length * values.blueBonusMultiplier : 1;
+        ? 1 + permanent.filter((item) => item.id === "legacy-lab").length * values.blueBonusMultiplier : 1;
       const amount = values.statPoints[discovery.id] * multiplier;
       return { ...discovery, amount, effect: `+${amount} ${discovery.stat}` };
     }
@@ -2462,11 +2566,11 @@ class PitWallConsole {
     return effect ? { ...discovery, effect } : discovery;
   }
 
-  refreshBalanceUpgrades() {
-    for (const upgrade of this.permanentUpgrades || []) {
+  refreshBalanceUpgrades(permanent = this.permanentUpgrades) {
+    for (const upgrade of permanent || []) {
       const base = DISCOVERIES.find((item) => item.id === upgrade.id);
       if (!base || !Object.hasOwn(this.balance.discoveries.statPoints, upgrade.id)) continue;
-      const effective = this.effectiveDiscovery(base);
+      const effective = this.effectiveDiscovery(base, permanent);
       upgrade.amount = effective.amount * (upgrade.level || 1);
       upgrade.effect = `+${upgrade.amount} ${upgrade.stat}`;
     }
@@ -2540,6 +2644,8 @@ class PitWallConsole {
     const legendaryCount = this.permanentUpgrades.filter((upgrade) => upgrade.rarity === "gold").length;
     const standings = [...this.championship].sort((a, b) => b.points - a.points || a.order - b.order);
     const position = standings.findIndex((entry) => entry.player);
+    const incidents = this.raceIncidents || [];
+    const incidentCount = incidents.reduce((total, race) => total + race.incidents.length, 0);
     mainPanel.innerHTML = `
       <section class="pit-wall-season-finish" aria-labelledby="pit-wall-season-finish-title">
         <h4 id="pit-wall-season-finish-title" tabindex="-1">Season Complete</h4>
@@ -2553,8 +2659,29 @@ class PitWallConsole {
           <dt>Championship Position</dt><dd>${position < 0 ? "Not available yet" : `P${position + 1}`}</dd>
         </dl>
         ${championshipTable(this.championship)}
+        ${this.incidentSummary(incidentCount)}
+        ${this.routeDebugEnabled ? '<button type="button" class="pit-wall-discovery-action" data-development-report>Development Report</button>' : ""}
       </section>
     `;
+    mainPanel.querySelector("[data-view-incidents]").addEventListener("click", () => {
+      this.showListDialog("Season Race Incident Summary", incidents.flatMap((race) => race.incidents.map((incident) =>
+        `${WEEKENDS.find((weekend) => weekend.id === race.weekend).name} · ${race.session} · Lap ${incident.lap} · ${incident.driver}: ${incident.message}`)));
+    });
+    mainPanel.querySelector("[data-development-report]")?.addEventListener("click", () => {
+      const total = (upgrades) => upgrades.reduce((sum, item) => sum + (item.level || 1), 0);
+      const breakthroughs = (upgrades) => upgrades.filter((item) => item.rarity === "purple").length;
+      const legendary = (upgrades) => upgrades.filter((item) => item.rarity === "gold").length;
+      const opponents = this.championship.filter((entry) => !entry.player);
+      const upgrades = opponents.map((entry) => this.aiDevelopment[entry.driver.name]?.permanent || []);
+      const aiTotal = upgrades.reduce((sum, items) => sum + total(items), 0);
+      this.showListDialog("Development Report", [
+        `Player Upgrade Totals: ${total(this.permanentUpgrades)}`,
+        `AI Upgrade Totals: ${aiTotal} (${opponents.length ? (aiTotal / opponents.length).toFixed(1) : "0.0"} per driver)`,
+        `Player Breakthrough Totals: ${breakthroughs(this.permanentUpgrades)} rare, ${legendary(this.permanentUpgrades)} legendary`,
+        `AI Breakthrough Totals: ${upgrades.reduce((sum, items) => sum + breakthroughs(items), 0)} rare, ${upgrades.reduce((sum, items) => sum + legendary(items), 0)} legendary`,
+        ...opponents.map((entry, index) => `${entry.driver.name}: ${total(upgrades[index])} upgrades, ${breakthroughs(upgrades[index])} rare, ${legendary(upgrades[index])} legendary`),
+      ]);
+    });
     mainPanel.querySelector("#pit-wall-season-finish-title").focus();
   }
 }

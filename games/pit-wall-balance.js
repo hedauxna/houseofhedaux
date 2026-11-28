@@ -38,8 +38,6 @@ export const DEFAULT_BALANCE = {
     wornEngineFailurePerLap: .003,
     reliabilityReductionPerPoint: .08,
     interruptionMs: 30000,
-    aiRareChance: .08,
-    aiDevelopmentChance: .45,
   },
   weather: {
     drizzleWetPerMinute: 2,

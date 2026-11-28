@@ -11,6 +11,19 @@ function between(random, min, max) {
   return Math.min(min, max) + random() * Math.abs(max - min);
 }
 
+function raceEvent(race, driver, lap, message, incident = null, time = race.elapsed) {
+  const event = { driver: driver.name, lap: Math.max(1, lap), message, time };
+  race.events.push(event);
+  if (race.events.length > 12) race.events.shift();
+  if (incident) race.incidents.push({ ...event, message: incident });
+}
+
+export function retireRaceEntry(race, entry, reason) {
+  if (entry.retired) return;
+  entry.retired = true;
+  raceEvent(race, entry.driver, entry.session.completedLaps + 1, `DNF — ${reason}`, `DNF — ${reason}`);
+}
+
 export function createSprintRace(grid, circuitLength, weather, trackCondition, setup, upgrades, balance, random = Math.random, options = {}) {
   const laps = options.laps ?? Math.ceil(100 / circuitLength);
   if (!Number.isInteger(laps) || laps < 1) throw new Error("Race lap count must be a positive integer");
@@ -19,6 +32,8 @@ export function createSprintRace(grid, circuitLength, weather, trackCondition, s
   const weatherState = options.weatherState || null;
   const tyres = weatherState ? weatherTyreChoices(weatherState, balance) : practiceTyres(weather, trackCondition);
   const modes = Object.keys(balance.modes);
+  const race = { entries: [], laps, elapsed: 0, flagTime: null, grandPrix, random, tyres, balance, weatherState,
+    events: [], incidents: [] };
   const entries = grid.map((entry, index) => {
     const profile = options.profiles?.[entry.driver.name];
     const activeUpgrades = entry.player ? upgrades : profile?.upgrades || [];
@@ -29,7 +44,12 @@ export function createSprintRace(grid, circuitLength, weather, trackCondition, s
     const fuel = entry.player ? setup.fuel : Math.max(10, Math.min(100,
       laps * fuelPerLap(balance, grandPrix ? "Balanced" : mode, activeUpgrades, circuitLength) * (minFuel + random() * (maxFuel - minFuel))));
     const session = createPracticeSession(entry.driver, entry.team, activeUpgrades,
-      circuitLength, random, { tyre, fuel }, balance, 0, false, { engine: profile?.engine, race: true, weatherState });
+      circuitLength, random, { tyre, fuel }, balance, 0, false, {
+        engine: profile?.engine, race: true, weatherState,
+        onEvent: (car, message, time) => raceEvent(race, entry.driver, car.completedLaps + (car.lapProgress > 0 ? 1 : 0),
+          message, /failure|issue|blowout/i.test(message) ? `DNF — ${message}`
+            : /puncture/i.test(message) ? message : null, time),
+      });
     session.duration = Infinity;
     setDriverMode(session, mode);
     session.lapProgress = -index * settings.gridGapMs / session.lapTarget;
@@ -42,13 +62,14 @@ export function createSprintRace(grid, circuitLength, weather, trackCondition, s
       driver: entry.driver, team: entry.team, player: entry.player, gridPosition: index + 1,
       session, pitLap, pitTyre: nextTyres.length ? nextTyres[Math.floor(random() * nextTyres.length)] : tyre,
       finishedAt: null, retired: false, bestLap: null, pitStops: 0, tyreHistory: [tyre],
-      preferredMode: mode, strategyLap: -1,
+      preferredMode: mode, strategyLap: -1, pitReason: null,
       pitWear: grandPrix && !entry.player ? between(random, balance.grandPrix.aiPitWearMin, balance.grandPrix.aiPitWearMax) : null,
       fuelReserve: grandPrix && !entry.player ? between(random, balance.grandPrix.aiFuelReserveMin, balance.grandPrix.aiFuelReserveMax) : 0,
     };
   });
   if (!entries.some((entry) => entry.player)) throw new Error("Sprint grid has no player");
-  return { entries, laps, elapsed: 0, flagTime: null, grandPrix, random, tyres, balance, weatherState };
+  race.entries = entries;
+  return race;
 }
 
 export function setRaceStartingSetup(race, setup) {
@@ -79,6 +100,7 @@ function updateGrandPrixStrategy(race, entry) {
     const choices = race.tyres.filter((tyre) => tyre !== session.tyre);
     entry.pitTyre = choices.length ? choices[Math.floor(race.random() * choices.length)] : session.tyre;
     callToPit(session);
+    entry.pitReason = "tyre wear";
   }
 }
 
@@ -92,6 +114,7 @@ function updateWeatherStrategy(race, entry) {
     entry.pitTyre = choices[Math.floor(race.random() * choices.length)];
     entry.pitLap = null;
     callToPit(entry.session);
+    entry.pitReason = "weather";
   }
 }
 
@@ -117,9 +140,12 @@ export function advanceSprintRace(race, milliseconds, playerTyre) {
       if (entry.pitLap !== null && session.completedLaps >= entry.pitLap - 1 && session.pitState === "none") {
         callToPit(session);
         entry.pitLap = null;
+        entry.pitReason = "planned strategy";
       }
       if (session.pitState === "entering" && session.pitRemaining <= 0) session.pitState = "stopped";
       if (session.pitState === "stopped") {
+        const oldTyre = session.tyre;
+        const reason = session.tyrePunctured ? "puncture" : entry.pitReason || "strategy";
         const suitable = race.weatherState && !entry.player ? weatherTyreChoices(race.weatherState, race.balance) : null;
         const tyre = entry.player ? playerTyre : suitable && !suitable.includes(entry.pitTyre)
           ? suitable[Math.floor(race.random() * suitable.length)] : entry.pitTyre;
@@ -127,13 +153,16 @@ export function advanceSprintRace(race, milliseconds, playerTyre) {
         serviceRacePit(session, tyre);
         entry.pitStops += 1;
         entry.tyreHistory.push(tyre);
+        const message = `Pit stop — ${oldTyre} to ${tyre} (${reason})`;
+        raceEvent(race, entry.driver, session.completedLaps + 1, message, message);
+        entry.pitReason = null;
         if (race.grandPrix && !entry.player) {
           entry.pitWear = between(race.random, race.balance.grandPrix.aiPitWearMin, race.balance.grandPrix.aiPitWearMax);
         }
       }
       const rate = fuelPerLap(session.balance, session.mode, session.upgrades, session.circuitLength);
       if (session.pitState !== "entering" && rate > 0 && session.fuel <= 1e-9) {
-        entry.retired = true;
+        retireRaceEntry(race, entry, "Out of fuel");
       }
     }
     const running = active.filter((entry) => !entry.retired);
@@ -183,7 +212,7 @@ export function advanceSprintRace(race, milliseconds, playerTyre) {
       const session = entry.session;
       if (entry.finishedAt === null && session.pitState !== "entering"
         && fuelPerLap(session.balance, session.mode, session.upgrades, session.circuitLength) > 0 && session.fuel <= 1e-9) {
-        entry.retired = true;
+        retireRaceEntry(race, entry, "Out of fuel");
       }
     }
   }

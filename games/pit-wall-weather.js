@@ -45,6 +45,7 @@ export function createSessionWeather(weekendId, sessionIndex, duration, previous
   if (trackCondition(state.moisture) === "Damp" || trackCondition(state.moisture) === "Wet") {
     state.events.push("Intermediate Conditions");
   }
+  state.eventTimes = state.events.map(() => 0);
   return state;
 }
 
@@ -70,6 +71,7 @@ export function timeToWeatherStep(state) {
 
 export function advanceWeather(state, milliseconds, balance) {
   if (!state) return false;
+  state.eventTimes ||= state.events.map(() => state.elapsed);
   state.elapsed += milliseconds;
   if (state.elapsed + 1e-7 < state.nextStep) return false;
   state.elapsed = state.nextStep;
@@ -90,6 +92,7 @@ export function advanceWeather(state, milliseconds, balance) {
     else if (current === "Soaked") state.events.push("Wet Tyres Recommended");
     else if (current === "Damp" || current === "Wet") state.events.push("Intermediate Conditions");
   }
+  while (state.eventTimes.length < state.events.length) state.eventTimes.push(state.elapsed);
   return state.moisture !== oldMoisture;
 }
 

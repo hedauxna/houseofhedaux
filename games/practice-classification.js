@@ -19,15 +19,17 @@ export function practiceTyres(weather, trackCondition) {
 export function createPracticeClassification(driver, team, opponents, circuitLength, weather, trackCondition, balance, random = Math.random, qualifying = false, profiles = {}, weatherState = null) {
   const settings = qualifying ? balance.qualifyingAI : balance.practiceAI;
   return {
-    driver, team, circuitLength, weather, trackCondition, balance, random, qualifying, weatherState,
+    driver, team, circuitLength, weather, trackCondition, balance, random, qualifying, weatherState, elapsed: 0,
     opponents: opponents.map((entry) => ({
       ...entry,
       profile: profiles[entry.driver.name],
       events: [],
+      eventTimes: [],
       terminated: false,
       weatherPit: false,
       bestLap: null,
       bestLapTyre: null,
+      timedLaps: 0,
       currentTyre: null,
       session: null,
       garageRemaining: duration(random, settings.initialDelayMinMs, settings.initialDelayMaxMs),
@@ -115,9 +117,16 @@ export function advancePracticeClassification(classification, milliseconds) {
       const time = Math.min(remaining, entry.modeRemaining, untilLap, timeToTyreEvent(session));
       const laps = session.lapTimes.length;
       const completed = session.completedLaps;
+      const sessionStart = session.elapsed;
+      const offset = classification.elapsed + milliseconds - remaining;
+      session.onEvent = (_car, _message, time) => entry.eventTimes.push(offset + time - sessionStart);
       advancePracticeSession(session, time);
       entry.events.push(...session.events.splice(0));
-      if (entry.events.length > 12) entry.events.splice(0, entry.events.length - 12);
+      if (entry.events.length > 12) {
+        const excess = entry.events.length - 12;
+        entry.events.splice(0, excess);
+        entry.eventTimes.splice(0, excess);
+      }
       remaining -= time;
       entry.modeRemaining -= time;
       if (session.terminated) {
@@ -126,6 +135,7 @@ export function advancePracticeClassification(classification, milliseconds) {
         break;
       }
       if (session.lapTimes.length > laps) {
+        entry.timedLaps += session.lapTimes.length - laps;
         const lap = session.lapTimes[session.lapTimes.length - 1];
         if (entry.bestLap === null || lap < entry.bestLap) {
           entry.bestLap = lap;
@@ -138,6 +148,7 @@ export function advancePracticeClassification(classification, milliseconds) {
         entry.garageRemaining = duration(random, settings.garageMinMs, settings.garageMaxMs);
       }
     }
+    classification.elapsed += Math.max(0, milliseconds);
   }
 }
 

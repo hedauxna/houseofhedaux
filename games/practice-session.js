@@ -28,9 +28,10 @@ export function engineFailureRisk(balance, driver, team, upgrades, engine) {
     / (1 + Math.max(0, points) * balance.identity.reliabilityReductionPerPoint)));
 }
 
-function sessionEvent(session, message) {
+function sessionEvent(session, message, time) {
   session.events.push(message);
   if (session.events.length > 12) session.events.shift();
+  session.onEvent?.(session, message, time);
 }
 
 function traitPace(traits, trait) {
@@ -159,7 +160,7 @@ export function createPracticeSession(driver, team, upgrades, circuitLength, ran
     engine: options.engine || { distance: 0 },
     race: Boolean(options.race),
     endOnEngineFailure: Boolean(options.endOnEngineFailure),
-    weatherState: options.weatherState || null,
+    weatherState: options.weatherState || null, onEvent: options.onEvent || null,
     events: [],
     lapEvent: null,
     failure: null,
@@ -283,7 +284,7 @@ export function advancePracticeSession(session, simulatedMilliseconds) {
         session.failure = "Tyre Blowout";
         session.terminated = true;
         session.pitState = "stopped";
-        sessionEvent(session, `Tyre Blowout — tyre condition reached 0%; ${session.race ? "car retired" : "session ended"}.`);
+        sessionEvent(session, `Tyre Blowout — tyre condition reached 0%; ${session.race ? "car retired" : "session ended"}.`, session.elapsed - remaining);
         session.elapsed -= remaining;
         break;
       }
@@ -293,7 +294,7 @@ export function advancePracticeSession(session, simulatedMilliseconds) {
         const efficiency = session.upgrades.filter((upgrade) => upgrade.stat === "Pit Efficiency")
           .reduce((total, upgrade) => total + upgrade.amount, vehicleStats["Pit Efficiency"].base);
         session.pitRemaining = Math.max(lap.pitMinimumMs, lap.pitBaseMs - efficiency * vehicleStats["Pit Efficiency"].pitGainMs);
-        sessionEvent(session, "Puncture — tyre damaged; returning to the pits.");
+        sessionEvent(session, "Puncture — tyre damaged; returning to the pits.", session.elapsed - remaining);
         if (session.lapProgress < 1) continue;
       }
     }
@@ -302,7 +303,7 @@ export function advancePracticeSession(session, simulatedMilliseconds) {
       break;
     }
     session.completedLaps += 1;
-    if (session.lapEvent) sessionEvent(session, session.lapEvent);
+    if (session.lapEvent) sessionEvent(session, session.lapEvent, session.elapsed - remaining);
     session.lapEvent = null;
     if (session.outLap) session.outLap = false;
     else if (session.lapValid) {
@@ -319,7 +320,7 @@ export function advancePracticeSession(session, simulatedMilliseconds) {
       if (session.random() < risk) {
         const failures = ["Engine failure", "Gearbox failure", "Brake issue", "Hydraulic issue", "Mechanical issue"];
         session.failure = failures[Math.floor(session.random() * failures.length)];
-        sessionEvent(session, session.failure);
+        sessionEvent(session, session.failure, session.elapsed - remaining);
         if (!session.race) {
           if (session.endOnEngineFailure && session.failure === "Engine failure") {
             session.terminated = true;
@@ -331,7 +332,7 @@ export function advancePracticeSession(session, simulatedMilliseconds) {
           session.pitRemaining = session.balance.identity.interruptionMs;
         }
       } else if (condition < 30 && session.completedLaps % 10 === 0) {
-        sessionEvent(session, "Engine Concern");
+        sessionEvent(session, "Engine Concern", session.elapsed - remaining);
       }
     }
     startLap(session);

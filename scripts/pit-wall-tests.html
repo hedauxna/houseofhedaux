@@ -276,7 +276,8 @@
         opponent.session.tyre = wrongTyre;
         opponent.tyreHistory[0] = wrongTyre;
         advanceSprintRace(race, 400000, "Medium");
-        assert(opponent.pitStops > 0 && opponent.tyreHistory.includes(suitableTyre),
+        assert(opponent.pitStops > 0 && opponent.tyreHistory.includes(suitableTyre)
+          && race.incidents.some((incident) => incident.driver === aiDriver.name && incident.message.includes("(weather)")),
           "Race AI must pit for appropriate tyres as the track becomes wet or dry");
       }
       const makeWeatherRace = () => createSprintRace(raceGrid, 5.412, "Sunny", "Dry", { tyre: "Medium", fuel: 100 },
@@ -317,6 +318,8 @@
       burstRacer.session.tyreWear = 99;
       advanceSprintRace(tyreRace, burstRacer.session.lapTarget / 2, "Hard");
       assert(burstRacer.retired && burstRacer.session.failure === "Tyre Blowout"
+        && tyreRace.incidents.some((incident) => incident.driver === playerDriver.name
+          && incident.message.includes("DNF") && incident.message.includes("Tyre Blowout"))
         && !tyreRace.entries[0].retired && tyreRace.entries[0].session.lapProgress > burstRacer.session.lapProgress,
       "A race blowout must retire only the affected car at the exact wear boundary");
       const punctureRace = createSprintRace(raceGrid, 5.412, "Sunny", "Green", { tyre: "Medium", fuel: 100 },
@@ -326,7 +329,9 @@
       punctureRacer.session.tyreWear = 95;
       advanceSprintRace(punctureRace, 100000, "Hard");
       assert(!punctureRacer.retired && punctureRacer.pitStops === 1 && punctureRacer.session.tyre === "Hard"
-        && punctureRacer.session.events.some((event) => event.includes("Puncture")),
+        && punctureRacer.session.events.some((event) => event.includes("Puncture"))
+        && punctureRace.incidents.some((incident) => incident.message.includes("Puncture"))
+        && punctureRace.incidents.some((incident) => incident.message.includes("Pit stop") && incident.message.includes("puncture")),
       "A race puncture must force a tyre change without retiring the car");
       const burstClassification = createPracticeClassification(playerDriver, neutralTeam,
         [{ driver: aiDriver, team: neutralTeam }], 5.412, "Sunny", "Green", blowoutBalance, () => .5);
@@ -1092,19 +1097,59 @@
         && balanceResume.aiDevelopment[savedAiName][aiReward.category][0].id === aiReward.id,
       "Continue must restore identity balance, engine distance and AI upgrades");
       restored.aiDevelopment[savedAiName] = { permanent: [], weekend: [] };
-      restored.balance.identity.aiDevelopmentChance = 1;
-      restored.balance.identity.aiRareChance = 1;
       try {
         Math.random = () => 0;
         const opponent = { driver: { name: savedAiName }, team: restored.team, player: false };
         restored.developOpponents([opponent], "weekend");
+        restored.balance.rewardWeights.afterGrandPrix = { blue: 0, purple: 1, gold: 0 };
+        restored.developOpponents([opponent], "permanent");
+        restored.balance.rewardWeights.afterGrandPrix = { blue: 0, purple: 0, gold: 1 };
         restored.developOpponents([opponent], "permanent");
         assert(restored.aiDevelopment[savedAiName].weekend[0].rarity === "green"
           && restored.aiDevelopment[savedAiName].permanent[0].rarity === "purple"
-          && restored.driverProfile(opponent.driver).upgrades.length === 2,
-        "AI development must add active weekend discoveries and rare permanent upgrades");
+          && restored.aiDevelopment[savedAiName].permanent[1].rarity === "gold"
+          && restored.driverProfile(opponent.driver).upgrades.length === 3,
+        "AI development must use the shared rarity weights for green, rare and legendary rewards");
       } finally {
         Math.random = actualRandom;
+      }
+      const auditGame = new PitWallConsole(document.createElement("div"), memoryStorage());
+      auditGame.driver = identityDriver;
+      auditGame.permanentUpgrades = [];
+      auditGame.weekendDiscoveries = [];
+      const auditOpponents = Object.keys(auditGame.balance.driverAttributes)
+        .filter((name) => name !== auditGame.driver.name)
+        .map((name) => ({ driver: { name }, team: game.team, player: false }));
+      let auditSeed = 71031;
+      try {
+        Math.random = () => {
+          auditSeed = (auditSeed * 1664525 + 1013904223) >>> 0;
+          return auditSeed / 4294967296;
+        };
+        for (let round = 0; round < 24; round += 1) {
+          for (let session = 0; session < 4; session += 1) auditGame.developOpponents(auditOpponents, "weekend");
+          auditGame.developOpponents(auditOpponents, "permanent");
+          for (const opponent of auditOpponents) {
+            const development = auditGame.aiDevelopment[opponent.driver.name];
+            assert(development.weekend.every((item) => item.rarity === "green")
+              && development.weekend.reduce((sum, item) => sum + item.level, 0) === 4,
+            "Each AI must receive the same green discovery opportunities in timed sessions");
+            development.weekend = [];
+          }
+        }
+      } finally {
+        Math.random = actualRandom;
+      }
+      const auditUpgrades = auditOpponents.map((entry) => auditGame.aiDevelopment[entry.driver.name].permanent);
+      assert(auditUpgrades.every((upgrades) => upgrades.reduce((sum, item) => sum + (item.level || 1), 0) === 24)
+        && auditUpgrades.some((upgrades) => upgrades.some((item) => item.rarity === "purple"))
+        && auditUpgrades.some((upgrades) => upgrades.some((item) => item.rarity === "gold")),
+      "A full-season audit must give each AI one permanent upgrade per opportunity, including rare and legendary rewards");
+      for (const upgrades of auditUpgrades) {
+        const baseline = identitySession(identityBalance);
+        const developed = identitySession(identityBalance, () => .5, upgrades);
+        assert(baseline.lapTarget - developed.lapTarget >= 2500,
+          "Full-season AI development must provide a substantial competitive pace improvement");
       }
       game.saveCareer();
       const weatherStorage = memoryStorage();
@@ -1141,14 +1186,15 @@
       weatherRoot.querySelector('[data-action="start-session"]').click();
       await waitForMarker(weatherRoot);
       weatherGame.clearSessionTimer();
+      assert(weatherGame.engineeringEvents.some((event) => event.text.includes("Rain Incoming")),
+        "The event feed must show the initial weather warning");
       weatherGame.advanceTimedWeather(1500000, true);
       weatherGame.notifySessionEvents();
       weatherGame.updateWeatherDisplay();
       assert(weatherRoot.querySelector("[data-weather-current]").textContent.includes("Drizzle")
         && weatherRoot.querySelector("[data-weather-track]").dataset.condition === "damp"
-        && weatherRoot.querySelector("[data-weather-forecast]").textContent.includes("Rain")
-        && weatherRoot.querySelector(".pit-wall-engineering-notice").textContent.includes("Rain Incoming"),
-      "Live weather, forecast, surface colour and circuit-area warning must update as rain arrives");
+        && weatherRoot.querySelector("[data-weather-forecast]").textContent.includes("Rain"),
+      "Live weather, forecast, surface colour and event feed must update as rain arrives");
       const weatherPlayerDistance = weatherGame.weekendState.practice.engine.distance;
       weatherGame.weekendState.practice.terminated = true;
       weatherRoot.querySelector('[data-action="complete-session"]').click();
@@ -1164,7 +1210,6 @@
       assert(weatherGame.weekendState.weather.weather === endWeather.weather
         && weatherGame.weekendState.weather.moisture === endWeather.moisture,
       "Surface moisture and weather must carry into the next session of the weekend");
-      clearTimeout(weatherGame.engineeringNoticeTimer);
       weatherGame.clearSessionTimer();
       weatherGame.clearRouteMarker();
       weatherRoot.remove();
@@ -1185,14 +1230,13 @@
         assert(!tyreGame.syncPracticeClock() && tyreGame.sessionTimer === null
           && tyreRoot.querySelector(".pit-wall-command-status").textContent.includes("Session Ended")
           && tyreRoot.querySelector(".pit-wall-command-status").textContent.includes("Retired")
+          && tyreGame.engineeringEvents.some((event) => event.text.includes("Tyre Blowout")
+            && event.text.includes("session ended"))
           && !tyreRoot.querySelector('[data-action="complete-session"]').disabled,
-        "A player blowout must stop participation and offer Complete Session");
+        "A player blowout must stop participation, show an explanatory event and offer Complete Session");
         tyreRoot.querySelector('[data-action="complete-session"]').click();
-        assert(tyreGame.weekendState.phase === "review"
-          && tyreRoot.querySelector(".pit-wall-panel-centre .pit-wall-engineering-notice").textContent.includes("Tyre Blowout")
-          && tyreRoot.querySelector(".pit-wall-engineering-notice").textContent.includes("session ended"),
-        "A player blowout must end the session and show an explanatory notice in the Main panel");
-        clearTimeout(tyreGame.engineeringNoticeTimer);
+        assert(tyreGame.weekendState.phase === "review",
+          "A player blowout must allow the session to be completed");
         tyreGame.clearSessionTimer();
         tyreGame.clearRouteMarker();
         tyreRoot.remove();
@@ -1225,7 +1269,6 @@
         assert(state.phase === "review" && player.engine.distance === distance
           && state.classification.opponents.some((entry) => entry.bestLap !== null),
         "After a timed-session engine failure, completion must simulate the remaining AI without moving the player");
-        clearTimeout(engineGame.engineeringNoticeTimer);
         engineGame.clearSessionTimer();
         engineGame.clearRouteMarker();
         engineRoot.remove();
@@ -1277,6 +1320,9 @@
           const results = sprintClassification(state.race);
           const playerEntry = results.find((entry) => entry.player);
           const points = fastGame.isGrandPrix() ? GRAND_PRIX_POINTS : SPRINT_POINTS;
+          assert(results.filter((entry) => !entry.player).every((entry) =>
+            fastGame.aiDevelopment[entry.driver.name].permanent.length === 1),
+          "Every AI must receive a permanent reward opportunity after a completed race");
           assert(state.race.finished && results.every((entry) => entry.retired || entry.finishedAt !== null)
             && playerEntry.retired && playerEntry.points === 0 && state.raceResult.retired
             && results.some((entry) => !entry.player && entry.bestLap !== null)
@@ -1292,13 +1338,16 @@
         } else {
           assert(state.classification.opponents.some((entry) => entry.bestLap !== null),
             "Fast-forwarded timed sessions must produce AI lap times");
+          assert(state.classification.opponents.every((entry) =>
+            fastGame.aiDevelopment[entry.driver.name].weekend.length
+              === (fastGame.isQualifying() || entry.timedLaps >= 3 ? 1 : 0)),
+          "AI timed-session rewards must follow the same eligibility as the player");
           if (fastGame.isQualifying()) {
             const grid = fastGame.isSprintQualifying() ? state.sprintGrid : state.grandPrixGrid;
             assert(grid.entries.some((entry) => !entry.player && entry.bestLap !== null),
               "Qualifying grids must use the fully simulated classification");
           }
         }
-        clearTimeout(fastGame.engineeringNoticeTimer);
         fastGame.clearSessionTimer();
         fastGame.clearRouteMarker();
         fastRoot.remove();
@@ -1345,9 +1394,46 @@
         const saved = retiredGame.parseCareer(retiredStorage.getItem("pit-wall-career-v1"));
         assert(saved.championship.every((entry) => entry.points
           === retiredGame.championship.find((standing) => standing.driver.name === entry.driver.name).points)
-          && Object.entries(saved.engines).every(([name, engine]) => engine.distance === retiredGame.engines[name].distance),
-        "Fast-forwarded championship points and engine wear must persist in the career save");
-        clearTimeout(retiredGame.engineeringNoticeTimer);
+          && Object.entries(saved.engines).every(([name, engine]) => engine.distance === retiredGame.engines[name].distance)
+          && saved.raceIncidents[0].incidents.some((incident) => incident.driver === player.driver.name
+            && incident.message.includes("DNF") && incident.message.toLowerCase().includes(failure.toLowerCase()))
+          && saved.raceIncidents[0].incidents.some((incident) => incident.message.includes("Fastest Lap")),
+        "Race incidents, fastest lap, championship points and engine wear must persist after fast-forward");
+        retiredRoot.querySelector("[data-view-incidents]").click();
+        assert(retiredRoot.querySelector(".pit-wall-inspection").textContent.includes(failure),
+          "Race summary must explain the player's retirement");
+        retiredRoot.querySelector(".pit-wall-inspection").close();
+        if (failure === "Engine failure") {
+          const restoredRoot = document.createElement("div");
+          document.body.append(restoredRoot);
+          const restoredGame = new PitWallConsole(restoredRoot, retiredStorage);
+          restoredGame.mount();
+          restoredRoot.querySelector('[data-action="continue-game"]').click();
+          assert(JSON.stringify(restoredGame.raceIncidents) === JSON.stringify(saved.raceIncidents)
+            && JSON.stringify(restoredGame.aiDevelopment) === JSON.stringify(saved.aiDevelopment),
+          "Incident records and AI development must survive restoring a career");
+          restoredGame.clearSessionTimer();
+          restoredGame.clearRouteMarker();
+          restoredRoot.remove();
+          retiredGame.permanentUpgrades = [{ level: 2, rarity: "blue" }, { rarity: "purple" }];
+          const opponents = retiredGame.championship.filter((entry) => !entry.player);
+          retiredGame.aiDevelopment = Object.fromEntries(opponents.map((entry) => [entry.driver.name,
+            { permanent: [{ level: 2, rarity: "blue" }, { rarity: "gold" }], weekend: [] }]));
+          retiredGame.routeDebugEnabled = true;
+          retiredGame.renderSeasonComplete("");
+          retiredRoot.querySelector("[data-view-incidents]").click();
+          assert(retiredRoot.querySelector(".pit-wall-inspection").textContent.includes(failure),
+            "Season review must include recorded race incidents");
+          retiredRoot.querySelector(".pit-wall-inspection").close();
+          retiredRoot.querySelector("[data-development-report]").click();
+          const report = retiredRoot.querySelector(".pit-wall-inspection").textContent;
+          assert(report.includes("Player Upgrade Totals: 3")
+            && report.includes(`AI Upgrade Totals: ${opponents.length * 3} (3.0 per driver)`)
+            && report.includes("Player Breakthrough Totals: 1 rare, 0 legendary")
+            && report.includes(`AI Breakthrough Totals: 0 rare, ${opponents.length} legendary`),
+          "The balancing report must calculate exact player and AI upgrade and breakthrough totals");
+          retiredRoot.querySelector(".pit-wall-inspection").close();
+        }
         retiredGame.clearSessionTimer();
         retiredGame.clearRouteMarker();
         retiredRoot.remove();
@@ -1390,7 +1476,6 @@
         if (!finished) assert(failingOpponent.retired && failingOpponent.session.failure === "Engine failure"
           && failingOpponent.session.engine.distance > 0,
         "AI reliability events and engine wear must continue during fast-forward");
-        clearTimeout(edgeGame.engineeringNoticeTimer);
         edgeGame.clearSessionTimer();
         edgeGame.clearRouteMarker();
         edgeRoot.remove();
@@ -1452,14 +1537,22 @@
       const announcedOpponent = game.weekendState.classification.opponents[0];
       announcedOpponent.events.push("Engine failure", "Brake issue");
       game.notifySessionEvents();
-      assert(root.querySelector(".pit-wall-engineering-notice").textContent.includes("Engine failure")
-        && game.engineeringEvents.some((event) => event.text.includes("Brake issue")),
-      "AI mechanical announcements must queue instead of replacing one another");
-      clearTimeout(game.engineeringNoticeTimer);
-      game.engineeringNoticeTimer = null;
-      game.showNextEngineeringNotice();
-      assert(root.querySelector(".pit-wall-engineering-notice").textContent.includes("Brake issue"),
-        "Queued AI mechanical announcements must remain visible");
+      const feedRows = root.querySelectorAll(".pit-wall-event-feed li");
+      assert(feedRows[0].textContent.includes("Brake issue") && feedRows[1].textContent.includes("Engine failure"),
+        "The event feed must show new AI mechanical events above older events");
+      root.querySelector(".pit-wall-event-feed-title").click();
+      assert(inspection.open && inspection.textContent.includes("Brake issue") && inspection.textContent.includes("Engine failure"),
+        "The event feed must expose its limited history");
+      inspection.close();
+      const laterOpponent = game.weekendState.classification.opponents[1];
+      announcedOpponent.events.push("Later event");
+      announcedOpponent.eventTimes.push(200);
+      laterOpponent.events.push("Earlier event");
+      laterOpponent.eventTimes.push(100);
+      game.notifySessionEvents();
+      assert(game.engineeringEvents[0].text.includes("Later event")
+        && game.engineeringEvents[1].text.includes("Earlier event"),
+      "Events from different competitors must be sorted by simulation time, not driver order");
       const checkpointBeforeActiveSession = careerStorage.getItem("pit-wall-career-v1");
       game.saveCareer();
       assert(careerStorage.getItem("pit-wall-career-v1") === checkpointBeforeActiveSession,
@@ -3072,13 +3165,19 @@
             && frame.contentWindow.getComputedStyle(row.querySelector(".pit-wall-classification-driver")).display !== "none")
           && within(frameRoot.querySelector(".pit-wall-driver-details"), frameRoot.querySelector(".pit-wall-panel-left")),
         `All classification entries and Driver Details must fit at ${width}x${height}`);
-        const engineeringNotice = frameRoot.querySelector(".pit-wall-engineering-notice");
-        engineeringNotice.textContent = "Tyre Blowout — tyre condition reached 0%; session ended.";
-        assert(within(engineeringNotice, main)
-          && engineeringNotice.getBoundingClientRect().left >= classification.getBoundingClientRect().right
-          && engineeringNotice.getBoundingClientRect().right <= frameRoot.querySelector(".pit-wall-panel-right").getBoundingClientRect().left,
-        `Engineering notices must stay over the track display at ${width}x${height}`);
-        engineeringNotice.textContent = "";
+        layoutGame.engineeringEvents = [
+          { text: "Tyre Blowout — tyre condition reached 0%; session ended." },
+          { text: "Engine Concern" }, { text: "Fastest Lap" },
+        ];
+        layoutGame.renderEventFeed();
+        const eventFeed = frameRoot.querySelector(".pit-wall-event-feed");
+        const timingPanel = frameRoot.querySelector(".pit-wall-panel-right");
+        assert(within(eventFeed, timingPanel)
+          && eventFeed.querySelectorAll("li").length === 3
+          && timingPanel.scrollHeight <= timingPanel.clientHeight + 1
+          && within(frameRoot.querySelector(".pit-wall-telemetry"), timingPanel)
+          && !frameRoot.querySelector(".pit-wall-panel-centre .pit-wall-event-feed"),
+        `The event feed must remain inside the Timing panel at ${width}x${height}`);
         const driverDetailsPanel = frameRoot.querySelector(".pit-wall-driver-details");
         const detailsToggle = driverDetailsPanel.querySelector(".pit-wall-details-toggle");
         assert(detailsToggle.getAttribute("aria-expanded") === "false"
