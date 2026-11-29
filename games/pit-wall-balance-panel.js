@@ -3,6 +3,7 @@ const SECTION_DETAILS = {
   teamAttributes: ["Team attributes", "Ratings from 0 to 100 affect pace, reliability and development."],
   identity: ["Identity and reliability", "Lap variation, incidents, engine life and AI development."],
   weather: ["Weather and track conditions", "Surface moisture, tyre suitability, wet driving and AI strategy."],
+  weatherProfiles: ["Circuit climate profiles", "Approximate seasonal tendencies used by the seeded weather generator."],
   vehicleStats: ["Base vehicle stats", "Zero base points are the current baseline. Reliability reduces lap-time variation."],
   lap: ["Lap, tyre and fuel model", "Wear and fuel pace effects are sampled at the start of each lap."],
   driverTraits: ["Driver traits and weaknesses", "A strength saves this time; the same weakness adds it."],
@@ -41,6 +42,13 @@ const WEATHER_FIELDS = {
   heavyRainWetPerMinute: ["Heavy rain accumulation", "% moisture / minute", 0, 100],
   sunnyDryPerMinute: ["Sunny drying", "% moisture / minute", 0, 100],
   cloudyDryPerMinute: ["Cloudy drying", "% moisture / minute", 0, 100],
+  intensityMin: ["Minimum seeded weather intensity", "multiplier", 0, 5],
+  intensityMax: ["Maximum seeded weather intensity", "multiplier", 0, 5],
+  transitionMinutes: ["Weather transition interval", "minutes", 1, 60, 1],
+  sessionSlotPeriods: ["Scheduled session slot", "transition intervals", 1, 60, 1],
+  initialWetMoisture: ["Initial wet surface", "% moisture", 0, 100],
+  drizzleShare: ["Drizzle share of wet weather", "fraction", 0, 1],
+  heavyRainShare: ["Heavy rain share of wet weather", "fraction", 0, 1],
   dryIntermediatePenaltyMs: ["Dry intermediate penalty", "ms / lap", 0, 60000],
   dryWetPenaltyMs: ["Dry wet penalty", "ms / lap", 0, 60000],
   dampSlickPenaltyMs: ["Damp slick penalty", "ms / lap", 0, 60000],
@@ -128,6 +136,10 @@ function fieldDetails(path, discoveries) {
     return [humanize(name), probability ? "probability" : "value", 0, probability ? 1 : 100000];
   }
   if (group === "weather" && path.length === 2 && Object.hasOwn(WEATHER_FIELDS, name)) return WEATHER_FIELDS[name];
+  if (group === "weatherProfiles" && path.length === 3) {
+    if (property === "wettestMonth") return [`${name} · wettest month`, "month", 1, 12, 1];
+    return [`${name} · ${humanize(property)}`, "fraction", 0, 1];
+  }
   if (group === "lap" && path.length === 2 && Object.hasOwn(LAP_FIELDS, name)) return LAP_FIELDS[name];
   if (group === "practiceAI" && path.length === 2 && Object.hasOwn(AI_FIELDS, name)) return AI_FIELDS[name];
   if (group === "qualifyingAI" && path.length === 2 && Object.hasOwn(QUALIFYING_AI_FIELDS, name)) return QUALIFYING_AI_FIELDS[name];
@@ -177,6 +189,8 @@ function isSimulated(path, balance, discoveries) {
     "reliabilityReductionPerPoint", "interruptionMs",
   ].includes(name);
   if (group === "weather") return path.length === 2 && Object.hasOwn(WEATHER_FIELDS, name);
+  if (group === "weatherProfiles") return path.length === 3
+    && ["wetChance", "cloudChance", "variability", "wettestMonth", "seasonalVariation"].includes(property);
   if (group === "lap") return path.length === 2 && Object.hasOwn(LAP_FIELDS, name);
   if (group === "vehicleStats" && path.length === 3) {
     const stat = balance.vehicleStats[name];

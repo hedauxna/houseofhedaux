@@ -11,7 +11,7 @@
     import { createBalance } from "../games/pit-wall-balance.js";
     import { createPracticeClassification, advancePracticeClassification, practiceClassification, practiceTyres } from "../games/practice-classification.js";
     import { createSprintRace, advanceSprintRace, sprintClassification, SPRINT_POINTS, GRAND_PRIX_POINTS } from "../games/sprint-race.js";
-    import { advanceWeather, createSessionWeather, forecastMoisture, trackCondition, tyreWeatherPenalty, weatherTyreChoices } from "../games/pit-wall-weather.js";
+    import { advanceWeather, createSessionWeather, forecastMoisture, trackCondition, tyreWeatherPenalty, weatherEvent, weatherTyreChoices } from "../games/pit-wall-weather.js";
     import { PRACTICE_DURATION, SPRINT_QUALIFYING_DURATION, createPracticeSession, advancePracticeSession, formatLapTime,
       fuelPerLap, setDriverMode, callToPit, parkPracticeSession, sendPracticeOut, engineCondition,
       engineFailureRisk, timeToTyreEvent } from "../games/practice-session.js";
@@ -108,9 +108,49 @@
       const wetDriver = identitySession(weatherMistakeBalance, () => .2, [], { weatherState: surface("Rain", 65) });
       assert(!dryDriver.lapEvent && wetDriver.lapEvent,
         "Wet conditions must increase the chance of a driver mistake");
-      const changing = createSessionWeather("belgium", 0, PRACTICE_DURATION);
-      assert(changing.weather === "Cloudy" && changing.changes.length && changing.events.includes("Rain Incoming"),
-        "Changeable circuits must produce an actionable forecast before the session");
+      const event = weatherEvent("belgium", 2027, 7);
+      const changing = createSessionWeather(event, 0, identityBalance);
+      assert(JSON.stringify(changing) === JSON.stringify(createSessionWeather(event, 0, identityBalance))
+        && event.seed !== weatherEvent("belgium", 2028, 7).seed
+        && event.seed !== weatherEvent("japan", 2027, 4).seed,
+      "The event identity must deterministically produce a shared seed and reproducible weather");
+      const nextSlot = createSessionWeather(event, 1, identityBalance);
+      const forecast = forecastMoisture(changing, identityBalance, 3600000);
+      const forecastRun = structuredClone(changing);
+      for (let tick = 0; tick < 120; tick += 1) advanceWeather(forecastRun, 30000, identityBalance);
+      assert(Math.abs(forecast - forecastRun.moisture) < 1e-8,
+        "Seeded rainfall intensity and drying must agree with the moisture forecast");
+      const uninterrupted = structuredClone(changing);
+      for (let tick = 0; tick < 360; tick += 1) advanceWeather(uninterrupted, 30000, identityBalance);
+      assert(uninterrupted.weather === nextSlot.weather && Math.abs(uninterrupted.moisture - nextSlot.moisture) < 1e-8,
+        "Seeded session slots must form one continuous weather and track timeline");
+      const rainCount = (circuit, month) => {
+        let count = 0;
+        const context = weatherEvent(circuit, 2027, month);
+        for (let seed = 0; seed < 1000; seed += 1) {
+          const sample = createSessionWeather({ ...context, seed }, 0, identityBalance);
+          if (["Drizzle", "Rain", "Heavy Rain"].includes(sample.weather)
+            || sample.changes.some((change) => change.at <= 7200000
+              && ["Drizzle", "Rain", "Heavy Rain"].includes(change.weather))) count += 1;
+        }
+        return count;
+      };
+      for (const circuit of Object.keys(identityBalance.weatherProfiles)) {
+        const sample = createSessionWeather(weatherEvent(circuit, 2027, 7), 0, identityBalance);
+        assert(Number.isFinite(sample.moisture) && sample.changes.every((change) => change.at > 0),
+          `Each circuit needs a usable climate profile: ${circuit}`);
+      }
+      const bahrainRain = rainCount("bahrain", 3);
+      const japanRain = rainCount("japan", 4);
+      const silverstoneRain = rainCount("great-britain", 7);
+      const spaRain = rainCount("belgium", 7);
+      assert(bahrainRain < 100 && japanRain > 100 && japanRain < 700
+        && silverstoneRain > japanRain && spaRain > silverstoneRain
+        && rainCount("brazil", 1) > rainCount("brazil", 7),
+      "Climate profiles must produce predominantly dry Bahrain, occasional rain in Japan, wetter Britain and variable Spa, with seasonal differences");
+      const differentSeed = createSessionWeather({ ...event, seed: (event.seed ^ 1) >>> 0 }, 0, identityBalance);
+      assert(JSON.stringify(changing) !== JSON.stringify(differentSeed),
+        "Different weather seeds must change the generated conditions");
       const tyreRiskBalance = structuredClone(identityBalance);
       tyreRiskBalance.identity.baseFailurePerLap = 0;
       tyreRiskBalance.identity.wornEngineFailurePerLap = 0;
@@ -1040,11 +1080,14 @@
         && driverPanel.textContent.includes(selectedDriver) && driverPanel.textContent.includes(selectedTeam)
         && driverPanel.textContent.includes("Race Weekend Ready")
         && root.querySelector(".pit-wall-weekend-banner").textContent.includes("12-14 March 2027")
-        && root.querySelector(".pit-wall-weekend-banner").textContent.includes("Sunny")
-        && root.querySelector(".pit-wall-weekend-banner").textContent.includes("Forecast: Stable")
+        && root.querySelector(".pit-wall-weekend-banner").textContent.includes(game.weekendState.weather.weather)
+        && root.querySelector(".pit-wall-weekend-banner").textContent.includes("Forecast:")
         && root.querySelector('[data-timing="remaining"]').textContent === "60:00"
         && root.querySelector('[aria-label="Fuel load"]').getAttribute("aria-valuenow") === "100",
       "A confirmed season must load the first selected weekend");
+      assert(game.seasonWeekends.every((weekend) => identityBalance.weatherProfiles[weekend.id]
+        && weekend.weatherEvent.weekend === weekend.id),
+      "Every calendar circuit must have a climate profile and event seed");
       const savedRoot = document.createElement("div");
       document.body.append(savedRoot);
       const restored = new PitWallConsole(savedRoot, careerStorage);
@@ -1071,13 +1114,16 @@
       delete oldSave.balance.lap.punctureRiskConditionPercent;
       delete oldSave.balance.lap.punctureHazard;
       delete oldSave.balance.weather;
+      delete oldSave.balance.weatherProfiles;
+      delete oldSave.weatherEvents;
       delete oldSave.state.weather;
       delete oldSave.engines;
       delete oldSave.aiDevelopment;
       const migrated = restored.parseCareer(JSON.stringify(oldSave));
       assert(migrated.balance.driverAttributes[selectedDriver] && migrated.balance.teamAttributes[selectedTeam]
         && migrated.balance.lap.punctureRiskConditionPercent === 5 && migrated.balance.lap.punctureHazard === 3
-        && migrated.balance.weather.rainWetPerMinute === 5
+        && migrated.balance.weather.rainWetPerMinute === 5 && migrated.balance.weatherProfiles.bahrain
+        && migrated.weatherEvents[0].seed === weatherEvent("bahrain", 2027, 3).seed
         && Object.keys(migrated.engines).length === 0 && Object.keys(migrated.aiDevelopment).length === 0,
       "Earlier career saves must gain default identity and weather settings without losing progression");
       restored.balance.lap.fuelPerLap += 1;
@@ -1161,6 +1207,10 @@
       weatherRoot.querySelector('[data-action="continue-game"]').click();
       weatherGame.currentRoundIndex = weatherGame.seasonWeekends.findIndex((weekend) => weekend.id === "belgium");
       weatherGame.renderWeekend(weatherGame.seasonWeekends[weatherGame.currentRoundIndex]);
+      Object.assign(weatherGame.weekendState.weather, { weather: "Cloudy", moisture: 0,
+        changes: [{ at: 900000, weather: "Drizzle" }, { at: 2400000, weather: "Rain" }],
+        events: ["Rain Incoming"], eventTimes: [0] });
+      weatherGame.updateWeatherDisplay();
       weatherGame.balance.weather.rainWetPerMinute = 7;
       weatherGame.saveCareer();
       const weatherSave = weatherGame.parseCareer(weatherStorage.getItem("pit-wall-career-v1"));
@@ -1175,14 +1225,23 @@
       resumedWeather.mount();
       resumedWeatherRoot.querySelector('[data-action="continue-game"]').click();
       assert(JSON.stringify(resumedWeather.weekendState.weather) === JSON.stringify(weatherSave.state.weather)
-        && resumedWeather.balance.weather.rainWetPerMinute === 7,
-      "Continue must restore the weather forecast, track state and weather balance");
+        && resumedWeather.balance.weather.rainWetPerMinute === 7
+        && JSON.stringify(resumedWeather.weatherEventContext()) === JSON.stringify(weatherGame.weatherEventContext())
+        && weatherSave.weatherEvents.find((item) => item.weekend === "belgium").seed === weatherGame.weatherEventContext().seed,
+      "Continue must restore weather, the shared event seed and weather balance");
+      resumedWeather.skipSession();
+      const skippedWeather = JSON.stringify(resumedWeather.weekendState.weather);
       resumedWeatherRoot.remove();
       const invalidWeatherSave = structuredClone(weatherSave);
       invalidWeatherSave.state.weather.moisture = 101;
       let invalidWeatherRejected = false;
       try { weatherGame.parseCareer(JSON.stringify(invalidWeatherSave)); } catch { invalidWeatherRejected = true; }
       assert(invalidWeatherRejected, "Invalid saved weather state must be rejected");
+      const invalidSeedSave = structuredClone(weatherSave);
+      invalidSeedSave.weatherEvents[weatherGame.currentRoundIndex].seed ^= 1;
+      let invalidSeedRejected = false;
+      try { weatherGame.parseCareer(JSON.stringify(invalidSeedSave)); } catch { invalidSeedRejected = true; }
+      assert(invalidSeedRejected, "A tampered shared weather seed must be rejected");
       weatherRoot.querySelector('[data-action="start-session"]').click();
       await waitForMarker(weatherRoot);
       weatherGame.clearSessionTimer();
@@ -1205,11 +1264,11 @@
         && weatherGame.parseCareer(weatherStorage.getItem("pit-wall-career-v1")).state.weather.moisture
           === weatherGame.weekendState.weather.moisture,
       "Fast-forward after retirement must evolve weather and AI to the end and save the resulting conditions");
-      const endWeather = weatherGame.weekendState.weather;
       weatherGame.advanceSession("");
-      assert(weatherGame.weekendState.weather.weather === endWeather.weather
-        && weatherGame.weekendState.weather.moisture === endWeather.moisture,
-      "Surface moisture and weather must carry into the next session of the weekend");
+      assert(JSON.stringify(weatherGame.weekendState.weather)
+        === JSON.stringify(createSessionWeather(weatherGame.weatherEventContext(), 1, weatherGame.balance))
+        && JSON.stringify(weatherGame.weekendState.weather) === skippedWeather,
+      "The next session must have identical seeded weather whether the previous session was played or skipped");
       weatherGame.clearSessionTimer();
       weatherGame.clearRouteMarker();
       weatherRoot.remove();
@@ -1397,7 +1456,9 @@
           && Object.entries(saved.engines).every(([name, engine]) => engine.distance === retiredGame.engines[name].distance)
           && saved.raceIncidents[0].incidents.some((incident) => incident.driver === player.driver.name
             && incident.message.includes("DNF") && incident.message.toLowerCase().includes(failure.toLowerCase()))
-          && saved.raceIncidents[0].incidents.some((incident) => incident.message.includes("Fastest Lap")),
+          && saved.raceIncidents[0].incidents.some((incident) => incident.message.includes("Fastest Lap"))
+          && JSON.stringify(saved.raceIncidents[0].weatherEvent) === JSON.stringify(retiredGame.weatherEventContext())
+          && JSON.stringify(state.raceResult.weatherEvent) === JSON.stringify(retiredGame.weatherEventContext()),
         "Race incidents, fastest lap, championship points and engine wear must persist after fast-forward");
         retiredRoot.querySelector("[data-view-incidents]").click();
         assert(retiredRoot.querySelector(".pit-wall-inspection").textContent.includes(failure),

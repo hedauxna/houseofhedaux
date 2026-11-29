@@ -1,6 +1,27 @@
 const STEP_MS = 30000;
-const CHANGEABLE_CIRCUITS = new Set(["japan", "china", "canada", "great-britain", "belgium", "singapore", "brazil"]);
 const WEATHER_STATES = ["Sunny", "Cloudy", "Drizzle", "Rain", "Heavy Rain"];
+export const WEATHER_GENERATOR_VERSION = 1;
+
+export function weatherEvent(weekend, year, month) {
+  if (typeof weekend !== "string" || !weekend || !Number.isInteger(year)
+    || !Number.isInteger(month) || month < 1 || month > 12) throw new Error("Invalid weather event");
+  let seed = 2166136261;
+  for (const character of `pit-wall-weather-v${WEATHER_GENERATOR_VERSION}:${year}:${month}:${weekend}`) {
+    seed = Math.imul(seed ^ character.charCodeAt(0), 16777619) >>> 0;
+  }
+  return { weekend, year, month, seed, version: WEATHER_GENERATOR_VERSION };
+}
+
+function seededRandom(seed) {
+  let value = seed;
+  return () => {
+    value = (value + 0x6d2b79f5) >>> 0;
+    let result = value;
+    result = Math.imul(result ^ result >>> 15, result | 1);
+    result ^= result + Math.imul(result ^ result >>> 7, result | 61);
+    return ((result ^ result >>> 14) >>> 0) / 4294967296;
+  };
+}
 
 export function validSessionWeather(state) {
   return Boolean(state && WEATHER_STATES.includes(state.weather)
@@ -8,10 +29,12 @@ export function validSessionWeather(state) {
     && Number.isFinite(state.elapsed) && state.elapsed >= 0
     && Number.isFinite(state.nextStep) && state.nextStep > state.elapsed
     && state.nextStep - state.elapsed <= STEP_MS && state.nextStep % STEP_MS === 0
-    && Array.isArray(state.changes) && state.changes.length <= 2
+    && Array.isArray(state.changes) && state.changes.length <= 60
     && state.changes.every((change, index) => change && WEATHER_STATES.includes(change.weather)
       && Number.isFinite(change.at) && change.at > 0 && change.at % STEP_MS === 0
       && (!index || change.at > state.changes[index - 1].at))
+    && (state.rainIntensity === undefined || (Number.isFinite(state.rainIntensity) && state.rainIntensity >= 0))
+    && (state.dryingIntensity === undefined || (Number.isFinite(state.dryingIntensity) && state.dryingIntensity >= 0))
     && Array.isArray(state.events) && state.events.length <= 20
     && state.events.every((event) => typeof event === "string" && event.length <= 120));
 }
@@ -20,25 +43,54 @@ export function trackCondition(moisture) {
   return moisture < 10 ? "Dry" : moisture < 35 ? "Damp" : moisture < 70 ? "Wet" : "Soaked";
 }
 
-export function createSessionWeather(weekendId, sessionIndex, duration, previous = null) {
-  const scenario = CHANGEABLE_CIRCUITS.has(weekendId)
-    ? (weekendId.length + sessionIndex) % 4 : -1;
-  const plans = [
-    { initial: "Cloudy", moisture: 0, changes: [[.25, "Rain"], [.7, "Cloudy"]] },
-    { initial: "Drizzle", moisture: 18, changes: [[.3, "Rain"], [.65, "Heavy Rain"]] },
-    { initial: "Rain", moisture: 48, changes: [[.3, "Cloudy"], [.7, "Sunny"]] },
-    { initial: "Cloudy", moisture: 0, changes: [[.3, "Drizzle"], [.65, "Rain"]] },
-  ];
-  const plan = plans[scenario] || { initial: "Sunny", moisture: 0, changes: [] };
-  let expected = previous?.weather || plan.initial;
-  const changes = plan.changes.map(([fraction, weather]) => ({
-    at: Math.max(STEP_MS, Math.round(duration * fraction / STEP_MS) * STEP_MS), weather,
-  })).filter((change) => {
-    if (change.weather === expected) return false;
-    expected = change.weather;
-    return true;
-  });
-  const state = { weather: previous?.weather || plan.initial, moisture: previous?.moisture ?? plan.moisture,
+export function createSessionWeather(event, sessionIndex, balance) {
+  const profile = balance.weatherProfiles[event.weekend];
+  const { transitionMinutes, sessionSlotPeriods } = balance.weather;
+  if (!profile || event.version !== WEATHER_GENERATOR_VERSION || !Number.isInteger(event.seed)
+    || event.seed < 0 || event.seed > 0xffffffff || !Number.isInteger(event.month)
+    || event.month < 1 || event.month > 12 || !Number.isInteger(sessionIndex) || sessionIndex < 0 || sessionIndex > 4
+    || !Number.isInteger(transitionMinutes) || transitionMinutes < 1 || transitionMinutes > 60
+    || !Number.isInteger(sessionSlotPeriods) || sessionSlotPeriods < 1 || sessionSlotPeriods > 60) {
+    throw new Error("Invalid seeded weather configuration");
+  }
+  const random = seededRandom(event.seed);
+  const min = Math.min(balance.weather.intensityMin, balance.weather.intensityMax);
+  const max = Math.max(balance.weather.intensityMin, balance.weather.intensityMax);
+  const rainIntensity = min + random() * (max - min);
+  const dryingIntensity = min + random() * (max - min);
+  const clamp = (value) => Math.max(0, Math.min(1, value));
+  const wetChance = clamp(profile.wetChance * (1 + profile.seasonalVariation
+    * Math.cos((event.month - profile.wettestMonth) * Math.PI / 6)));
+  const sampleWeather = () => {
+    if (random() < wetChance) {
+      const intensity = random();
+      return intensity < clamp(balance.weather.drizzleShare) ? "Drizzle"
+        : intensity < 1 - clamp(balance.weather.heavyRainShare) ? "Rain" : "Heavy Rain";
+    }
+    return random() < clamp(profile.cloudChance) ? "Cloudy" : "Sunny";
+  };
+  let weather = sampleWeather();
+  let moisture = ["Drizzle", "Rain", "Heavy Rain"].includes(weather)
+    ? Math.max(0, Math.min(100, balance.weather.initialWetMoisture)) : 0;
+  const intensity = { rainIntensity, dryingIntensity };
+  const periodMs = transitionMinutes * 60000;
+  const start = sessionIndex * sessionSlotPeriods;
+  for (let period = 0; period < start; period += 1) {
+    moisture = Math.max(0, Math.min(100, moisture + moistureRate(weather, balance, intensity) * transitionMinutes));
+    if (random() < clamp(profile.variability)) weather = sampleWeather();
+  }
+  const initialWeather = weather;
+  const changes = [];
+  for (let period = 1; period <= sessionSlotPeriods; period += 1) {
+    if (random() < clamp(profile.variability)) {
+      const next = sampleWeather();
+      if (next !== weather) {
+        weather = next;
+        changes.push({ at: period * periodMs, weather });
+      }
+    }
+  }
+  const state = { weather: initialWeather, moisture, rainIntensity, dryingIntensity,
     elapsed: 0, nextStep: STEP_MS, changes, events: [] };
   if (changes[0]?.weather === "Heavy Rain") state.events.push("Heavy Rain Expected");
   else if (["Drizzle", "Rain"].includes(changes[0]?.weather)) state.events.push("Rain Incoming");
@@ -49,15 +101,16 @@ export function createSessionWeather(weekendId, sessionIndex, duration, previous
   return state;
 }
 
-function moistureRate(weather, balance) {
+function moistureRate(weather, balance, state = {}) {
   const tuning = balance.weather;
-  return {
+  const rate = {
     Sunny: -tuning.sunnyDryPerMinute,
     Cloudy: -tuning.cloudyDryPerMinute,
     Drizzle: tuning.drizzleWetPerMinute,
     Rain: tuning.rainWetPerMinute,
     "Heavy Rain": tuning.heavyRainWetPerMinute,
   }[weather];
+  return rate * (rate < 0 ? state.dryingIntensity ?? 1 : state.rainIntensity ?? 1);
 }
 
 export function weatherForecast(state) {
@@ -77,7 +130,7 @@ export function advanceWeather(state, milliseconds, balance) {
   state.elapsed = state.nextStep;
   const previous = trackCondition(state.moisture);
   const oldMoisture = state.moisture;
-  state.moisture = Math.max(0, Math.min(100, state.moisture + moistureRate(state.weather, balance) * STEP_MS / 60000));
+  state.moisture = Math.max(0, Math.min(100, state.moisture + moistureRate(state.weather, balance, state) * STEP_MS / 60000));
   state.nextStep += STEP_MS;
   const change = state.changes.find((item) => item.at === state.elapsed);
   if (change) {
@@ -124,11 +177,11 @@ export function forecastMoisture(state, balance, horizonMs) {
   const end = time + horizonMs;
   for (const change of state.changes) {
     if (change.at <= time || change.at >= end) continue;
-    moisture = Math.max(0, Math.min(100, moisture + moistureRate(weather, balance) * (change.at - time) / 60000));
+    moisture = Math.max(0, Math.min(100, moisture + moistureRate(weather, balance, state) * (change.at - time) / 60000));
     time = change.at;
     weather = change.weather;
   }
-  return Math.max(0, Math.min(100, moisture + moistureRate(weather, balance) * (end - time) / 60000));
+  return Math.max(0, Math.min(100, moisture + moistureRate(weather, balance, state) * (end - time) / 60000));
 }
 
 export function weatherTyreScore(state, balance, tyre, horizonMs = 180000) {

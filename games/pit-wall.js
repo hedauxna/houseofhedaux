@@ -4,7 +4,7 @@ import { DEFAULT_BALANCE, DISCOVERY_PACE_FIELDS, createBalance } from "./pit-wal
 import { mountBalancePanel } from "./pit-wall-balance-panel.js";
 import { createPracticeClassification, advancePracticeClassification, practiceClassification } from "./practice-classification.js";
 import { createSprintRace, advanceSprintRace, retireRaceEntry, sprintClassification, SPRINT_POINTS, GRAND_PRIX_POINTS } from "./sprint-race.js";
-import { advanceWeather, createSessionWeather, timeToWeatherStep, trackCondition, validSessionWeather, weatherForecast } from "./pit-wall-weather.js";
+import { advanceWeather, createSessionWeather, timeToWeatherStep, trackCondition, validSessionWeather, weatherEvent, weatherForecast } from "./pit-wall-weather.js";
 import {
   PRACTICE_DURATION, SPRINT_QUALIFYING_DURATION, MINIMUM_LAPS, createPracticeSession, advancePracticeSession, fuelPerLap,
   formatSessionTime, formatLapTime, setDriverMode, callToPit, cancelPitCall, parkPracticeSession, sendPracticeOut, engineCondition, engineFailureRisk, updateLapTarget,
@@ -38,6 +38,14 @@ const TEAMS = [
 
 const SPRINT_SESSIONS = ["Practice 1", "Sprint Qualifying", "Sprint Race", "Qualifying", "Grand Prix"];
 const STANDARD_SESSIONS = ["Practice 1", "Practice 2", "Practice 3", "Qualifying", "Grand Prix"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function weekendWeatherEvent(weekend) {
+  const months = weekend.dates.match(new RegExp(MONTHS.join("|"), "g"));
+  const year = weekend.dates.match(/\b\d{4}\b/);
+  if (!months?.length || !year) throw new Error(`Missing race date for ${weekend.id}`);
+  return weatherEvent(weekend.id, Number(year[0]), MONTHS.indexOf(months[months.length - 1]) + 1);
+}
 
 const WEEKENDS = [
   {
@@ -195,6 +203,7 @@ const WEEKENDS = [
   title: weekend.title || `${weekend.name} Grand Prix`,
   format: weekend.sprint ? "Sprint Weekend" : "Standard Weekend",
   sessions: weekend.sprint ? SPRINT_SESSIONS : STANDARD_SESSIONS,
+  weatherEvent: weekendWeatherEvent(weekend),
 }));
 
 const DISCOVERIES = [
@@ -625,6 +634,13 @@ class PitWallConsole {
         if (!Object.hasOwn(save.balance, key)) save.balance[key] = structuredClone(DEFAULT_BALANCE[key]);
       }
       if (!Object.hasOwn(save.balance, "weather")) save.balance.weather = structuredClone(DEFAULT_BALANCE.weather);
+      if (!Object.hasOwn(save.balance, "weatherProfiles")) save.balance.weatherProfiles = structuredClone(DEFAULT_BALANCE.weatherProfiles);
+      if (save.balance.weather && typeof save.balance.weather === "object") {
+        for (const key of ["intensityMin", "intensityMax", "transitionMinutes", "sessionSlotPeriods",
+          "initialWetMoisture", "drizzleShare", "heavyRainShare"]) {
+          if (!Object.hasOwn(save.balance.weather, key)) save.balance.weather[key] = DEFAULT_BALANCE.weather[key];
+        }
+      }
       if (save.balance.identity && typeof save.balance.identity === "object") {
         delete save.balance.identity.aiRareChance;
         delete save.balance.identity.aiDevelopmentChance;
@@ -644,6 +660,15 @@ class PitWallConsole {
       || !TEAMS.some((team) => team.name === save.team)
       || !balanceMatches(save.balance, createBalance())) fail();
     const weekend = WEEKENDS.find((item) => item.id === save.weekends[save.round]);
+    if (save.weatherEvents === undefined) {
+      save.weatherEvents = save.weekends.map((id) => WEEKENDS.find((item) => item.id === id).weatherEvent);
+    }
+    const validWeatherEvent = (event, id) => {
+      const expected = WEEKENDS.find((item) => item.id === id)?.weatherEvent;
+      return expected && event && Object.keys(expected).every((key) => event[key] === expected[key]);
+    };
+    if (!Array.isArray(save.weatherEvents) || save.weatherEvents.length !== save.weekends.length
+      || !save.weatherEvents.every((event, index) => validWeatherEvent(event, save.weekends[index]))) fail();
     const state = save.state;
     if (!state || !["ready", "review", "discovery", "complete"].includes(state.phase)
       || !Number.isInteger(state.sessionIndex) || state.sessionIndex < 0
@@ -697,6 +722,7 @@ class PitWallConsole {
       || !save.aiDevelopment || typeof save.aiDevelopment !== "object" || Array.isArray(save.aiDevelopment)
       || !Array.isArray(save.raceIncidents)
       || !save.raceIncidents.every((race) => race && save.weekends.includes(race.weekend)
+        && (race.weatherEvent === undefined || validWeatherEvent(race.weatherEvent, race.weekend))
         && ["Sprint Race", "Grand Prix"].includes(race.session) && Array.isArray(race.incidents)
         && race.incidents.every((incident) => incident && DRIVERS.some((driver) => driver.name === incident.driver)
           && Number.isInteger(incident.lap) && incident.lap > 0
@@ -725,6 +751,7 @@ class PitWallConsole {
       permanentUpgrades: this.permanentUpgrades, weekendDiscoveries: this.weekendDiscoveries,
       uniqueRewards: [...this.uniqueRewards], balance: this.balance,
       engines: this.engines, aiDevelopment: this.aiDevelopment, raceIncidents: this.raceIncidents || [],
+      weatherEvents: this.seasonWeekends.map((weekend) => weekend.weatherEvent),
       state: {
         phase: state.phase, sessionIndex: state.sessionIndex, sessionResults: state.sessionResults,
         setup: state.setup, sprintGrid: state.sprintGrid, grandPrixGrid: state.grandPrixGrid,
@@ -764,7 +791,8 @@ class PitWallConsole {
     this.weekendDiscoveries = save.weekendDiscoveries;
     Object.assign(this.weekendState, save.state);
     const state = this.weekendState;
-    if (!save.state.weather && state.sessionIndex < state.weekend.sessions.length) this.resetSessionWeather();
+    if ((!save.state.weather || (state.phase === "ready" && save.state.weather.rainIntensity === undefined))
+      && state.sessionIndex < state.weekend.sessions.length) this.resetSessionWeather();
     if (state.phase === "review") {
       if (state.options.length) {
         state.phase = "discovery";
@@ -1617,13 +1645,13 @@ class PitWallConsole {
     return this.isPractice() || this.isQualifying() || this.isRace();
   }
 
-  resetSessionWeather(previous = null) {
+  weatherEventContext() {
+    return { ...this.weekendState.weekend.weatherEvent };
+  }
+
+  resetSessionWeather() {
     const state = this.weekendState;
-    const length = parseFloat(state.weekend.circuitLength);
-    const duration = this.isRace()
-      ? this.raceLaps() * this.balance.lap.baseTimeMs * length / this.balance.lap.referenceLengthKm
-      : this.isQualifying() ? SPRINT_QUALIFYING_DURATION : PRACTICE_DURATION;
-    state.weather = createSessionWeather(state.weekend.id, state.sessionIndex, duration, previous);
+    state.weather = createSessionWeather(this.weatherEventContext(), state.sessionIndex, this.balance);
   }
 
   updateWeatherDisplay() {
@@ -2231,11 +2259,12 @@ class PitWallConsole {
           lap: fastest.session.lapTimes.indexOf(fastest.bestLap) + 1,
           message: `Fastest Lap — ${formatLapTime(fastest.bestLap)}` });
         this.raceIncidents ||= [];
-        this.raceIncidents.push({ weekend: state.weekend.id,
+        this.raceIncidents.push({ weekend: state.weekend.id, weatherEvent: this.weatherEventContext(),
           session: state.weekend.sessions[state.sessionIndex], incidents: [...state.race.incidents] });
         const laps = player.session.lapTimes;
         state.raceResult = {
           position: results.indexOf(player) + 1, retired: player.retired,
+          weatherEvent: this.weatherEventContext(),
           bestLap: laps.length ? Math.min(...laps) : null,
           averageLap: laps.length ? laps.reduce((sum, lap) => sum + lap, 0) / laps.length : null,
           laps: player.session.completedLaps, points: player.points,
@@ -2616,7 +2645,7 @@ class PitWallConsole {
     state.setup = { tyre: "Medium", fuel: 100 };
     state.sessionIndex += 1;
     state.phase = state.sessionIndex === state.weekend.sessions.length ? "complete" : "ready";
-    if (state.phase === "ready") this.resetSessionWeather(state.weather);
+    if (state.phase === "ready") this.resetSessionWeather();
     this.renderProfile("Race Weekend Ready");
     if (state.phase === "complete") {
       this.roundsCompleted += 1;
