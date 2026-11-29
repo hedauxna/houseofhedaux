@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#06264a">
+  <meta name="description" content="Pit Wall, a race engineering strategy game by House Of Hedaux.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Pit Wall">
+  <link rel="manifest" href="pit-wall.webmanifest">
+  <link rel="apple-touch-icon" href="assets/pit-wall-icon-180.png">
+  <link rel="stylesheet" href="games/pit-wall.css">
+  <title>Pit Wall</title>
+</head>
+<body class="pit-wall-app">
+  <div class="pit-wall-container" data-pit-wall-root></div>
+  <script type="module">
+    import { PitWallConsole } from "./games/pit-wall.js";
+
+    const root = document.querySelector("[data-pit-wall-root]");
+    try {
+      new PitWallConsole(root).mount();
+    } catch (error) {
+      root.textContent = "Pit Wall could not be loaded. Check the browser console for details.";
+      console.error("Could not load Pit Wall.", error);
+    }
+    if ("serviceWorker" in navigator && window.isSecureContext) {
+      navigator.serviceWorker.register("./pit-wall-sw.js").catch((error) => {
+        console.error("Could not enable Pit Wall offline support.", error);
+      });
+    }
+  </script>
+</body>
+</html>

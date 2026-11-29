@@ -11,7 +11,7 @@
     };
     const waitFor = async (condition, message) => {
       for (let i = 0; i < 200; i += 1) {
-        if (condition()) return;
+        if (await condition()) return;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       throw new Error(message);
@@ -22,7 +22,8 @@
       assert(response.ok, "Manifest must be available");
       const manifest = await response.json();
       assert(manifest.display === "standalone"
-        && new URL(manifest.start_url, response.url).searchParams.get("app") === "pit-wall",
+        && new URL(manifest.start_url, response.url).pathname.endsWith("/pit-wall.html")
+        && new URL(manifest.id, response.url).searchParams.get("app") === "pit-wall",
       "The installed app must open Pit Wall in standalone mode");
       for (const size of [192, 512]) {
         const icon = manifest.icons.find((item) => item.sizes === `${size}x${size}`);
@@ -34,7 +35,7 @@
       }
 
       const frame = document.createElement("iframe");
-      frame.src = "../index.html?app=pit-wall";
+      frame.src = "../pit-wall.html";
       document.body.append(frame);
       await new Promise((resolve, reject) => {
         frame.onload = resolve;
@@ -43,7 +44,8 @@
       await waitFor(() => frame.contentDocument.querySelector('[data-action="new-game"]'),
         "Pit Wall did not mount from the app URL");
       const doc = frame.contentDocument;
-      assert(doc.title === "Pit Wall" && doc.querySelector("#room-dialog").open && !doc.querySelector("#games-pit-wall").hidden
+      assert(doc.title === "Pit Wall" && doc.querySelector(".pit-wall-subtitle").textContent === "by House Of Hedaux"
+        && !doc.querySelector("#room-dialog") && !doc.querySelector(".pit-wall-exit")
         && doc.querySelector('meta[name="apple-mobile-web-app-capable"]').content === "yes"
         && doc.querySelector('link[rel="apple-touch-icon"]'),
       "The app URL and iOS metadata must open the Pit Wall interface");
@@ -53,23 +55,25 @@
         new Promise((_, reject) => setTimeout(() => reject(new Error("Offline cache did not install")), 20000)),
       ]);
       assert(registration.active, "Offline service worker must activate");
-      const cache = await caches.open("pit-wall-shell-v1");
+      await waitFor(async () => {
+        if (!(await caches.keys()).includes("pit-wall-shell-v6")) return false;
+        const cachedFiles = await (await caches.open("pit-wall-shell-v6")).keys();
+        return cachedFiles.some((request) => new URL(request.url).pathname.endsWith("/assets/USA_Circuit_Trimmed.png"));
+      }, "Updated app cache did not install");
+      const cache = await caches.open("pit-wall-shell-v6");
       const files = (await cache.keys()).map((request) => new URL(request.url).pathname);
-      assert(files.some((path) => path.endsWith("/index.html"))
+      assert(files.some((path) => path.endsWith("/pit-wall.html"))
+        && files.some((path) => path.endsWith("/games/pit-wall.css"))
+        && files.some((path) => path.endsWith("/games/pit-wall-cloud.js"))
+        && !files.some((path) => path.endsWith("/index.html"))
         && files.filter((path) => path.endsWith("-route.json")).length === 24
         && files.filter((path) => path.endsWith("_Circuit_Trimmed.png")).length === 24
         && !files.some((path) => path.endsWith("/assets/HoH-Blueprint-V4.png")),
       "Offline cache must contain the game shell, all circuits and routes, but not unrelated site assets");
-      doc.querySelector(".pit-wall-exit").click();
-      assert(!doc.querySelector("#games-room-start").hidden
-        && doc.title === "House of Hedaux"
-        && !doc.querySelector('link[rel="manifest"]')
-        && !new URL(frame.contentWindow.location.href).searchParams.has("app"),
-      "Leaving Pit Wall must restore the normal Games Room URL");
-      doc.querySelector('a[href="#games-pit-wall"]').click();
-      assert(doc.querySelector('link[rel="manifest"]')
-        && new URL(frame.contentWindow.location.href).searchParams.get("app") === "pit-wall",
-        "Opening Pit Wall from the Games Room must expose an installable URL for iOS");
+      frame.src = "../index.html?app=pit-wall&pitWallDebug=1";
+      await waitFor(() => frame.contentWindow.location.pathname.endsWith("/pit-wall.html")
+        && frame.contentWindow.location.search.includes("pitWallDebug=1"),
+      "Legacy installed-app URLs must redirect to the standalone game");
       frame.remove();
       results.textContent = "All Pit Wall PWA tests passed.";
     } catch (error) {

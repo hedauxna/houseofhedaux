@@ -12,6 +12,7 @@
     import { createPracticeClassification, advancePracticeClassification, practiceClassification, practiceTyres } from "../games/practice-classification.js";
     import { createSprintRace, advanceSprintRace, sprintClassification, SPRINT_POINTS, GRAND_PRIX_POINTS } from "../games/sprint-race.js";
     import { advanceWeather, createSessionWeather, forecastMoisture, trackCondition, tyreWeatherPenalty, weatherEvent, weatherTyreChoices } from "../games/pit-wall-weather.js";
+    import { readCloudConfig, saveCloudConfig, submitResult, fetchLeaderboard, validCloudResult } from "../games/pit-wall-cloud.js";
     import { PRACTICE_DURATION, SPRINT_QUALIFYING_DURATION, createPracticeSession, advancePracticeSession, formatLapTime,
       fuelPerLap, setDriverMode, callToPit, parkPracticeSession, sendPracticeOut, engineCondition,
       engineFailureRisk, timeToTyreEvent } from "../games/practice-session.js";
@@ -23,6 +24,7 @@
       return {
         getItem: (key) => values.has(key) ? values.get(key) : null,
         setItem: (key, value) => values.set(key, String(value)),
+        removeItem: (key) => values.delete(key),
       };
     };
     const assert = (condition, message) => {
@@ -36,6 +38,68 @@
     };
 
     try {
+      const cloudStorage = memoryStorage();
+      const config = saveCloudConfig(cloudStorage, "https://example.supabase.co", "sb_publishable_test");
+      assert(readCloudConfig(cloudStorage).url === config.url, "Cloud configuration must persist separately");
+      for (const [url, key] of [
+        ["http://example.supabase.co", "anon"], ["https://user:pass@example.supabase.co", "anon"],
+        ["https://example.supabase.co", "sb_secret_test"],
+        ["https://example.supabase.co", `header.${btoa(JSON.stringify({ role: "service_role" }))}.signature`],
+      ]) {
+        let rejected = false;
+        try { saveCloudConfig(cloudStorage, url, key); } catch (error) { rejected = true; }
+        assert(rejected, "Unsafe cloud configuration must be rejected");
+      }
+      const cloudExample = {
+        result_id: "00000000-0000-4000-8000-000000000001", schema_version: 1,
+        player_id: "00000000-0000-4000-8000-000000000002", player_name: '<img src=x onerror="alert(1)">',
+        nationality: "GB", track: "Bahrain International Circuit", session_type: "Grand Prix", weather_seed: 4294967295,
+        generator_version: 1, balance_version: 1, track_pack_version: 1, standard_balance: true,
+        driver: "Aria Vale", team: "Apex Dynamics", starting_tyre: "Medium", starting_fuel: 100,
+        pit_stops: 1, fastest_lap_ms: 90000, race_time_ms: 4500000, finishing_position: 2,
+        championship_position: 1, retired: false, completed_at: "2027-03-14T12:00:00.000Z",
+      };
+      const cloudRequests = [];
+      const mockCloud = async (url, options) => {
+        cloudRequests.push({ url: new URL(url), options });
+        return options.method === "POST" ? new Response(null, { status: 201 })
+          : new Response(JSON.stringify([cloudExample]), { status: 200 });
+      };
+      await submitResult(config, cloudExample, mockCloud);
+      await submitResult(config, cloudExample, mockCloud);
+      assert(cloudRequests[0].url.searchParams.get("on_conflict") === "result_id"
+        && cloudRequests[0].options.headers.Prefer.includes("ignore-duplicates")
+        && !cloudRequests[0].options.headers.Authorization
+        && cloudRequests[0].options.body === cloudRequests[1].options.body,
+      "Repeated submissions must use the same result ID and ignore conflicts");
+      const filters = { track: cloudExample.track, session: "Grand Prix", generator_version: "1",
+        balance_version: "1", track_pack_version: "1", weather_seed: "4294967295" };
+      assert((await fetchLeaderboard(config, filters, mockCloud)).length === 1,
+        "Leaderboard must retrieve valid results");
+      const params = cloudRequests[2].url.searchParams;
+      assert(params.get("track") === `eq.${cloudExample.track}` && params.get("session_type") === "eq.Grand Prix"
+        && params.get("weather_seed") === "eq.4294967295" && params.get("generator_version") === "eq.1"
+        && params.get("balance_version") === "eq.1" && params.get("track_pack_version") === "eq.1"
+        && params.get("order").startsWith("race_time_ms.asc"),
+      "All leaderboard filters and race-time ordering must reach Supabase");
+      const legacyKey = `header.${btoa(JSON.stringify({ role: "anon" }))}.signature`;
+      const legacyConfig = saveCloudConfig(memoryStorage(), config.url, legacyKey);
+      await submitResult(legacyConfig, cloudExample, mockCloud);
+      assert(cloudRequests[3].options.headers.Authorization === `Bearer ${legacyKey}`,
+        "Legacy anon JWTs must be sent as bearer tokens");
+      for (const failing of [
+        () => submitResult(config, cloudExample, async () => { throw new Error("Offline"); }),
+        () => fetchLeaderboard(config, {}, async () => new Response(null, { status: 403 })),
+        () => fetchLeaderboard(config, { weather_seed: "-1" }, mockCloud),
+        () => fetchLeaderboard(config, {}, async () => new Response("{}", { status: 200 })),
+      ]) {
+        let rejected = false;
+        try { await failing(); } catch (error) { rejected = true; }
+        assert(rejected, "Offline, HTTP, filter and invalid response errors must be reported");
+      }
+      saveCloudConfig(cloudStorage, "", "");
+      assert(readCloudConfig(cloudStorage) === null, "Clearing cloud settings must disconnect");
+
       const identityBalance = createBalance();
       const identityDriver = { name: "Aria Vale", strengths: [], weakness: "None" };
       const identityTeam = { name: "Apex Dynamics", bonus: "None", weakness: "None" };
@@ -978,11 +1042,37 @@
         "Continue must be disabled without a career save");
       assert(!root.querySelector('[data-action="balance-toggle"]') && !root.querySelector("#pit-wall-balance-panel"),
         "The developer balance panel must not be present without developer mode");
+      root.querySelector('[data-action="settings"]').click();
+      const settings = root.querySelector(".pit-wall-settings");
+      assert(settings.open && ["Pit Wall Version", "Generator Version", "Balance Version", "Track Pack Version", "Save Version"]
+        .every((label) => settings.textContent.includes(label)), "Settings must expose application metadata");
+      settings.querySelector('[name="playerName"]').value = "  Race Engineer  ";
+      settings.querySelector("form").requestSubmit();
+      assert(game.playerProfile.name === "Race Engineer"
+        && JSON.parse(careerStorage.getItem("pit-wall-player-profile-v1")).id === game.playerProfile.id,
+      "Settings must trim and persist the profile independently of a career");
+      const profileId = game.playerProfile.id;
+      settings.close();
       const commandBody = root.querySelector("#pit-wall-command-content");
       assert(!root.querySelector('[data-action="toggle-command"]') && !commandBody.inert
         && getComputedStyle(commandBody.firstElementChild).visibility === "visible",
       "Command Centre must remain visible without a collapse control");
       root.querySelector('[data-action="new-game"]').click();
+      const playerSetup = root.querySelector(".pit-wall-player-setup");
+      assert(playerSetup && !root.querySelector("[data-driver-index]")
+        && playerSetup.elements.playerName.value === "Race Engineer"
+        && playerSetup.elements.nationality.selectedOptions[0].textContent.includes("🇬🇧 United Kingdom")
+        && [...playerSetup.elements.nationality.options].some((option) => option.textContent.includes("🇯🇵 Japan")),
+      "New Game must offer the existing player profile and country flags before Driver Draft");
+      playerSetup.elements.playerName.value = "  ";
+      playerSetup.requestSubmit();
+      assert(playerSetup.querySelector(".pit-wall-player-setup-feedback").textContent.includes("Enter a player name"),
+        "A blank player name must not proceed to the draft");
+      playerSetup.elements.playerName.value = "Race Engineer";
+      playerSetup.elements.nationality.value = "AU";
+      root.querySelector('[data-action="confirm-player-profile"]').click();
+      assert(game.playerProfile.id === profileId && game.playerProfile.nationality === "AU",
+        "Completing setup must retain the existing player identity");
 
       const cards = [...root.querySelectorAll("[data-driver-index]")];
       assert(cards.length === 3 && cards.every((card) => card.querySelector('input[type="radio"]'))
@@ -1094,6 +1184,31 @@
       restored.mount();
       assert(!savedRoot.querySelector('[data-action="continue-game"]').disabled,
         "Continue must be enabled after a career is saved");
+      assert(JSON.parse(careerStorage.getItem("pit-wall-career-v1")).playerName === "Race Engineer",
+        "A new career must save the player name");
+      const beforeNameChange = JSON.parse(careerStorage.getItem("pit-wall-career-v1"));
+      assert(beforeNameChange.playerProfile.id === profileId && beforeNameChange.playerProfile.nationality === "AU",
+        "The complete profile must be embedded in the career save");
+      savedRoot.querySelector('[data-action="settings"]').click();
+      const restoredSettings = savedRoot.querySelector(".pit-wall-settings");
+      restoredSettings.querySelector('[name="playerName"]').value = "Team Principal";
+      restoredSettings.querySelector('[name="nationality"]').value = "JP";
+      restoredSettings.querySelector("form").requestSubmit();
+      assert(restoredSettings.querySelector("[data-player-id]").textContent === profileId
+        && restoredSettings.querySelector("[data-player-since]").textContent !== "Not created",
+      "Settings must display the persistent ID and creation date");
+      restoredSettings.close();
+      const afterNameChange = JSON.parse(careerStorage.getItem("pit-wall-career-v1"));
+      assert(afterNameChange.playerProfile.id === profileId && afterNameChange.playerProfile.nationality === "JP"
+        && afterNameChange.playerProfile.createdAt === beforeNameChange.playerProfile.createdAt
+        && JSON.stringify(afterNameChange.playerProfile.careerStatistics) === JSON.stringify(beforeNameChange.playerProfile.careerStatistics),
+      "Profile edits must preserve identity, creation date and career statistics");
+      delete beforeNameChange.playerName;
+      delete afterNameChange.playerName;
+      delete beforeNameChange.playerProfile;
+      delete afterNameChange.playerProfile;
+      assert(JSON.stringify(beforeNameChange) === JSON.stringify(afterNameChange),
+        "Changing a name must preserve every other saved career field");
       const confirmOverwrite = window.confirm;
       try {
         window.confirm = () => false;
@@ -1104,10 +1219,13 @@
         window.confirm = confirmOverwrite;
       }
       savedRoot.querySelector('[data-action="continue-game"]').click();
-      assert(restored.driver.name === selectedDriver && restored.team.name === selectedTeam
+      assert(restored.playerProfile.name === "Team Principal" && restored.playerProfile.id === profileId
+        && restored.driver.name === selectedDriver && restored.team.name === selectedTeam
         && restored.weekendState.sessionIndex === 0 && restored.weekendState.phase === "ready",
       "Continue must restore the selected driver, team and first unfinished session");
       const oldSave = JSON.parse(careerStorage.getItem("pit-wall-career-v1"));
+      delete oldSave.playerName;
+      delete oldSave.playerProfile;
       delete oldSave.balance.driverAttributes;
       delete oldSave.balance.teamAttributes;
       delete oldSave.balance.identity;
@@ -1120,12 +1238,145 @@
       delete oldSave.engines;
       delete oldSave.aiDevelopment;
       const migrated = restored.parseCareer(JSON.stringify(oldSave));
-      assert(migrated.balance.driverAttributes[selectedDriver] && migrated.balance.teamAttributes[selectedTeam]
+      assert(migrated.playerName === "" && migrated.balance.driverAttributes[selectedDriver] && migrated.balance.teamAttributes[selectedTeam]
         && migrated.balance.lap.punctureRiskConditionPercent === 5 && migrated.balance.lap.punctureHazard === 3
         && migrated.balance.weather.rainWetPerMinute === 5 && migrated.balance.weatherProfiles.bahrain
         && migrated.weatherEvents[0].seed === weatherEvent("bahrain", 2027, 3).seed
         && Object.keys(migrated.engines).length === 0 && Object.keys(migrated.aiDevelopment).length === 0,
       "Earlier career saves must gain default identity and weather settings without losing progression");
+      const legacyStorage = memoryStorage();
+      const legacyCareer = JSON.parse(careerStorage.getItem("pit-wall-career-v1"));
+      delete legacyCareer.playerProfile;
+      legacyCareer.playerName = "Legacy Principal";
+      legacyStorage.setItem("pit-wall-career-v1", JSON.stringify(legacyCareer));
+      const legacyRoot = document.createElement("div");
+      document.body.append(legacyRoot);
+      const legacyGame = new PitWallConsole(legacyRoot, legacyStorage);
+      legacyGame.mount();
+      const migratedCareer = JSON.parse(legacyStorage.getItem("pit-wall-career-v1"));
+      const legacyProfile = migratedCareer.playerProfile;
+      assert(legacyProfile.name === "Legacy Principal" && legacyProfile.nationality === "GB"
+        && legacyProfile.id !== profileId && legacyProfile.createdAt && legacyProfile.careerStatistics
+        && JSON.stringify(migratedCareer.state) === JSON.stringify(legacyCareer.state),
+      "Legacy saves must acquire a unique profile without changing gameplay state");
+      new PitWallConsole(legacyRoot, legacyStorage).mount();
+      assert(JSON.parse(legacyStorage.getItem("pit-wall-player-profile-v1")).id === legacyProfile.id,
+        "Legacy profile IDs must remain stable across reloads");
+      legacyProfile.careerStatistics = { seasonsCompleted: 3 };
+      legacyStorage.setItem("pit-wall-player-profile-v1", JSON.stringify(legacyProfile));
+      const statsGame = new PitWallConsole(legacyRoot, legacyStorage);
+      statsGame.mount();
+      statsGame.savePlayerProfile("New Name", "US");
+      assert(JSON.parse(legacyStorage.getItem("pit-wall-career-v1")).playerProfile.careerStatistics.seasonsCompleted === 3
+        && JSON.parse(legacyStorage.getItem("pit-wall-player-profile-v1")).id === legacyProfile.id,
+      "Editing a profile must preserve existing career statistics and its ID");
+      legacyRoot.remove();
+      const retryStorage = memoryStorage();
+      retryStorage.setItem("pit-wall-career-v1", JSON.stringify(legacyCareer));
+      let rejectCareerWrite = true;
+      const interruptedStorage = {
+        getItem: (key) => retryStorage.getItem(key),
+        setItem: (key, value) => {
+          if (key === "pit-wall-career-v1" && rejectCareerWrite) throw new Error("Checkpoint write failed");
+          retryStorage.setItem(key, value);
+        },
+      };
+      const retryRoot = document.createElement("div");
+      document.body.append(retryRoot);
+      new PitWallConsole(retryRoot, interruptedStorage).mount();
+      const retryProfile = JSON.parse(retryStorage.getItem("pit-wall-player-profile-v1"));
+      assert(retryRoot.querySelector('[data-action="continue-game"]').disabled
+        && retryRoot.querySelector(".pit-wall-save-feedback").textContent.includes("Checkpoint write failed")
+        && retryStorage.getItem("pit-wall-career-v1") === JSON.stringify(legacyCareer),
+      "A failed migration must report the error and retain the original career");
+      rejectCareerWrite = false;
+      new PitWallConsole(retryRoot, interruptedStorage).mount();
+      assert(JSON.parse(retryStorage.getItem("pit-wall-career-v1")).playerProfile.id === retryProfile.id,
+        "Retrying a migration must reuse the already persisted profile ID");
+      retryRoot.remove();
+      const conflictStorage = memoryStorage();
+      conflictStorage.setItem("pit-wall-career-v1", JSON.stringify(migratedCareer));
+      conflictStorage.setItem("pit-wall-player-profile-v1", JSON.stringify(game.playerProfile));
+      const conflictRoot = document.createElement("div");
+      document.body.append(conflictRoot);
+      new PitWallConsole(conflictRoot, conflictStorage).mount();
+      assert(conflictRoot.querySelector('[data-action="continue-game"]').disabled
+        && conflictRoot.querySelector(".pit-wall-save-feedback").textContent.includes("different player profile")
+        && conflictStorage.getItem("pit-wall-career-v1") === JSON.stringify(migratedCareer),
+      "A different profile ID must not overwrite an existing career");
+      conflictRoot.remove();
+      const corruptProfileStorage = memoryStorage();
+      corruptProfileStorage.setItem("pit-wall-player-profile-v1", "null");
+      const corruptProfileRoot = document.createElement("div");
+      document.body.append(corruptProfileRoot);
+      const corruptProfileGame = new PitWallConsole(corruptProfileRoot, corruptProfileStorage);
+      corruptProfileGame.mount();
+      corruptProfileRoot.querySelector('[data-action="new-game"]').click();
+      corruptProfileRoot.querySelector('.pit-wall-player-setup [name="playerName"]').value = "Tester";
+      corruptProfileRoot.querySelector('[data-action="confirm-player-profile"]').click();
+      assert(corruptProfileStorage.getItem("pit-wall-player-profile-v1") === "null"
+        && corruptProfileRoot.querySelector(".pit-wall-player-setup-feedback").textContent.includes("Invalid player profile"),
+      "A corrupt profile must be reported and never silently overwritten");
+      corruptProfileRoot.remove();
+      const historyStorage = memoryStorage();
+      const historyRoot = document.createElement("div");
+      document.body.append(historyRoot);
+      const historyGame = new PitWallConsole(historyRoot, historyStorage);
+      historyGame.mount();
+      historyGame.savePlayerProfile("<Principal>", "GB");
+      assert(historyRoot.querySelector(".pit-wall-player-header").textContent.includes("🇬🇧 <Principal>")
+        && !historyRoot.querySelector(".pit-wall-player-header principal"),
+      "The header must show the profile safely without interpreting the name as HTML");
+      historyGame.seasonRecord = historyGame.createSeasonRecord(selectedDriver, selectedTeam);
+      historyGame.seasonRecord.events = {
+        "bahrain:Qualifying": { type: "qualifying", pole: true },
+        "bahrain:Grand Prix": { type: "race", position: 1, retired: false, points: 25, fastest: true },
+        "japan:Grand Prix": { type: "race", position: 2, retired: true, points: 0, fastest: false },
+        "bahrain:Sprint Race": { type: "sprint", position: 1, retired: false, points: 8, fastest: true },
+        "japan:Sprint Race": { type: "sprint", position: 7, retired: false, points: 2, fastest: false },
+      };
+      historyGame.championship = [{ driver: game.driver, team: game.team, player: true, points: 35, order: 0 }];
+      historyGame.permanentUpgrades = [{ name: "Aero Breakthrough", rarity: "purple" }];
+      historyGame.completeSeasonRecord();
+      historyGame.persistSeasonRecord();
+      historyGame.persistSeasonRecord();
+      const stats = JSON.parse(historyStorage.getItem("pit-wall-player-profile-v1")).careerStatistics;
+      assert(stats.seasonsCompleted === 1 && stats.raceStarts === 2 && stats.sprintStarts === 2
+        && stats.raceWins === 1 && stats.sprintWins === 1 && stats.polePositions === 1
+        && stats.podiums === 1 && stats.fastestLaps === 2 && stats.pointsScored === 35
+        && stats.championshipsWon === 1 && stats.constructorsChampionshipsWon === 1
+        && stats.bestFinish === 1 && stats.bestChampionshipPosition === 1,
+      "Career totals must count results once, including DNFs, sprint points and both titles");
+      historyRoot.querySelector('[data-action="player-profile"]').click();
+      assert(historyRoot.querySelector(".pit-wall-player-dialog").open
+        && historyRoot.querySelector(".pit-wall-career-history").textContent.includes("2027")
+        && historyRoot.querySelector(".pit-wall-career-history").textContent.includes("Points: 35")
+        && historyRoot.querySelector(".pit-wall-player-dialog").textContent.includes("Future Async Identity"),
+      "Player Profile must show career history, statistics and future identity information");
+      historyRoot.querySelector("[data-close-profile]").click();
+      historyGame.startDraft();
+      assert(historyGame.seasonYear === 2028 && historyGame.playerProfile.careerStatistics.raceWins === 1,
+        "A new season must retain career totals and advance the season year");
+      historyRoot.querySelector("[data-driver-index]").click();
+      historyRoot.querySelector(".pit-wall-confirm-button").click();
+      historyRoot.querySelector("[data-team-index]").click();
+      historyRoot.querySelector(".pit-wall-confirm-button").click();
+      historyRoot.querySelector('[data-action="confirm-season"]').click();
+      const nextSeasonSave = JSON.parse(historyStorage.getItem("pit-wall-career-v1"));
+      assert(nextSeasonSave.seasonRecord.year === 2028 && nextSeasonSave.weatherEvents[0].year === 2028
+        && nextSeasonSave.weatherEvents[0].seed === weatherEvent("bahrain", 2028, 3).seed,
+      "A later season must use and persist its own deterministic weather seed");
+      const historyResume = new PitWallConsole(historyRoot, historyStorage);
+      historyResume.mount();
+      historyRoot.querySelector('[data-action="continue-game"]').click();
+      assert(historyResume.seasonYear === 2028 && historyResume.weekendState.weekend.weatherEvent.year === 2028
+        && historyResume.playerProfile.careerStatistics.raceWins === 1
+        && historyResume.playerProfile.careerStatistics.seasonsCompleted === 1,
+      "Resuming a later season must preserve its year, weather and earlier career achievements");
+      historyResume.saveCareer();
+      assert(JSON.parse(historyStorage.getItem("pit-wall-player-profile-v1")).careerStatistics.seasonsCompleted === 1,
+        "Saving a resumed season must not count completed history twice");
+      historyRoot.remove();
       restored.balance.lap.fuelPerLap += 1;
       restored.balance.driverAttributes[selectedDriver].Mental = 33;
       restored.driverProfile(restored.driver).engine.distance = 123;
@@ -1355,7 +1606,14 @@
           state.race.started = true;
           advanceSprintRace(state.race, 150000, state.setup.tyre);
         } else {
-          sendPracticeOut(state.practice, state.setup);
+          if (fastGame.isQualifying()) {
+            fastRoot.querySelector('[data-setup-tyre="Hard"]').click();
+            const fuel = fastRoot.querySelector("[data-setup-fuel]");
+            fuel.value = "22.5";
+            fuel.dispatchEvent(new Event("input", { bubbles: true }));
+            fastRoot.querySelector('[data-action="send-out"]').click();
+            fastRoot.querySelector('[data-setup-tyre="Soft"]').click();
+          } else sendPracticeOut(state.practice, state.setup);
           advancePracticeSession(state.practice, 150000);
           advancePracticeClassification(state.classification, 150000);
         }
@@ -1375,6 +1633,54 @@
           && Object.entries(fastGame.engines).filter(([name]) => name !== fastGame.driver.name)
             .reduce((sum, [, engine]) => sum + engine.distance, 0) > aiDistance,
         "Fast-forward must preserve the player and continue AI engine mileage");
+        if (sessionIndex > 0) {
+          const result = fastGame.lastCloudResult;
+          assert(validCloudResult(result) && result.session_type === state.weekend.sessions[sessionIndex]
+            && result.weather_seed === state.weekend.weatherEvent.seed && result.player_id === fastGame.playerProfile.id
+            && result.driver === fastGame.driver.name && result.team === fastGame.team.name
+            && result.standard_balance === false && fastRoot.querySelector('[data-action="submit-result"]')
+            && JSON.parse(fastStorage.getItem("pit-wall-career-v1")).cloudResult.result_id === result.result_id,
+          "Each qualifying and race session must expose and persist its actual versioned result");
+          if (isRace) {
+            assert(result.retired && result.race_time_ms === null && result.pit_stops === state.raceResult.pitStops
+              && result.starting_tyre === "Medium" && result.starting_fuel === 100,
+            "Race submission must preserve its starting setup, pit stops and DNF without a fabricated time");
+          } else {
+            assert(result.starting_tyre === "Hard" && result.starting_fuel === 22.5 && result.pit_stops === null,
+              "Qualifying submission must retain the first actual stint, not subsequent setup choices");
+          }
+          if (sessionIndex === 1) {
+            saveCloudConfig(fastStorage, config.url, config.key);
+            const oldFetch = window.fetch;
+            try {
+              window.fetch = mockCloud;
+              fastRoot.querySelector('[data-action="submit-result"]').click();
+              await new Promise((resolve) => setTimeout(resolve, 0));
+              assert(fastRoot.querySelector(".pit-wall-cloud-submit-feedback").textContent.includes("submitted"),
+                "Submitting a result must show success feedback");
+              fastRoot.querySelector('[data-action="settings"]').click();
+              fastRoot.querySelector('[data-action="leaderboard"]').click();
+              fastRoot.querySelector(".pit-wall-leaderboard form").requestSubmit();
+              await new Promise((resolve) => setTimeout(resolve, 0));
+              const leaderboard = fastRoot.querySelector(".pit-wall-leaderboard tbody");
+              assert(leaderboard.textContent.includes(cloudExample.player_name) && !leaderboard.querySelector("img"),
+                "Cloud-supplied names must render as text, never HTML");
+            } finally {
+              window.fetch = oldFetch;
+            }
+            const reloadedRoot = document.createElement("div");
+            document.body.append(reloadedRoot);
+            const reloaded = new PitWallConsole(reloadedRoot, fastStorage);
+            reloaded.mount();
+            reloadedRoot.querySelector('[data-action="continue-game"]').click();
+            assert(reloaded.lastCloudResult.result_id === result.result_id
+              && reloadedRoot.querySelector('[data-action="submit-result"]'),
+            "Reloading a session result must retain its submission ID and retry action");
+            reloaded.clearSessionTimer();
+            reloaded.clearRouteMarker();
+            reloadedRoot.remove();
+          }
+        }
         if (isRace) {
           const results = sprintClassification(state.race);
           const playerEntry = results.find((entry) => entry.player);
@@ -1391,6 +1697,10 @@
             && fastRoot.querySelector(".pit-wall-final-classification tr.is-player").textContent.includes("DNF"),
           "Early race completion must finish the field, classify the player DNF and award final points");
           const totals = fastGame.championship.map((entry) => entry.points);
+          const recorded = fastGame.seasonRecord.events[`${state.weekend.id}:${state.weekend.sessions[sessionIndex]}`];
+          assert(recorded && recorded.retired && recorded.position === state.raceResult.position
+            && recorded.points === 0 && recorded.type === (fastGame.isGrandPrix() ? "race" : "sprint"),
+          "Completed race results must be recorded in the career, including retirement");
           fastGame.completeSession();
           assert(JSON.stringify(totals) === JSON.stringify(fastGame.championship.map((entry) => entry.points)),
             "Fast-forwarded race points must only be awarded once");
@@ -1410,6 +1720,26 @@
         fastGame.clearSessionTimer();
         fastGame.clearRouteMarker();
         fastRoot.remove();
+      }
+      {
+        const noLapStorage = memoryStorage();
+        noLapStorage.setItem("pit-wall-career-v1", careerStorage.getItem("pit-wall-career-v1"));
+        const noLapRoot = document.createElement("div");
+        document.body.append(noLapRoot);
+        const noLapGame = new PitWallConsole(noLapRoot, noLapStorage);
+        noLapGame.mount();
+        noLapRoot.querySelector('[data-action="continue-game"]').click();
+        noLapGame.skipSession();
+        noLapRoot.querySelector('[data-action="start-session"]').click();
+        await waitForMarker(noLapRoot);
+        noLapGame.clearSessionTimer();
+        noLapGame.completeSession();
+        const result = noLapGame.lastCloudResult;
+        assert(validCloudResult(result) && result.starting_tyre === null && result.starting_fuel === null
+          && result.fastest_lap_ms === null && result.finishing_position === null,
+        "Qualifying without a stint or timed lap must not fabricate a setup, lap or position");
+        noLapGame.clearRouteMarker();
+        noLapRoot.remove();
       }
       for (const [sessionIndex, failure] of [[2, "Tyre Blowout"], [4, "Engine failure"], [2, "Out of fuel"]]) {
         const retiredStorage = memoryStorage();
@@ -1614,6 +1944,19 @@
       assert(game.engineeringEvents[0].text.includes("Later event")
         && game.engineeringEvents[1].text.includes("Earlier event"),
       "Events from different competitors must be sorted by simulation time, not driver order");
+      const activeCheckpoint = JSON.parse(careerStorage.getItem("pit-wall-career-v1"));
+      root.querySelector('[data-action="settings"]').click();
+      settings.querySelector('[name="playerName"]').value = "Race Engineer";
+      settings.querySelector("form").requestSubmit();
+      settings.close();
+      const namedCheckpoint = JSON.parse(careerStorage.getItem("pit-wall-career-v1"));
+      assert(namedCheckpoint.playerName === "Race Engineer", "A name change during a session must be saved");
+      delete activeCheckpoint.playerName;
+      delete namedCheckpoint.playerName;
+      delete activeCheckpoint.playerProfile;
+      delete namedCheckpoint.playerProfile;
+      assert(JSON.stringify(activeCheckpoint) === JSON.stringify(namedCheckpoint),
+        "A name change during a session must not overwrite the gameplay checkpoint");
       const checkpointBeforeActiveSession = careerStorage.getItem("pit-wall-career-v1");
       game.saveCareer();
       assert(careerStorage.getItem("pit-wall-career-v1") === checkpointBeforeActiveSession,
@@ -2769,13 +3112,19 @@
               && summary.textContent.includes("Total Legendary Discoveries")
               && summary.textContent.includes("Weekend Wins")
               && summary.textContent.includes("Championship Position")
+              && ["Champion:", "Constructors Champion:", "Player Finish:", "Podiums:", "Fastest Laps:",
+                "Major Upgrades Earned:", "Most Valuable Driver:", "Season Summary"].every((label) => summary.textContent.includes(label))
               && [...summary.querySelectorAll("dd")].map((item) => item.textContent).join("|")
-                === `4|2|1|Not available yet|P${[...game.championship].sort((a, b) => b.points - a.points || a.order - b.order).findIndex((entry) => entry.player) + 1}`
+                === `4|2|1|${game.seasonRecord.summary.wins}|P${[...game.championship].sort((a, b) => b.points - a.points || a.order - b.order).findIndex((entry) => entry.player) + 1}`
               && game.permanentUpgrades.length === 4
               && game.permanentUpgrades.filter((item) => item.rarity === "purple").length === 2
               && game.permanentUpgrades.filter((item) => item.rarity === "gold").length === 1
               && !root.querySelector('[data-action="next-round"]'),
             "The 24th round must finish the season with persistent reward totals");
+            root.querySelector('[data-action="start-next-season"]').click();
+            assert(root.querySelector("[data-driver-index]") && game.seasonYear === 2028
+              && game.playerProfile.careerStatistics.seasonsCompleted >= 1,
+            "The completed season must offer a new season while retaining career statistics");
           }
         }
       } finally {
@@ -2866,7 +3215,7 @@
 
       const frame = document.createElement("iframe");
       frame.style.cssText = "position:fixed;left:-10000px;top:0;width:568px;height:320px;border:0";
-      frame.src = "../index.html";
+      frame.src = "../pit-wall.html";
       await new Promise((resolve, reject) => {
         frame.onload = resolve;
         frame.onerror = () => reject(new Error("Could not load the console layout"));
@@ -2878,15 +3227,20 @@
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       assert(frameRoot.querySelector('[data-action="new-game"]'), "Console did not load");
-      doc.querySelector('[data-room="gamesroom"]').dispatchEvent(
-        new frame.contentWindow.MouseEvent("click", { bubbles: true, cancelable: true }));
-      doc.querySelector('a[href="#games-pit-wall"]').click();
       const originalUrl = frame.contentWindow.location.href;
       const layoutGame = new PitWallConsole(frameRoot, memoryStorage());
       layoutGame.balance.identity.baseFailurePerLap = 0;
       layoutGame.balance.identity.wornEngineFailurePerLap = 0;
       layoutGame.mount();
       frameRoot.querySelector('[data-action="new-game"]').click();
+      const mobileSetup = frameRoot.querySelector(".pit-wall-player-setup");
+      const setupBounds = mobileSetup.getBoundingClientRect();
+      const mainBounds = frameRoot.querySelector(".pit-wall-track-display").getBoundingClientRect();
+      assert(setupBounds.top >= mainBounds.top && setupBounds.bottom <= mainBounds.bottom
+        && setupBounds.left >= mainBounds.left && setupBounds.right <= mainBounds.right,
+      "Player Profile setup must fit within the main panel in mobile landscape");
+      frameRoot.querySelector('.pit-wall-player-setup [name="playerName"]').value = "Layout Tester";
+      frameRoot.querySelector('[data-action="confirm-player-profile"]').click();
       await new Promise((resolve) => setTimeout(resolve, 250));
 
       const within = (inner, outer) => {
@@ -3059,7 +3413,7 @@
           `Confirm Season must be in the Command Centre at ${width}x${height}`);
         seasonConfirm.click();
         const championshipHeader = frameRoot.querySelector(".pit-wall-header .pit-wall-championship");
-        assert(!championshipHeader.hidden && championshipHeader.textContent.includes("2027 Championship")
+        assert(!championshipHeader.hidden && championshipHeader.textContent.includes(`${layoutGame.seasonYear} Championship`)
           && championshipHeader.textContent.includes("Round 1 / 24")
           && within(championshipHeader, frameRoot.querySelector(".pit-wall-header"))
           && !frameRoot.querySelector(".pit-wall-weekend-banner .pit-wall-championship"),
@@ -3218,6 +3572,7 @@
         const classification = frameRoot.querySelector(".pit-wall-classification");
         const classificationRows = [...classification.querySelectorAll(".pit-wall-classification-row")];
         assert(classificationRows.length === 10
+          && frame.contentWindow.getComputedStyle(classification.querySelector(".is-player")).boxShadow !== "none"
           && classificationRows.every((row) => within(row, classification)
             && row.scrollWidth <= row.clientWidth + 1 && row.scrollHeight <= row.clientHeight + 1
             && row.querySelector(".pit-wall-classification-marker").textContent === ""
@@ -3226,15 +3581,25 @@
             && frame.contentWindow.getComputedStyle(row.querySelector(".pit-wall-classification-driver")).display !== "none")
           && within(frameRoot.querySelector(".pit-wall-driver-details"), frameRoot.querySelector(".pit-wall-panel-left")),
         `All classification entries and Driver Details must fit at ${width}x${height}`);
+        const eventFeed = frameRoot.querySelector(".pit-wall-event-feed");
         layoutGame.engineeringEvents = [
           { text: "Tyre Blowout — tyre condition reached 0%; session ended." },
-          { text: "Engine Concern" }, { text: "Fastest Lap" },
+          { text: "Engine Concern" }, { text: "Fastest Lap" }, { text: "Lockup" },
+          { text: "Rain Incoming" }, { text: "Track Drying" },
         ];
         layoutGame.renderEventFeed();
-        const eventFeed = frameRoot.querySelector(".pit-wall-event-feed");
+        const eventRows = [...eventFeed.querySelectorAll("li")];
+        eventRows.slice(3).forEach((row) => { row.hidden = true; });
+        eventFeed.style.flex = "0 1 auto";
+        const previousLapHeight = frameRoot.querySelector(".pit-wall-lap-history").getBoundingClientRect().height;
+        eventRows.slice(3).forEach((row) => { row.hidden = false; });
+        eventFeed.style.flex = "";
+        const lapRatio = frameRoot.querySelector(".pit-wall-lap-history").getBoundingClientRect().height / previousLapHeight;
         const timingPanel = frameRoot.querySelector(".pit-wall-panel-right");
         assert(within(eventFeed, timingPanel)
-          && eventFeed.querySelectorAll("li").length === 3
+          && eventFeed.querySelectorAll("li").length === 6
+          && [...eventFeed.querySelectorAll("li")].every((row) => within(row, eventFeed))
+          && lapRatio >= .5 && lapRatio <= .65
           && timingPanel.scrollHeight <= timingPanel.clientHeight + 1
           && within(frameRoot.querySelector(".pit-wall-telemetry"), timingPanel)
           && !frameRoot.querySelector(".pit-wall-panel-centre .pit-wall-event-feed"),
@@ -3767,8 +4132,8 @@
         frame.style.width = `${width}px`;
         frame.style.height = `${height}px`;
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const dialog = doc.querySelector(".room-dialog");
-        const dialogContent = doc.querySelector(".dialog-content");
+        const dialog = doc.body;
+        const dialogContent = frameRoot;
         const desktopConsole = frameRoot.querySelector(".pit-wall-console");
         const command = frameRoot.querySelector(".pit-wall-panel-bottom");
         const main = frameRoot.querySelector(".pit-wall-track-display");
@@ -4114,12 +4479,19 @@
       layoutGame.weekendState.timerStartedAt -= 10000000;
       layoutGame.syncPracticeClock();
       layoutGame.completeSession();
+      frameRoot.querySelector('[data-action="submit-result"]').click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
       for (const [width, height] of [[568, 320], [844, 390], [1440, 900]]) {
         frame.style.width = `${width}px`;
         frame.style.height = `${height}px`;
         await new Promise((resolve) => setTimeout(resolve, 250));
         const review = frameRoot.querySelector(".pit-wall-session-review");
         const classification = frameRoot.querySelector(".pit-wall-classification");
+        const command = frameRoot.querySelector(".pit-wall-panel-bottom");
+        assert([...command.querySelectorAll('[data-action="continue-review"], [data-action="submit-result"], .pit-wall-cloud-submit-feedback')]
+          .every((item) => within(item, command) && item.scrollWidth <= item.clientWidth + 1
+            && item.scrollHeight <= item.clientHeight + 1),
+        `Submission controls and feedback must fit the Command Centre at ${width}x${height}`);
         assert(within(review, frameRoot.querySelector(".pit-wall-track-display"))
           && [...review.querySelectorAll("h4, dt, dd, p, button")].every((item) => within(item, review)
             && item.scrollWidth <= item.clientWidth + 1 && item.scrollHeight <= item.clientHeight + 1)
@@ -4222,15 +4594,14 @@
       assert(layoutGame.weekendState.race.laps === Math.ceil(305 / 5.281)
         && frameRoot.querySelector(".pit-wall-schematic"),
       "A Grand Prix without an explicit distance must use the 305 km fallback and schematic route");
-      assert(frame.contentWindow.location.href === originalUrl && !doc.querySelector("#games-pit-wall").hidden,
+      assert(frame.contentWindow.location.href === originalUrl && frameRoot.isConnected,
         "Confirmations must stay on the engineering screen without navigation");
-      frameRoot.querySelector(".pit-wall-exit").click();
-      assert(!doc.querySelector("#games-room-start").hidden, "Games Room link must return to the overview");
+      assert(!frameRoot.querySelector(".pit-wall-exit"), "The standalone console must not link back to the website");
       frame.remove();
 
       const debugFrame = document.createElement("iframe");
       debugFrame.style.cssText = "position:fixed;left:-10000px;top:0;width:844px;height:390px;border:0";
-      debugFrame.src = "../index.html?pitWallDebug=1";
+      debugFrame.src = "../pit-wall.html?pitWallDebug=1";
       await new Promise((resolve, reject) => {
         debugFrame.onload = resolve;
         debugFrame.onerror = () => reject(new Error("Could not load route debug console"));
@@ -4238,9 +4609,6 @@
       });
       const debugDoc = debugFrame.contentDocument;
       const debugRoot = debugDoc.querySelector("[data-pit-wall-root]");
-      debugDoc.querySelector('[data-room="gamesroom"]').dispatchEvent(
-        new debugFrame.contentWindow.MouseEvent("click", { bubbles: true, cancelable: true }));
-      debugDoc.querySelector('a[href="#games-pit-wall"]').click();
       const debugGame = new PitWallConsole(debugRoot, memoryStorage());
       debugGame.balance.identity.baseFailurePerLap = 0;
       debugGame.balance.identity.wornEngineFailurePerLap = 0;
@@ -4252,6 +4620,7 @@
       debugGame.balance.discoveries.statPoints["new-upgrade"] = 2;
       debugGame.balance.newFuelModel = { rate: 3, enabled: true, description: "<prototype>", curve: [1, 2] };
       debugGame.mount();
+      debugGame.savePlayerProfile("Debug Tester", "GB");
       const balanceToggle = debugRoot.querySelector('[data-action="balance-toggle"]');
       const balancePanel = debugRoot.querySelector("#pit-wall-balance-panel");
       assert(balanceToggle && balanceToggle.getAttribute("aria-expanded") === "false" && balancePanel.hidden,
@@ -4447,6 +4816,10 @@
       await waitForMarker(debugRoot);
       debugRoot.querySelector('[data-action="send-out"]').click();
       await new Promise((resolve) => setTimeout(resolve, 300));
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        if (Math.abs(debugRoot.querySelector(".pit-wall-moving-driver .pit-wall-marker-team").getBoundingClientRect().width - 26) < 1) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
       assert(!debugGame.weekendState.debugPaused && debugGame.sessionTimer != null
         && !debugRoot.querySelector(".pit-wall-route-line")
         && Math.abs(debugRoot.querySelector(".pit-wall-moving-driver .pit-wall-marker-team").getBoundingClientRect().width - 26) < 1,
@@ -4968,6 +5341,10 @@
           debugGame.completeSession();
           assert(state.phase === "review" && debugGame.championship.reduce((sum, racer) => sum + racer.points, 0) > pointsBefore,
             "Australian race completion must update championship points");
+          const submittedPlayer = state.race.entries.find((racer) => racer.player);
+          assert(debugGame.lastCloudResult.race_time_ms === (submittedPlayer.finishedAt === null ? null : Math.round(submittedPlayer.finishedAt))
+            && debugGame.lastCloudResult.retired === submittedPlayer.retired,
+          "A completed race result must preserve the player's actual finishing time or retirement");
         } else {
           const player = debugRoot.querySelector(".pit-wall-moving-driver");
           assert(player.style.display === "none", "Australian timed sessions must start with the player in the garage");

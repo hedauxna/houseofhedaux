@@ -1,0 +1,3124 @@
+    :root {
+      --blue: #06264a;
+      --blue-deep: #031a34;
+      --blue-light: #123961;
+      --paper: #f3efe3;
+      --muted: #c1cad4;
+      --gold: #d7bd85;
+      --serif: Georgia, "Times New Roman", serif;
+      --sans: "Segoe UI", Arial, sans-serif;
+    }
+
+    html:has(.pit-wall-app) { height: 100%; overflow: hidden; }
+    .pit-wall-app {
+      box-sizing: border-box;
+      height: 100dvh;
+      min-width: 320px;
+      margin: 0;
+      color: var(--paper);
+      background: var(--blue);
+      font-family: var(--sans);
+    }
+    .pit-wall-app *, .pit-wall-app *::before, .pit-wall-app *::after { box-sizing: border-box; }
+    button, input { font: inherit; }
+    @media (max-width: 1200px) and (orientation: portrait) {
+      html:has(.pit-wall-app) { height: auto; overflow: auto; }
+      .pit-wall-app { height: auto; min-height: 100dvh; }
+      .pit-wall-app .pit-wall-container,
+      .pit-wall-app .pit-wall-console { height: auto; min-height: 100dvh; overflow: visible; }
+      .pit-wall-app .pit-wall-layout { flex: none; height: auto; overflow: visible; }
+      .pit-wall-app .pit-wall-panel:not(.pit-wall-panel-bottom) { height: auto; }
+      .pit-wall-app .pit-wall-header-content { gap: 5px; }
+      .pit-wall-app .pit-wall-title-block { min-width: 95px; }
+    }
+
+    /* Pit Wall Console */
+    .pit-wall-container {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+    }
+
+    .pit-wall-console {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(135deg, rgba(3, 26, 52, 0.95), rgba(6, 38, 74, 0.95));
+      border: 1px solid rgba(215, 189, 133, .24);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, .4);
+    }
+
+    .pit-wall-balance-panel:not([hidden]) {
+      position: absolute;
+      z-index: 20;
+      inset: 30px 8px 8px;
+      overflow: auto;
+      padding: 10px;
+      border: 1px solid var(--gold);
+      background: #031a34;
+      color: var(--paper);
+      font: 12px/1.3 var(--sans);
+    }
+
+    .pit-wall-balance-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pit-wall-balance-header strong { margin-right: auto; }
+    .pit-wall-console .pit-wall-balance-panel p { margin: 4px 0; font-size: 11px; }
+    .pit-wall-balance-status { color: var(--gold); }
+    .pit-wall-balance-sections details { margin-top: 5px; border: 1px solid rgba(215, 189, 133, .3); }
+    .pit-wall-balance-sections summary { padding: 5px; color: var(--gold); cursor: pointer; }
+    .pit-wall-balance-sections details > p { padding: 0 5px; }
+    .pit-wall-balance-field {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 80px minmax(110px, .7fr);
+      align-items: center;
+      gap: 6px;
+      padding: 3px 5px;
+    }
+    .pit-wall-balance-field input { width: 100%; color: #031a34; font: inherit; }
+    .pit-wall-balance-field input[type="checkbox"] { width: auto; justify-self: start; }
+    .pit-wall-balance-field input[aria-invalid="true"] { outline: 2px solid #f04e50; }
+    .pit-wall-balance-coverage { display: block; color: #8ed321; }
+    [data-balance-coverage="not-simulated"] .pit-wall-balance-coverage { color: #f5ba66; }
+
+    @media (max-width: 600px) {
+      .pit-wall-balance-field { grid-template-columns: minmax(0, 1fr) 65px minmax(80px, .7fr); }
+    }
+
+    .pit-wall-header {
+      flex-shrink: 0;
+      padding: 8px 12px;
+      border-bottom: 1px solid rgba(215, 189, 133, .24);
+      background: linear-gradient(90deg, rgba(3, 26, 52, 0.8), rgba(6, 38, 74, 0.8));
+    }
+
+    .pit-wall-header-content {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .pit-wall-title-block h2 {
+      margin: 0;
+      color: var(--paper);
+      font: 600 16px/1 var(--serif);
+      letter-spacing: .08em;
+    }
+
+    .pit-wall-subtitle {
+      margin: 0;
+      color: rgba(243, 239, 227, .68);
+      font-size: 9px;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      display: block;
+    }
+
+    .pit-wall-header-info {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 1px;
+      margin-left: auto;
+    }
+
+    .pit-wall-info-label {
+      display: block;
+      color: var(--gold);
+      font-size: 8px;
+      font-weight: 600;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .pit-wall-info-value {
+      display: block;
+      color: rgba(126, 211, 33, 0.9);
+      font: 600 11px/1 var(--sans);
+      letter-spacing: .04em;
+    }
+
+    .pit-wall-player-header {
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: 22%;
+      overflow: hidden;
+      padding: 3px 6px;
+      border: 1px solid var(--gold);
+      border-radius: 3px;
+      background: rgba(215, 189, 133, .14);
+      color: var(--paper);
+      font: 600 clamp(9px, 1.5vw, 12px)/1.2 var(--sans);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .pit-wall-player-header[hidden] { display: none; }
+    .pit-wall-title-block { flex-shrink: 0; }
+    .pit-wall-header-info { min-width: 0; }
+    .pit-wall-player-dialog section { margin-top: 12px; }
+    .pit-wall-profile-stats { display: grid; grid-template-columns: 1fr auto; gap: 3px 16px; }
+    .pit-wall-profile-stats dd { text-align: right; }
+    .pit-wall-career-history p { padding: 5px; border-left: 3px solid var(--gold); }
+
+    .pit-wall-save-feedback:empty { display: none; }
+    .pit-wall-save-feedback:not(:empty) {
+      position: fixed;
+      z-index: 20;
+      top: 8px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 80vw;
+      padding: 5px 9px;
+      border: 1px solid var(--gold);
+      background: #031a34;
+      color: var(--paper);
+      font: 600 11px/1.3 var(--sans);
+    }
+
+    .pit-wall-event-feed[hidden] { display: none; }
+    .pit-wall-event-feed {
+      box-sizing: border-box;
+      flex: 0 0 calc(38% - 11px);
+      min-width: 0;
+      max-height: 38%;
+      overflow: hidden;
+      padding: 3px 6px;
+      border-top: 1px solid rgba(215, 189, 133, .3);
+      color: var(--paper);
+      font: clamp(8px, 1.8vh, 11px)/1.15 var(--sans);
+    }
+    .pit-wall-event-feed-title {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--gold);
+      font: 600 1em/1.15 var(--sans);
+      cursor: pointer;
+    }
+    .pit-wall-event-feed ol {
+      margin: 2px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    .pit-wall-event-feed li {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .pit-wall-classification-row[data-inspect-driver] { cursor: pointer; }
+    .pit-wall-classification-row[data-inspect-driver]:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+    .pit-wall-inspection {
+      width: min(720px, 94vw);
+      max-height: 90vh;
+      overflow: auto;
+      padding: 12px;
+      border: 1px solid var(--gold);
+      border-radius: 8px;
+      background: #071e36;
+      color: var(--paper);
+      font: 12px/1.3 var(--sans);
+    }
+    .pit-wall-inspection::backdrop { background: rgba(0, 0, 0, .7); }
+    .pit-wall-inspection header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+    .pit-wall-inspection h4 { margin: 0; color: var(--gold); }
+    .pit-wall-inspection-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+    .pit-wall-inspection dl { margin: 4px 0; }
+    .pit-wall-inspection dl div { display: flex; justify-content: space-between; gap: 4px; }
+    .pit-wall-inspection dd { margin: 0; font-variant-numeric: tabular-nums; }
+    .pit-wall-inspection p { margin: 3px 0 8px; }
+    .pit-wall-settings label { display: block; margin-top: 12px; }
+    .pit-wall-settings input, .pit-wall-settings select { width: min(100%, 300px); padding: 6px; color: #031a34; }
+    .pit-wall-settings dl { max-width: 350px; }
+    .pit-wall-settings dl div { padding: 2px 0; }
+    .pit-wall-cloud-settings { border-top: 1px solid rgba(215, 189, 133, .4); margin-top: 14px; padding-top: 10px; }
+    .pit-wall-cloud-settings h4 { margin-bottom: 6px; }
+    .pit-wall-cloud-settings button { margin: 5px 4px 0 0; }
+    .pit-wall-cloud-submit-feedback { min-width: 0; max-width: 28em; font-size: 10px; line-height: 1.1; text-align: right; }
+    .pit-wall-leaderboard-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; align-items: end; }
+    .pit-wall-leaderboard-filters label { display: grid; gap: 2px; }
+    .pit-wall-leaderboard-filters input, .pit-wall-leaderboard-filters select { min-width: 0; width: 100%; padding: 4px; color: #031a34; }
+    .pit-wall-leaderboard table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .pit-wall-leaderboard th, .pit-wall-leaderboard td { padding: 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; border-bottom: 1px solid rgba(215, 189, 133, .25); }
+    .pit-wall-leaderboard th:first-child { width: 2.5em; }
+    .pit-wall-incident-list { padding-left: 1.4em; line-height: 1.4; }
+    .pit-wall-incident-list li { margin: 5px 0; }
+
+    /* Layout Grid */
+    .pit-wall-layout {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 2.5fr 1fr;
+      grid-template-rows: 1fr auto;
+      gap: 1px;
+      padding: 1px;
+      background: rgba(0, 0, 0, .2);
+      min-height: 0;
+      overflow: hidden;
+      align-items: start;
+    }
+
+    .pit-wall-panel-left {
+      grid-column: 1 / 2;
+      grid-row: 1 / 2;
+    }
+
+    .pit-wall-panel-centre {
+      grid-column: 2 / 3;
+      grid-row: 1 / 2;
+      padding: 0 !important;
+      margin: 0 !important;
+    }
+
+    .pit-wall-panel-right {
+      grid-column: 3 / 4;
+      grid-row: 1 / 2;
+    }
+
+    .pit-wall-panel-bottom {
+      grid-column: 1 / -1;
+      grid-row: 2 / 3;
+      flex: 0 0 auto;
+    }
+
+    /* Panel Styling */
+    .pit-wall-panel {
+      display: flex;
+      flex-direction: column;
+      background: rgba(3, 26, 52, 0.7);
+      border: 1px solid rgba(215, 189, 133, .18);
+      min-height: 0;
+      overflow: hidden;
+      height: 100%;
+    }
+
+    .pit-wall-panel.pit-wall-panel-bottom {
+      height: 88px;
+      flex: 0 0 88px;
+    }
+
+    .pit-wall-panel-header {
+      flex-shrink: 0;
+      padding: 4px 8px;
+      border-bottom: 1px solid rgba(215, 189, 133, .16);
+      background: rgba(0, 0, 0, .3);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 24px;
+    }
+
+    .pit-wall-panel-header h3 {
+      margin: 0 !important;
+      padding: 0 !important;
+      color: var(--gold);
+      font-weight: 600 !important;
+      font-size: 14px !important;
+      line-height: 14px !important;
+      font-family: var(--serif) !important;
+      letter-spacing: .08em;
+      white-space: nowrap;
+      display: block;
+      height: 14px;
+      /* Refined 2026-11-21 10:16 - Ensure panel headers align at 14px serif */
+    }
+
+    .pit-wall-panel-content {
+      flex: 1;
+      padding: 8px;
+      overflow-y: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+    }
+
+    .pit-wall-track-display {
+      justify-content: center;
+      align-items: center;
+    }
+
+    .pit-wall-player-setup {
+      display: grid;
+      gap: clamp(4px, 1vh, 12px);
+      width: min(100%, 380px);
+      color: var(--paper);
+      font: 12px/1.3 var(--sans);
+    }
+    .pit-wall-player-setup h4 {
+      margin: 0;
+      color: var(--gold);
+      font: 600 clamp(16px, 3vh, 24px)/1.1 var(--serif);
+    }
+    .pit-wall-player-setup p { margin: 0; }
+    .pit-wall-player-setup label { display: grid; gap: 2px; }
+    .pit-wall-player-setup input, .pit-wall-player-setup select {
+      box-sizing: border-box;
+      width: 100%;
+      min-width: 0;
+      padding: clamp(3px, .7vh, 7px);
+      color: #031a34;
+      font: inherit;
+    }
+    .pit-wall-player-setup-feedback:empty { display: none; }
+
+    .pit-wall-placeholder-block {
+      text-align: center;
+    }
+
+    .pit-wall-track-placeholder {
+      min-height: 300px;
+    }
+
+    .pit-wall-placeholder-label {
+      margin: 0 0 4px 0;
+      color: var(--gold);
+      font: 600 10px/1 var(--sans);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .pit-wall-placeholder-info {
+      margin: 0;
+      color: rgba(243, 239, 227, .64);
+      font-size: 10px;
+      line-height: 1.4;
+    }
+
+    .pit-wall-menu-buttons {
+      display: flex;
+      gap: 12px;
+      margin-top: 16px;
+      justify-content: center;
+    }
+
+    .pit-wall-menu-button {
+      padding: 8px 16px;
+      border: 1px solid rgba(215, 189, 133, .4);
+      background: rgba(3, 26, 52, 0.6);
+      color: var(--gold);
+      font: 600 12px/1 var(--serif);
+      letter-spacing: .08em;
+      cursor: pointer;
+      transition: all .18s ease;
+      border-radius: 2px;
+    }
+
+    .pit-wall-menu-button:hover {
+      background: rgba(3, 26, 52, 0.9);
+      border-color: rgba(215, 189, 133, .7);
+      text-shadow: 0 0 8px rgba(215, 189, 133, .4);
+    }
+
+    .pit-wall-menu-button:active {
+      background: rgba(3, 26, 52, 1);
+      border-color: var(--gold);
+    }
+
+    .pit-wall-draft-display {
+      align-items: flex-start;
+      padding: clamp(12px, 2vw, 24px);
+    }
+
+    .pit-wall-draft {
+      width: 100%;
+      max-width: 760px;
+      animation: pit-wall-draft-enter .2s ease-out;
+    }
+
+    @keyframes pit-wall-draft-enter {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    .pit-wall-draft-eyebrow,
+    .pit-wall-driver-profile-label {
+      margin: 0 0 6px;
+      color: var(--gold);
+      font: 600 10px/1.3 var(--sans);
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    .pit-wall-draft h4 {
+      margin: 0;
+      color: var(--paper);
+      font: 600 24px/1.2 var(--serif);
+    }
+
+    .pit-wall-draft-intro {
+      margin: 6px 0 18px;
+      color: rgba(243, 239, 227, .72);
+      font: 12px/1.5 var(--sans);
+    }
+
+    .pit-wall-draft-cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .pit-wall-driver-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 16px;
+      border: 1px solid var(--identity-colour);
+      border-radius: 10px;
+      background: linear-gradient(155deg, color-mix(in srgb, var(--identity-colour) 23%, #143653), #031428 80%);
+      box-shadow: inset 0 0 0 2px rgba(255,255,255,.07), 0 4px 12px rgba(0,0,0,.25);
+      color: var(--paper);
+      text-align: left;
+      cursor: pointer;
+      transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+    }
+
+    .pit-wall-driver-card:hover,
+    .pit-wall-driver-card:focus-within,
+    .pit-wall-driver-card.is-selected {
+      border-color: var(--gold);
+      box-shadow: inset 0 0 0 2px rgba(255,255,255,.15), 0 6px 16px rgba(0,0,0,.4);
+    }
+
+    .pit-wall-driver-card:hover,
+    .pit-wall-driver-card:focus-within { transform: translateY(-2px); }
+    .pit-wall-driver-card.is-selected {
+      border-color: var(--gold);
+      box-shadow: inset 0 0 0 2px var(--gold), 0 0 14px rgba(215,189,133,.35);
+    }
+    .pit-wall-driver-card > .pit-wall-card-choice,
+    .pit-wall-driver-card > .pit-wall-card-footer { animation: pit-wall-card-reveal .3s ease-out both; }
+    .pit-wall-driver-card:nth-child(2) > .pit-wall-card-choice,
+    .pit-wall-driver-card:nth-child(2) > .pit-wall-card-footer { animation-delay: .05s; }
+    .pit-wall-driver-card:nth-child(3) > .pit-wall-card-choice,
+    .pit-wall-driver-card:nth-child(3) > .pit-wall-card-footer { animation-delay: .1s; }
+
+    .pit-wall-draft-card-header { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .pit-wall-draft-card-header .pit-wall-driver-name { margin-bottom: 10px; }
+    .pit-wall-draft-attributes {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 2px 6px;
+      width: 100%;
+      margin-bottom: 10px;
+      color: rgba(243,239,227,.85);
+      font: 10px/1.2 var(--sans);
+    }
+    .pit-wall-draft-attribute { display: flex; justify-content: space-between; gap: 2px; min-width: 0; }
+    .pit-wall-draft-attribute b { color: var(--paper); font-variant-numeric: tabular-nums; }
+    .pit-wall-identity-swatch {
+      display: inline-block;
+      flex: 0 0 auto;
+      width: .8em;
+      height: .8em;
+      border: 1px solid rgba(255,255,255,.65);
+      border-radius: 2px;
+      vertical-align: baseline;
+    }
+    .pit-wall-standings .pit-wall-identity-swatch { margin-right: .25em; }
+
+    .pit-wall-card-choice {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      align-items: flex-start;
+      width: 100%;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .pit-wall-driver-card:has(.pit-wall-selection-input:focus-visible),
+    .pit-wall-confirm-button:focus-visible {
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+    }
+
+    .pit-wall-card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      min-width: 0;
+      padding-top: 8px;
+    }
+
+    .pit-wall-confirm-button {
+      padding: 5px 7px;
+      border: 1px solid var(--gold);
+      border-radius: 2px;
+      background: rgba(215, 189, 133, .18);
+      color: var(--paper);
+      font: 600 10px/1 var(--sans);
+      cursor: pointer;
+    }
+
+    .pit-wall-confirm-button[hidden] {
+      display: none;
+    }
+
+    .pit-wall-confirm-button:hover {
+      background: rgba(215, 189, 133, .3);
+    }
+
+    .pit-wall-driver-portrait {
+      display: grid;
+      place-items: center;
+      width: 52px;
+      height: 52px;
+      margin-bottom: 14px;
+      border: 2px solid var(--identity-colour);
+      border-radius: 50%;
+      background: color-mix(in srgb, var(--identity-colour) 18%, #031428);
+      color: var(--identity-colour);
+      font: 600 17px/1 var(--serif);
+      letter-spacing: .04em;
+    }
+
+    .pit-wall-driver-name {
+      display: block;
+      margin: 0 0 14px;
+      color: var(--paper);
+      font: 600 17px/1.2 var(--serif);
+    }
+
+    .pit-wall-driver-traits-label {
+      display: block;
+      margin: 0 0 4px;
+      color: var(--gold);
+      font: 600 9px/1.3 var(--sans);
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+
+    .pit-wall-driver-traits {
+      display: block;
+      margin-bottom: 12px;
+      color: rgba(243, 239, 227, .8);
+      font: 11px/1.5 var(--sans);
+    }
+
+    .pit-wall-driver-select {
+      color: var(--gold);
+      font: 600 10px/1.3 var(--sans);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .pit-wall-driver-profile {
+      width: 100%;
+      max-width: 200px;
+      align-self: flex-start;
+    }
+
+    .pit-wall-panel-left .pit-wall-panel-content:has(.pit-wall-classification) {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: flex-start;
+      gap: 4px;
+      overflow: hidden;
+      padding: 4px;
+    }
+
+    .pit-wall-classification {
+      flex: 0 0 auto;
+      min-height: 0;
+    }
+
+    .pit-wall-classification h4 {
+      margin: 0 0 4px;
+      color: var(--gold);
+      font: 600 clamp(8px, 1.4vw, 12px)/1.1 var(--sans);
+    }
+
+    .pit-wall-classification [role="table"] {
+      display: grid;
+      grid-template-columns: repeat(8, max-content);
+      column-gap: 3px;
+      font: 11px/1.1 var(--sans);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pit-wall-classification ol {
+      display: contents;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .pit-wall-classification-columns,
+    .pit-wall-classification-row {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+      align-items: center;
+      min-width: 0;
+      padding: 2px 0;
+      color: var(--paper);
+      white-space: nowrap;
+    }
+
+    .pit-wall-classification-columns {
+      color: var(--gold);
+      font-weight: 600;
+    }
+
+    .pit-wall-classification-row {
+      background: rgba(255, 255, 255, .035);
+    }
+
+    .pit-wall-classification-row.is-player {
+      background: rgba(215, 189, 133, .25);
+      box-shadow: inset 4px 0 #f5d349, inset 0 1px #f5d349, inset 0 -1px #f5d349;
+      font-weight: 700;
+    }
+    .pit-wall-classification-marker {
+      display: grid;
+      place-items: center;
+      box-sizing: content-box;
+      width: 2em;
+      height: 2em;
+      border: 1px solid rgba(255, 255, 255, .8);
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 2px var(--identity-colour, transparent);
+      color: white;
+      font-weight: bold;
+    }
+    .pit-wall-classification .pit-wall-classification-marker {
+      position: relative;
+      width: 1.5em;
+      height: 1.5em;
+    }
+    .pit-wall-classification-marker.is-in-pit::after {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      color: #031a34;
+      background: var(--gold);
+      border-radius: 2px;
+      font: 700 7px/1 var(--sans);
+      content: "P";
+    }
+    .pit-wall-classification-best,
+    .pit-wall-classification-gap { text-align: right; }
+    .pit-wall-classification-best.is-fastest { color: #d7a2ff; font-weight: 700; }
+    .pit-wall-classification-tyre .pit-wall-tyre-label {
+      display: inline-flex;
+      align-items: center;
+      line-height: 1;
+    }
+    .pit-wall-driver-details {
+      flex: 0 1 auto;
+      min-height: 0;
+      margin-top: auto;
+      overflow-y: auto;
+      color: var(--paper);
+      font: clamp(9px, 1vw, 11px)/1.25 var(--sans);
+    }
+    .pit-wall-driver-details h4 {
+      margin: 3px 0;
+      color: var(--gold);
+      font: 600 11px/1.2 var(--sans);
+    }
+    .pit-wall-details-toggle { display: none; }
+    .pit-wall-console .pit-wall-driver-details p { margin: 2px 0; font: inherit; }
+    .pit-wall-driver-details strong { color: var(--gold); }
+    .pit-wall-driver-details .pit-wall-upgrade-list { margin: 0; }
+    .pit-wall-driver-details .green { color: #a4d5a5; }
+    .pit-wall-driver-details .blue { color: #9dc9ed; }
+    .pit-wall-driver-details .purple { color: #d3a9ed; }
+    .pit-wall-driver-details .gold { color: #efcf83; }
+
+    @media (max-height: 500px) {
+      .pit-wall-classification [role="table"] { column-gap: 2px; font-size: clamp(8.5px, 2.3vh, 10px); }
+      .pit-wall-classification-columns,
+      .pit-wall-classification-row { padding: 0; }
+      .pit-wall-classification h4 { margin-bottom: 2px; }
+    }
+
+    .pit-wall-driver-profile .pit-wall-driver-profile-label:has(+ .pit-wall-driver-name) {
+      margin-bottom: 1px;
+    }
+
+    .pit-wall-driver-profile .pit-wall-driver-name {
+      margin-bottom: 5px;
+    }
+
+    .pit-wall-console .pit-wall-profile-status {
+      margin: 4px 0 0;
+      color: rgba(126, 211, 33, .95);
+      font: 600 11px/1.3 var(--sans);
+    }
+
+    .pit-wall-track-display:has(.pit-wall-season),
+    .pit-wall-weekend-display {
+      align-items: stretch;
+    }
+
+    .pit-wall-season {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .pit-wall-season h4 {
+      margin-bottom: 6px;
+    }
+
+    .pit-wall-season-races {
+      display: grid;
+      flex: 1;
+      min-height: 0;
+      max-height: 208px;
+      grid-auto-flow: column;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-rows: repeat(8, minmax(0, 1fr));
+      gap: 2px 6px;
+    }
+
+    .pit-wall-season-race {
+      position: relative;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      align-items: center;
+      min-width: 0;
+      gap: 2px;
+      padding: 1px 3px;
+      border: 1px solid rgba(215, 189, 133, .3);
+      border-radius: 2px;
+      background: rgba(20, 54, 83, .8);
+      color: var(--paper);
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .pit-wall-season-race:has(.pit-wall-selection-input:checked) {
+      border-color: var(--gold);
+      background: rgba(35, 75, 101, .98);
+    }
+
+    .pit-wall-season-race:has(.pit-wall-selection-input:focus-visible),
+    .pit-wall-season-confirm:focus-visible {
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+    }
+    .pit-wall-selection-input {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      opacity: 0;
+    }
+
+    .pit-wall-season-round {
+      color: var(--gold);
+      font: 600 10px/1 var(--sans);
+    }
+
+    .pit-wall-season-name {
+      font: 600 10px/1 var(--serif);
+      white-space: nowrap;
+    }
+
+    .pit-wall-season-sprint {
+      padding: 0 1px;
+      border: 1px solid rgba(215, 189, 133, .4);
+      color: var(--gold);
+      font: 600 7px/1 var(--sans);
+    }
+
+    .pit-wall-season-date {
+      grid-column: 4;
+      color: rgba(243, 239, 227, .8);
+      font: 9px/1 var(--sans);
+      white-space: nowrap;
+      text-align: right;
+    }
+
+    .pit-wall-season-summary,
+    .pit-wall-season-warning {
+      color: rgba(243, 239, 227, .8);
+      font: 12px/1.3 var(--sans);
+    }
+
+    .pit-wall-season-summary {
+      margin-right: auto;
+    }
+
+    .pit-wall-season-finish {
+      align-self: center;
+      width: 100%;
+      max-width: 760px;
+      color: var(--paper);
+      font: 12px/1.4 var(--sans);
+    }
+
+    .pit-wall-season-finish h4 {
+      margin: 0;
+      color: var(--gold);
+      font: 600 24px/1.2 var(--serif);
+    }
+
+    .pit-wall-console .pit-wall-season-finish p {
+      margin: 6px 0;
+      font: inherit;
+    }
+
+    .pit-wall-season-finish dl {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 4px 12px;
+      margin: 0;
+    }
+
+    .pit-wall-season-finish dd {
+      margin: 0;
+      text-align: right;
+    }
+
+    .pit-wall-season-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: auto;
+      padding-top: 6px;
+    }
+
+    .pit-wall-season-warning {
+      color: #e8bd90;
+    }
+
+    .pit-wall-season-warning:empty {
+      display: none;
+    }
+
+    .pit-wall-season-confirm {
+      flex-shrink: 0;
+      background: rgba(215, 189, 133, .2);
+    }
+
+    .pit-wall-season-confirm:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
+    @media (max-width: 700px) and (orientation: portrait) {
+      .pit-wall-season-races {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: repeat(12, minmax(0, 1fr));
+        gap: 1px 3px;
+      }
+
+      .pit-wall-season-race {
+        gap: 2px;
+        padding: 0 2px;
+      }
+
+      .pit-wall-season-round,
+      .pit-wall-season-name,
+      .pit-wall-season-date {
+        font-size: 8px;
+      }
+
+      .pit-wall-season-sprint {
+        padding: 0 1px;
+        font-size: 7px;
+      }
+
+      .pit-wall-season-footer {
+        flex-wrap: wrap;
+        gap: 3px;
+      }
+
+      .pit-wall-season-warning:not(:empty) {
+        order: -1;
+        flex-basis: 100%;
+      }
+
+      .pit-wall-season-confirm {
+        padding: 6px 8px;
+        font-size: 10px;
+      }
+    }
+
+    @media (max-width: 360px) and (orientation: portrait) {
+      .pit-wall-season-race {
+        gap: 0;
+        padding: 0;
+      }
+
+      .pit-wall-season-round,
+      .pit-wall-season-name,
+      .pit-wall-season-date {
+        font-size: 7px;
+      }
+
+      .pit-wall-season-sprint {
+        padding: 0;
+        font-size: 6px;
+      }
+    }
+
+    .pit-wall-weekend {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      min-width: 0;
+      min-height: 0;
+      animation: pit-wall-draft-enter .2s ease-out;
+    }
+
+    .pit-wall-weekend-banner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px 16px;
+      padding: 8px 10px;
+      border: 1px solid rgba(215, 189, 133, .3);
+      background: rgba(20, 54, 83, .8);
+      color: var(--paper);
+      font: 11px/1.3 var(--sans);
+    }
+
+    .pit-wall-weekend-heading {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0 8px;
+    }
+
+    .pit-wall-weekend-heading h4 {
+      margin: 0;
+      color: var(--paper);
+      font: 600 18px/1.2 var(--serif);
+    }
+
+    .pit-wall-championship {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 10px;
+      color: var(--gold);
+      font: 11px/1.2 var(--sans);
+    }
+
+    .pit-wall-championship[hidden] { display: none; }
+
+    .pit-wall-championship progress {
+      width: 90px;
+      height: 6px;
+      accent-color: var(--gold);
+    }
+
+    .pit-wall-weekend-facts {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 12px;
+    }
+    .pit-wall-weather-fact {
+      padding: 1px 3px;
+      border-left: 2px solid rgba(215, 189, 133, .65);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .pit-wall-track-condition[data-condition="dry"] { border-color: #61d27b; color: #a4efb3; }
+    .pit-wall-track-condition[data-condition="damp"] { border-color: #e6d257; color: #f7e894; }
+    .pit-wall-track-condition[data-condition="wet"] { border-color: #ef9c45; color: #ffc98a; }
+    .pit-wall-track-condition[data-condition="soaked"] { border-color: #ed6262; color: #ffaaaa; }
+
+    .pit-wall-session-tracker {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 4px;
+      margin: 6px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .pit-wall-session-step {
+      padding: 4px;
+      border: 1px solid rgba(215, 189, 133, .15);
+      color: rgba(243, 239, 227, .55);
+      font: 10px/1.2 var(--sans);
+      text-align: center;
+    }
+
+    .pit-wall-session-step.current {
+      border-color: var(--gold);
+      color: var(--paper);
+      background: rgba(215, 189, 133, .12);
+    }
+
+    .pit-wall-session-step.completed {
+      color: #a9c5a5;
+      border-color: rgba(137, 184, 142, .35);
+    }
+
+    .pit-wall-session-panel {
+      flex: 0 0 auto;
+      min-width: 0;
+      margin-top: 6px;
+      padding: 6px 8px;
+      border: 1px solid rgba(215, 189, 133, .18);
+      color: rgba(243, 239, 227, .8);
+      font: 11px/1.3 var(--sans);
+    }
+
+    .pit-wall-session-panel.is-discovery,
+    .pit-wall-session-panel.is-review,
+    .pit-wall-session-panel.is-complete {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+      padding: clamp(8px, 1.5vw, 16px);
+    }
+
+    .pit-wall-session-current {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pit-wall-session-details {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 3px 10px;
+      min-width: 0;
+    }
+
+    .pit-wall-session-label {
+      color: var(--gold);
+      font: 600 10px/1.2 var(--sans);
+      text-transform: uppercase;
+    }
+
+    .pit-wall-session-name {
+      color: var(--paper);
+      font: 600 14px/1.2 var(--serif);
+    }
+
+    .pit-wall-session-actions {
+      display: flex;
+      flex-shrink: 0;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pit-wall-session-actions .pit-wall-menu-button {
+      padding: 6px 8px;
+      font-size: 10px;
+    }
+
+    .pit-wall-session-actions:has(progress),
+    .pit-wall-session-actions:has([data-action="complete-session"]) {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .pit-wall-session-actions progress {
+      width: 120px;
+      height: 8px;
+      accent-color: var(--gold);
+    }
+
+    .pit-wall-garage-setup,
+    .pit-wall-setup-tyres,
+    .pit-wall-setup-fuel {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .pit-wall-garage-setup {
+      gap: 5px 12px;
+      margin-top: 5px;
+    }
+
+    .pit-wall-setup-fuel input {
+      width: 90px;
+      margin: 0;
+      accent-color: var(--gold);
+    }
+
+    .pit-wall-tyre-button,
+    .pit-wall-tyre-label {
+      --tyre-colour: #fff;
+    }
+
+    [data-tyre="Soft"] { --tyre-colour: #f04e50; }
+    [data-tyre="Medium"] { --tyre-colour: #f5d349; }
+    [data-tyre="Hard"] { --tyre-colour: #fff; }
+    [data-tyre="Intermediate"] { --tyre-colour: #4bcf79; }
+    [data-tyre="Wet"] { --tyre-colour: #54a7f4; }
+
+    .pit-wall-tyre-button::before,
+    .pit-wall-tyre-label::before {
+      display: inline-block;
+      width: .65em;
+      height: .65em;
+      margin-right: .25em;
+      border: 1px solid rgba(0, 0, 0, .35);
+      border-radius: 50%;
+      background: var(--tyre-colour);
+      content: "";
+    }
+
+    .pit-wall-tyre-button[aria-pressed="true"] {
+      border-color: var(--tyre-colour);
+      box-shadow: inset 0 0 0 1px var(--tyre-colour);
+    }
+
+    .pit-wall-console .pit-wall-session-notice {
+      display: block;
+      margin: 4px 0 0;
+      color: #b8d5b3;
+      font: 10px/1.2 var(--sans);
+    }
+
+    .pit-wall-timing-live {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .pit-wall-telemetry {
+      display: flex;
+      flex: 0 0 auto;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      padding: 4px 6px;
+      border: 1px solid rgba(215, 189, 133, .2);
+      background: rgba(3, 26, 52, .55);
+    }
+
+    .pit-wall-console .pit-wall-timing-live .pit-wall-placeholder-label {
+      margin: 0 0 2px;
+      color: var(--gold);
+      font: 600 10px/1.2 var(--sans);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .pit-wall-telemetry dl {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-height: 0;
+      margin: 0;
+      font: 12px/1.1 var(--sans);
+    }
+
+    .pit-wall-telemetry dl > div {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 2px;
+    }
+
+    .pit-wall-telemetry .pit-wall-gauge-row {
+      align-items: center;
+    }
+
+    .pit-wall-telemetry .pit-wall-fuel-readout {
+      justify-content: flex-end;
+      flex-wrap: nowrap;
+      white-space: nowrap;
+      gap: 1px 5px;
+      color: var(--paper);
+      font-size: .85em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pit-wall-telemetry .pit-wall-fuel-readout dt { color: var(--paper); }
+
+    .pit-wall-gauge {
+      flex: 0 0 50%;
+      min-width: 20px;
+      height: 8px;
+      border: 1px solid transparent;
+      background: rgba(243, 239, 227, .18);
+    }
+
+    .pit-wall-gauge > span {
+      display: block;
+      height: 100%;
+    }
+
+    .pit-wall-telemetry dd:not(.pit-wall-gauge) {
+      flex-shrink: 0;
+    }
+
+    .pit-wall-telemetry dt,
+    .pit-wall-review-stats dt {
+      min-width: 0;
+      color: rgba(243, 239, 227, .7);
+    }
+
+    .pit-wall-telemetry dd,
+    .pit-wall-review-stats dd {
+      margin: 0;
+      color: var(--paper);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+
+    .pit-wall-telemetry dd.pit-wall-best-lap {
+      color: #d3a9ed;
+      font-weight: 700;
+      font-size: 1.15em;
+      text-shadow: 0 0 10px rgba(190, 130, 235, .35);
+    }
+
+    .pit-wall-lap-history {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      padding: 4px 6px;
+      border: 1px solid rgba(215, 189, 133, .2);
+      background: rgba(3, 26, 52, .55);
+    }
+
+    .pit-wall-lap-list {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      height: 0;
+      margin: 0;
+      padding: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      list-style: none;
+      color: rgba(243, 239, 227, .8);
+      font: 12px/1.2 var(--sans);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pit-wall-lap-entry {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .2em;
+      min-width: 0;
+      white-space: nowrap;
+    }
+
+    .pit-wall-lap-entry.is-current { color: var(--gold); }
+    .pit-wall-lap-entry.is-fastest { color: #d3a9ed; font-weight: 700; }
+    .pit-wall-lap-empty { color: rgba(243, 239, 227, .6); }
+
+    .pit-wall-session-status {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      color: var(--gold);
+      font: 600 10px/1.2 var(--sans);
+    }
+
+    .pit-wall-speed-buttons {
+      display: inline-flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 3px;
+      white-space: nowrap;
+    }
+
+    .pit-wall-session-review button {
+      padding: 4px 8px;
+      border: 1px solid rgba(215, 189, 133, .4);
+      border-radius: 2px;
+      background: rgba(3, 26, 52, .7);
+      color: var(--gold);
+      font: 600 10px/1.2 var(--sans);
+      cursor: pointer;
+    }
+
+    .pit-wall-session-review button:hover {
+      border-color: var(--gold);
+      background: rgba(215, 189, 133, .16);
+    }
+
+    .pit-wall-session-review button:focus-visible {
+      outline: 2px solid var(--gold);
+      outline-offset: 2px;
+    }
+
+    .pit-wall-session-review {
+      display: grid;
+      flex: 1;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-rows: auto auto auto 1fr;
+      align-content: center;
+      gap: 8px 16px;
+      width: 100%;
+      min-width: 0;
+      min-height: 0;
+      color: var(--paper);
+    }
+
+    .pit-wall-session-review h4 {
+      grid-column: 1 / -1;
+      margin: 0;
+      color: var(--gold);
+      font: 600 clamp(16px, 2vw, 22px)/1.2 var(--serif);
+    }
+
+    .pit-wall-review-stats {
+      grid-column: 1;
+      grid-row: 2 / 5;
+      padding: 10px;
+      border: 1px solid rgba(215, 189, 133, .22);
+      background: rgba(20, 54, 83, .5);
+    }
+
+    .pit-wall-review-stats dl {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px 12px;
+      margin: 0;
+      font: 11px/1.3 var(--sans);
+    }
+
+    .pit-wall-review-feedback,
+    .pit-wall-review-eligibility,
+    .pit-wall-session-review button {
+      grid-column: 2;
+      align-self: start;
+    }
+
+    .pit-wall-console .pit-wall-review-feedback p,
+    .pit-wall-console .pit-wall-review-eligibility {
+      margin: 0;
+      color: rgba(243, 239, 227, .85);
+      font: 11px/1.4 var(--sans);
+    }
+
+    .pit-wall-console .pit-wall-review-eligibility {
+      color: #b8d5b3;
+    }
+
+    .pit-wall-session-review button {
+      justify-self: start;
+    }
+
+    .pit-wall-session-review.is-race-review {
+      grid-template-rows: minmax(0, 1fr) auto;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .pit-wall-layout:has(.is-race-review) .pit-wall-panel-left .pit-wall-classification {
+      display: none;
+    }
+
+    .pit-wall-session-review.is-race-review > button {
+      grid-column: 1;
+      grid-row: 2;
+    }
+
+    .pit-wall-standings,
+    .pit-wall-final-classification {
+      min-width: 0;
+      color: var(--paper);
+      font: clamp(8px, .8vw, 11px)/1.15 var(--sans);
+    }
+
+    .pit-wall-session-review > .pit-wall-standings {
+      grid-column: 2;
+      grid-row: 1;
+    }
+
+    .pit-wall-incidents {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 6px;
+      min-width: 0;
+      color: var(--paper);
+      font: clamp(8px, 1.8vh, 11px)/1.15 var(--sans);
+    }
+    .pit-wall-incidents strong { color: var(--gold); }
+    .pit-wall-incidents button { padding: 2px 4px; font-size: inherit; }
+    .pit-wall-session-review > .pit-wall-incidents { grid-column: 2; grid-row: 2; }
+    .pit-wall-season-finish > .pit-wall-incidents { margin-top: 4px; }
+
+    .pit-wall-standings h4,
+    .pit-wall-final-classification h4 {
+      margin: 0 0 3px;
+      color: var(--gold);
+      font: 600 1.15em/1.1 var(--sans);
+    }
+
+    .pit-wall-standings table,
+    .pit-wall-final-classification table {
+      width: 100%;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .pit-wall-standings-tables {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+      align-items: start;
+    }
+
+    .pit-wall-standings th,
+    .pit-wall-standings td,
+    .pit-wall-final-classification th,
+    .pit-wall-final-classification td {
+      padding: 2px 3px;
+      text-align: left;
+      border-bottom: 1px solid rgba(215, 189, 133, .14);
+    }
+
+    .pit-wall-standings th,
+    .pit-wall-final-classification th {
+      color: var(--gold);
+      font-size: .9em;
+    }
+
+    .pit-wall-standings th:last-child,
+    .pit-wall-standings td:last-child,
+    .pit-wall-final-classification th:nth-last-child(-n+3),
+    .pit-wall-final-classification td:nth-last-child(-n+3) { text-align: right; white-space: nowrap; }
+    .pit-wall-standings tr.is-player,
+    .pit-wall-final-classification tr.is-player {
+      background: rgba(215, 189, 133, .3);
+      outline: 2px solid #f5d349;
+      outline-offset: -2px;
+      font-weight: 700;
+    }
+    .pit-wall-final-classification .is-fastest { color: #d7a2ff; font-weight: 700; }
+    .pit-wall-standings .pit-wall-classification-marker,
+    .pit-wall-final-classification .pit-wall-classification-marker {
+      display: inline-flex;
+      vertical-align: middle;
+      width: 1.8em;
+      height: 1.8em;
+      font-size: .75em;
+    }
+    .pit-wall-result-person { display: inline-flex; flex-direction: column; vertical-align: middle; }
+    .pit-wall-session-complete > .pit-wall-standings { flex: 1 0 100%; }
+    .pit-wall-season-finish > .pit-wall-standings { margin-top: 8px; }
+
+    .pit-wall-discovery-heading,
+    .pit-wall-session-complete {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 10px;
+      color: var(--paper);
+    }
+
+    .pit-wall-discovery-heading span,
+    .pit-wall-session-complete span {
+      color: var(--gold);
+    }
+
+    .pit-wall-discovery-cards {
+      display: grid;
+      flex: 1;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      align-self: center;
+      width: 100%;
+      max-width: 760px;
+      min-height: 0;
+      max-height: 320px;
+      gap: 10px;
+      margin: auto 0;
+      padding-top: 8px;
+    }
+
+    .pit-wall-discovery-card {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+      min-width: 0;
+      padding: 16px;
+      border: 1px solid;
+      border-radius: 10px;
+      color: var(--paper);
+      font: 12px/1.4 var(--sans);
+      text-align: left;
+      cursor: pointer;
+      overflow-wrap: anywhere;
+      box-shadow: inset 0 0 0 2px rgba(255,255,255,.07), 0 4px 12px rgba(0,0,0,.25);
+      transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+    }
+    .pit-wall-discovery-card > * { animation: pit-wall-card-reveal .3s ease-out both; }
+    .pit-wall-discovery-card:nth-child(2) > * { animation-delay: .05s; }
+    .pit-wall-discovery-card:nth-child(3) > * { animation-delay: .1s; }
+    @keyframes pit-wall-card-reveal {
+      from { transform: perspective(700px) rotateY(-80deg); }
+      to { transform: perspective(700px) rotateY(0); }
+    }
+    .pit-wall-discovery-card:hover,
+    .pit-wall-discovery-card:focus-visible { transform: translateY(-2px); box-shadow: inset 0 0 0 2px rgba(255,255,255,.15), 0 6px 16px rgba(0,0,0,.4); }
+    .pit-wall-discovery-card.purple,
+    .pit-wall-discovery-card.gold { box-shadow: inset 0 0 0 2px rgba(255,255,255,.14), 0 0 14px rgba(215,189,133,.25); }
+    @media (prefers-reduced-motion: reduce) {
+      .pit-wall-discovery-card, .pit-wall-driver-card { transition: none; }
+      .pit-wall-discovery-card > *, .pit-wall-driver-card > .pit-wall-card-choice,
+      .pit-wall-driver-card > .pit-wall-card-footer, .pit-wall-draft { animation: none; }
+      .pit-wall-discovery-card:hover, .pit-wall-discovery-card:focus-visible,
+      .pit-wall-driver-card:hover, .pit-wall-driver-card:focus-within { transform: none; }
+    }
+
+    .pit-wall-discovery-type,
+    .pit-wall-discovery-rarity {
+      font: 600 10px/1.2 var(--sans);
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+
+    .pit-wall-discovery-name {
+      font: 600 17px/1.2 var(--serif);
+    }
+
+    .pit-wall-discovery-description {
+      color: rgba(243, 239, 227, .8);
+    }
+
+    .pit-wall-discovery-effect {
+      color: var(--paper);
+      font-weight: 600;
+    }
+
+    .pit-wall-discovery-rarity {
+      margin-top: auto;
+    }
+
+    .pit-wall-discovery-card.green {
+      border-color: rgba(137, 184, 142, .6);
+      background: linear-gradient(160deg, rgba(38, 76, 67, .95), rgba(3, 20, 40, .95));
+    }
+
+    .pit-wall-discovery-card.blue {
+      border-color: rgba(120, 171, 210, .6);
+      background: linear-gradient(160deg, rgba(30, 66, 99, .95), rgba(3, 20, 40, .95));
+    }
+
+    .pit-wall-discovery-card.purple {
+      border-color: rgba(190, 145, 221, .8);
+      background: linear-gradient(160deg, rgba(74, 47, 92, .95), rgba(3, 20, 40, .95));
+    }
+
+    .pit-wall-discovery-card.gold {
+      border-color: rgba(235, 198, 102, .9);
+      background: linear-gradient(160deg, rgba(89, 69, 38, .95), rgba(3, 20, 40, .95));
+    }
+
+    .pit-wall-discovery-card.green .pit-wall-discovery-type,
+    .pit-wall-discovery-card.green .pit-wall-discovery-rarity { color: #a4d5a5; }
+    .pit-wall-discovery-card.blue .pit-wall-discovery-type,
+    .pit-wall-discovery-card.blue .pit-wall-discovery-rarity { color: #9dc9ed; }
+    .pit-wall-discovery-card.purple .pit-wall-discovery-type,
+    .pit-wall-discovery-card.purple .pit-wall-discovery-rarity { color: #d3a9ed; }
+    .pit-wall-discovery-card.gold .pit-wall-discovery-type,
+    .pit-wall-discovery-card.gold .pit-wall-discovery-rarity { color: #efcf83; }
+
+    .pit-wall-discovery-action {
+      padding: 3px 6px;
+      border: 1px solid rgba(215, 189, 133, .7);
+      border-radius: 2px;
+      background: rgba(215, 189, 133, .12);
+      color: var(--paper);
+      font: 10px/1.2 var(--sans);
+      cursor: pointer;
+    }
+
+    .pit-wall-discovery-action[aria-pressed="true"] {
+      background: rgba(215, 189, 133, .35);
+    }
+
+    .pit-wall-discovery-action:focus-visible {
+      outline: 2px solid var(--gold);
+      outline-offset: 1px;
+    }
+
+    .pit-wall-discovery-card:hover,
+    .pit-wall-discovery-card:focus-visible {
+      outline: 2px solid var(--gold);
+      outline-offset: 1px;
+    }
+
+    .pit-wall-active-upgrades {
+      margin-top: 8px;
+    }
+
+    .pit-wall-season-progress {
+      display: flex;
+      flex-direction: column;
+      margin-top: 8px;
+      color: rgba(243, 239, 227, .8);
+      font: 10px/1.2 var(--sans);
+    }
+
+    .pit-wall-console ul.pit-wall-upgrade-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      color: rgba(243, 239, 227, .8);
+      font: 10px/1.1 var(--sans);
+    }
+
+    .pit-wall-upgrade-list li::before {
+      content: "● ";
+    }
+
+    .pit-wall-active-upgrades .green { color: #a4d5a5; }
+    .pit-wall-active-upgrades .blue { color: #9dc9ed; }
+    .pit-wall-active-upgrades .purple { color: #d3a9ed; }
+    .pit-wall-active-upgrades .gold { color: #efcf83; }
+
+    .pit-wall-upgrade-empty {
+      display: block;
+      margin-bottom: 6px;
+      color: rgba(243, 239, 227, .6);
+      font: 10px/1.2 var(--sans);
+    }
+
+    .pit-wall-circuit {
+      position: relative;
+      display: flex;
+      flex: 1;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+      margin-top: 8px;
+      padding: clamp(4px, 1vw, 12px);
+      border: 1px solid rgba(215, 189, 133, .18);
+      background: transparent;
+    }
+
+    .pit-wall-circuit[hidden] {
+      display: none;
+    }
+
+    .pit-wall-start-lights {
+      position: absolute;
+      z-index: 4;
+      top: 2px;
+      left: 50%;
+      display: flex;
+      gap: 4px;
+      padding: 3px 6px;
+      transform: translateX(-50%);
+      border-radius: 4px;
+      background: #151927;
+    }
+
+    .pit-wall-start-lights span {
+      width: clamp(7px, 2vh, 14px);
+      height: clamp(7px, 2vh, 14px);
+      border-radius: 50%;
+      background: #4a2222;
+      border: 1px solid #8a4444;
+    }
+
+    .pit-wall-start-lights .is-lit {
+      background: #f22;
+      box-shadow: 0 0 6px #f22;
+    }
+
+    .pit-wall-start-grid {
+      position: absolute;
+      z-index: 3;
+      left: 50%;
+      bottom: 3px;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      grid-template-rows: repeat(2, 1fr);
+      grid-auto-flow: column;
+      gap: 2px 4px;
+      transform: translateX(-50%);
+    }
+
+    .pit-wall-start-grid span {
+      display: grid;
+      place-items: center;
+      width: clamp(14px, 4vh, 24px);
+      height: clamp(14px, 4vh, 24px);
+      box-sizing: border-box;
+      border: 2px solid white;
+      border-radius: 50%;
+      color: white;
+      font: 700 clamp(6px, 1.8vh, 9px)/1 var(--sans);
+    }
+    .pit-wall-start-grid span.is-player { border-color: #f5d349; }
+
+    .pit-wall-schematic path {
+      fill: none;
+      stroke: rgba(215, 189, 133, .7);
+      stroke-width: 4;
+      vector-effect: non-scaling-stroke;
+    }
+
+    .pit-wall-circuit.has-schematic .pit-wall-circuit-placeholder {
+      display: none;
+    }
+
+    .pit-wall-circuit:has(.pit-wall-route-debug) .pit-wall-schematic,
+    .pit-wall-circuit:has(.pit-wall-route-debug) .pit-wall-schematic-label {
+      display: none;
+    }
+
+    .pit-wall-schematic-label {
+      position: absolute;
+      right: 4px;
+      bottom: 2px;
+      font-size: 9px;
+    }
+
+    .pit-wall-route-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 3px 6px;
+      margin-top: 4px;
+      color: var(--gold);
+    }
+
+    .pit-wall-route-error {
+      color: #ffb6a3;
+    }
+
+    .pit-wall-route-selection {
+      flex-basis: 100%;
+      height: 1.2em;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+
+    .pit-wall-route-overlay {
+      position: absolute;
+      inset: clamp(4px, 1vw, 12px);
+      width: calc(100% - 2 * clamp(4px, 1vw, 12px));
+      height: calc(100% - 2 * clamp(4px, 1vw, 12px));
+      overflow: visible;
+      pointer-events: none;
+    }
+
+    .pit-wall-route-line {
+      fill: none;
+      stroke: #ffe15a;
+      stroke-width: 3;
+      vector-effect: non-scaling-stroke;
+    }
+
+    .pit-wall-route-point circle {
+      fill: #ffe15a;
+      stroke: #151927;
+      stroke-width: 2;
+    }
+
+    .pit-wall-route-point text {
+      fill: #ffe15a;
+      stroke: #031a34;
+      stroke-width: 3;
+      paint-order: stroke;
+      font: 700 16px/1 var(--sans);
+    }
+
+    .pit-wall-route-overlay.is-editing .pit-wall-route-point {
+      pointer-events: all;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    .pit-wall-route-point.is-selected circle {
+      stroke: white;
+      stroke-width: 4;
+    }
+
+    .pit-wall-route-player {
+      pointer-events: none;
+    }
+
+    .pit-wall-route-player circle {
+      fill: #172f43;
+      stroke: #d7bd85;
+      stroke-width: 2;
+    }
+
+    .pit-wall-route-player text {
+      fill: #d7bd85;
+      font: 600 12px/1 var(--serif);
+      text-anchor: middle;
+    }
+
+    .pit-wall-moving-driver .pit-wall-marker-team {
+      stroke: white;
+      stroke-width: 2;
+    }
+
+    .pit-wall-moving-driver .pit-wall-marker-player {
+      fill: none;
+      stroke: #f5d349;
+      stroke-width: 5;
+    }
+
+    .pit-wall-moving-driver text {
+      fill: white;
+      font: 700 16px/1 var(--sans);
+      text-anchor: middle;
+    }
+
+    .pit-wall-circuit img {
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      object-fit: contain;
+      object-position: center;
+      filter: invert(75%) sepia(22%) saturate(65%);
+    }
+
+    .pit-wall-circuit-placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      color: rgba(243, 239, 227, .75);
+      font: 12px/1.2 var(--sans);
+      text-align: center;
+    }
+
+    .pit-wall-circuit-placeholder strong {
+      color: var(--gold);
+      font: 600 16px/1.2 var(--serif);
+    }
+
+    .pit-wall-console .pit-wall-circuit-error {
+      margin: 0;
+      padding: 8px;
+      color: #e8bd90;
+      font: 12px/1.3 var(--sans);
+    }
+
+    .pit-wall-weekend-overview {
+      width: 100%;
+      align-self: flex-start;
+    }
+
+    .pit-wall-console .pit-wall-weekend-overview p {
+      margin: 0 0 8px;
+      color: var(--gold);
+      font: 600 10px/1.2 var(--sans);
+    }
+
+    .pit-wall-weekend-overview dl {
+      margin: 0;
+      font: 11px/1.3 var(--sans);
+    }
+
+    .pit-wall-weekend-overview dt {
+      color: var(--gold);
+    }
+
+    .pit-wall-weekend-overview dd {
+      margin: 2px 0 8px;
+      color: rgba(243, 239, 227, .8);
+    }
+
+    @media (max-width: 1200px) {
+      .pit-wall-draft-cards {
+        grid-template-columns: 1fr;
+      }
+
+      .pit-wall-driver-card {
+        padding: 12px;
+      }
+    }
+
+    .pit-wall-panel-bottom .pit-wall-panel-content {
+      flex-direction: row;
+      justify-content: flex-start;
+      align-items: center;
+      height: 100%;
+    }
+
+    .pit-wall-command-body {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .pit-wall-command-body > .pit-wall-panel-content {
+      min-height: 0;
+      overflow: hidden;
+      padding: 4px 8px;
+    }
+    .pit-wall-panel-bottom .pit-wall-command-body > .pit-wall-panel-content {
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: center;
+    }
+    .pit-wall-command-status {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      flex-wrap: nowrap;
+      gap: 1px 6px;
+      min-width: 0;
+      text-align: right;
+      color: var(--paper);
+      font: 10px/1.1 var(--sans);
+    }
+    .pit-wall-command-status .pit-wall-session-name { font: 600 10px/1.1 var(--sans); color: var(--gold); }
+    .pit-wall-route-tools:not([hidden]) {
+      flex: 0 0 auto;
+      padding: 2px 6px;
+      font: 10px/1.1 var(--sans);
+    }
+    .pit-wall-route-tools .pit-wall-route-controls { margin-top: 0; }
+    .pit-wall-route-tools .pit-wall-route-selection { flex-basis: auto; height: auto; }
+    .pit-wall-route-tools .pit-wall-route-selection:empty { display: none; }
+    .pit-wall-panel.pit-wall-panel-bottom:has(.pit-wall-route-tools:not([hidden])) {
+      height: auto;
+      flex-basis: auto;
+    }
+
+    .pit-wall-panel-bottom .pit-wall-placeholder-block {
+      min-height: 0;
+    }
+
+    .pit-wall-console .pit-wall-panel-bottom .pit-wall-placeholder-label,
+    .pit-wall-console .pit-wall-panel-bottom .pit-wall-placeholder-info {
+      margin: 0;
+      font: 10px/1.3 var(--sans);
+    }
+
+    .pit-wall-command-controls {
+      --command-module-height: 40px;
+      position: relative;
+      display: flex;
+      width: 100%;
+      flex-wrap: nowrap;
+      align-items: flex-end;
+      gap: clamp(2px, .7vw, 12px);
+      color: var(--paper);
+      font: 12px/1.2 var(--sans);
+    }
+
+    .pit-wall-command-controls .pit-wall-setup-fuel {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 4px;
+      width: 100%;
+      white-space: nowrap;
+    }
+
+    .pit-wall-command-controls .pit-wall-setup-fuel input { flex: 1 1 auto; min-width: 110px; width: 0; }
+
+    .pit-wall-command-group:not([hidden]) {
+      display: flex;
+      flex-direction: column;
+      box-sizing: border-box;
+      height: var(--command-module-height);
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      padding: 3px 5px;
+      border: 1px solid rgba(215, 189, 133, .4);
+      border-radius: 2px;
+      white-space: nowrap;
+    }
+
+    .pit-wall-command-group-label {
+      order: 1;
+      color: var(--gold);
+      font: 600 11px/1 var(--sans);
+    }
+
+    .pit-wall-command-group-controls,
+    .pit-wall-command-actions {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .pit-wall-command-operations {
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      align-items: flex-end;
+      min-width: 0;
+      margin-left: auto;
+      gap: 2px;
+    }
+    .pit-wall-command-group:has([data-setup-fuel]) { flex: 1 1 auto; min-width: 0; }
+    .pit-wall-command-controls:has([data-setup-fuel]) .pit-wall-command-operations { flex: 0 0 auto; }
+    .pit-wall-operational-controls { display: flex; align-items: flex-end; gap: 4px; }
+    .pit-wall-command-actions { justify-content: flex-end; }
+    .pit-wall-command-actions > button {
+      box-sizing: border-box;
+      height: var(--command-module-height);
+      padding: 3px 8px;
+      font-size: 11px;
+    }
+    .pit-wall-command-controls > .pit-wall-command-actions { margin-left: auto; }
+    .pit-wall-command-controls button { white-space: nowrap; }
+    .pit-wall-tyre-short { display: none; }
+
+    .pit-wall-command-controls button[aria-pressed="true"] {
+      background: var(--gold);
+      color: #031a34;
+    }
+
+    .pit-wall-command-group button:disabled {
+      opacity: .5;
+      cursor: default;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .pit-wall-draft,
+      .pit-wall-weekend {
+        animation: none;
+      }
+    }
+
+    /* Responsive Design */
+    @media (max-width: 1200px) {
+      .pit-wall-layout {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto auto auto auto;
+      }
+
+      .pit-wall-panel-left {
+        grid-column: 1 / -1;
+        grid-row: 1 / 2;
+      }
+
+      .pit-wall-panel-centre {
+        grid-column: 1 / -1;
+        grid-row: 2 / 3;
+      }
+
+      .pit-wall-panel-right {
+        grid-column: 1 / -1;
+        grid-row: 3 / 4;
+      }
+
+      .pit-wall-panel-bottom {
+        grid-column: 1 / -1;
+        grid-row: 4 / 5;
+      }
+    }
+
+    /* Mobile Landscape: Priority is to fit everything in viewport */
+    @media (max-width: 1200px) and (orientation: landscape) {
+      /* Header becomes compact */
+      .pit-wall-header {
+        padding: 8px 12px;
+        flex-shrink: 0;
+        min-height: auto;
+      }
+
+      .pit-wall-header-content {
+        gap: 12px;
+      }
+
+      .pit-wall-title-block h2 {
+        font: 600 16px/1 var(--serif);
+        margin: 0;
+      }
+
+      .pit-wall-subtitle {
+        font-size: 9px;
+        display: block;
+      }
+
+      .pit-wall-info-label {
+        font-size: 8px;
+      }
+
+      .pit-wall-info-value {
+        font: 600 11px/1 var(--sans);
+      }
+
+      /* Layout changes to 2-row: controls top, circuit below */
+      .pit-wall-layout {
+        grid-template-columns: 1fr 2fr 1fr;
+        grid-template-rows: auto 1fr;
+        gap: 0;
+        padding: 0;
+        height: 100%;
+        align-items: start;
+      }
+
+      .pit-wall-panel-left {
+        grid-column: 1 / 2;
+        grid-row: 1 / 3;
+        order: 1;
+      }
+
+      .pit-wall-panel-centre {
+        grid-column: 2 / 3;
+        grid-row: 1 / 3;
+        order: 2;
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+
+      .pit-wall-panel-right {
+        grid-column: 3 / 4;
+        grid-row: 1 / 3;
+        order: 3;
+      }
+
+      .pit-wall-panel-bottom {
+        grid-column: 1 / -1;
+        grid-row: auto;
+        order: 4;
+      }
+
+      /* Compact panel styling for landscape */
+      .pit-wall-panel-header {
+        padding: 4px 8px;
+        height: 24px;
+      }
+
+      .pit-wall-panel-header h3 {
+        margin: 0 !important;
+        padding: 0 !important;
+        font-weight: 600 !important;
+        font-size: 14px !important;
+        line-height: 14px !important;
+        font-family: var(--serif) !important;
+        display: block;
+        height: 14px;
+        white-space: nowrap;
+        /* Refined 2026-11-21 10:16 - Ensure panel headers align at 14px serif */
+      }
+
+      .pit-wall-panel-content {
+        padding: 8px;
+        font-size: 11px;
+      }
+
+      .pit-wall-placeholder-label {
+        font: 600 10px/1 var(--sans);
+        margin: 0 0 4px 0;
+      }
+
+      .pit-wall-placeholder-info {
+        font-size: 10px;
+        line-height: 1.4;
+      }
+
+      .pit-wall-track-placeholder {
+        min-height: auto;
+      }
+    }
+
+    /* Portrait mobile: stack vertically */
+    @media (max-width: 1200px) and (orientation: portrait) {
+      .pit-wall-header {
+        padding: 12px 16px;
+      }
+
+      .pit-wall-title-block h2 {
+        font: 600 20px/1.2 var(--serif);
+      }
+
+      .pit-wall-subtitle {
+        font-size: 10px;
+      }
+
+      .pit-wall-layout {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto auto auto auto;
+        gap: 1px;
+        overflow-y: auto;
+      }
+
+      .pit-wall-panel-left,
+      .pit-wall-panel-centre,
+      .pit-wall-panel-right,
+      .pit-wall-panel-bottom {
+        grid-column: 1 / -1;
+      }
+
+      .pit-wall-panel-centre {
+        min-height: 300px;
+      }
+
+      .pit-wall-panel-bottom {
+        display: flex;
+      }
+    }
+
+    @media (min-width: 1201px) {
+      .pit-wall-console .pit-wall-driver-profile-label {
+        font: 600 10px/1.2 var(--sans);
+      }
+
+      .pit-wall-console .pit-wall-driver-name {
+        font: 600 16px/1.2 var(--serif);
+      }
+
+      .pit-wall-driver-profile-weekend .pit-wall-driver-portrait {
+        width: 40px;
+        height: 40px;
+        margin-bottom: 5px;
+      }
+
+      .pit-wall-driver-profile-weekend .pit-wall-driver-traits {
+        margin-bottom: 5px;
+        line-height: 1.2;
+      }
+    }
+
+    @media (min-width: 1201px) and (max-height: 800px) {
+      .pit-wall-driver-profile-weekend {
+        max-width: none;
+        font: 10px/1.1 var(--sans);
+      }
+
+      .pit-wall-driver-profile-weekend .pit-wall-driver-portrait {
+        float: right;
+        width: 26px;
+        height: 26px;
+        margin: 0;
+        font-size: 11px;
+      }
+
+      .pit-wall-console .pit-wall-driver-profile-weekend .pit-wall-driver-profile-label,
+      .pit-wall-console .pit-wall-driver-profile-weekend .pit-wall-driver-name,
+      .pit-wall-driver-profile-weekend .pit-wall-driver-traits-label,
+      .pit-wall-driver-profile-weekend .pit-wall-driver-traits {
+        display: inline;
+        margin: 0;
+        font-size: 10px;
+        line-height: 1.1;
+        letter-spacing: 0;
+      }
+
+      .pit-wall-driver-profile-weekend .pit-wall-driver-name::after,
+      .pit-wall-driver-profile-weekend .pit-wall-driver-traits::after {
+        display: block;
+        content: "";
+      }
+
+      .pit-wall-driver-profile-weekend .pit-wall-active-upgrades,
+      .pit-wall-driver-profile-weekend .pit-wall-season-progress {
+        margin-top: 3px;
+      }
+
+      .pit-wall-driver-profile-weekend .pit-wall-active-upgrades > .pit-wall-driver-profile-label {
+        display: block;
+      }
+    }
+
+    @media (max-width: 1200px) and (orientation: landscape) {
+      .pit-wall-console {
+        min-height: 0;
+      }
+
+      .pit-wall-header {
+        padding: 1px 8px;
+      }
+
+      .pit-wall-title-block h2 {
+        font-size: clamp(12px, 3.8vh, 16px);
+      }
+
+      .pit-wall-header-info {
+        flex-direction: row;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .pit-wall-layout {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) minmax(0, .8fr);
+        grid-template-rows: minmax(0, 1fr);
+        height: auto;
+        align-items: stretch;
+      }
+
+      .pit-wall-layout:has(.pit-wall-classification) {
+        grid-template-columns: minmax(0, 1.5fr) minmax(0, 2.7fr) minmax(0, .8fr);
+      }
+
+      .pit-wall-layout:has(.pit-wall-upgrade-list li:nth-child(3)) {
+        grid-template-columns: minmax(0, 1.8fr) minmax(0, 2.2fr) minmax(0, .8fr);
+      }
+
+      .pit-wall-layout:has(.pit-wall-upgrade-list li:nth-child(6)) .pit-wall-weekend-banner {
+        gap: 1px 3px;
+        padding: 2px;
+        font-size: 7px;
+      }
+
+      .pit-wall-layout:has(.pit-wall-upgrade-list li:nth-child(6)) .pit-wall-weekend-facts {
+        gap: 1px 3px;
+      }
+
+      .pit-wall-layout:has(.pit-wall-upgrade-list li:nth-child(6)) .pit-wall-weekend-heading h4 {
+        display: inline;
+        margin: 0 3px 0 0;
+        font-size: 10px;
+      }
+
+      .pit-wall-layout:has(.pit-wall-upgrade-list li:nth-child(6)) .pit-wall-session-panel {
+        margin-top: 2px;
+        padding: 2px;
+      }
+
+      .pit-wall-layout:has(.pit-wall-upgrade-list li:nth-child(6)) .pit-wall-discovery-heading {
+        gap: 1px 4px;
+      }
+
+      .pit-wall-panel-left,
+      .pit-wall-panel-centre,
+      .pit-wall-panel-right {
+        grid-row: 1;
+      }
+
+      .pit-wall-panel-header {
+        height: clamp(20px, 6vh, 24px);
+        padding: 2px 6px;
+      }
+
+      .pit-wall-panel-header h3 {
+        font-size: clamp(11px, 3.2vh, 14px) !important;
+        line-height: 1 !important;
+        height: auto;
+      }
+
+      .pit-wall-panel-content {
+        padding: clamp(3px, 1vh, 6px);
+        overflow: hidden;
+      }
+
+      .pit-wall-console .pit-wall-placeholder-label {
+        margin: 0 0 3px;
+        font: 600 clamp(8px, 2.5vh, 10px)/1.15 var(--sans);
+      }
+
+      .pit-wall-console .pit-wall-placeholder-info {
+        margin: 0;
+        font: clamp(8px, 2.5vh, 10px)/1.2 var(--sans);
+      }
+
+      .pit-wall-menu-buttons {
+        gap: 6px;
+        margin-top: 8px;
+      }
+
+      .pit-wall-menu-button {
+        padding: 6px 10px;
+      }
+
+      .pit-wall-draft-display {
+        align-items: stretch;
+      }
+
+      .pit-wall-draft {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .pit-wall-console .pit-wall-draft-eyebrow,
+      .pit-wall-console .pit-wall-driver-profile-label {
+        margin: 0 0 2px;
+        font: 600 clamp(8px, 2.3vh, 10px)/1.1 var(--sans);
+        letter-spacing: .04em;
+      }
+
+      .pit-wall-draft h4 {
+        font-size: clamp(13px, 4vh, 18px);
+      }
+
+      .pit-wall-console .pit-wall-draft-intro {
+        margin: 2px 0 4px;
+        font: clamp(8px, 2.4vh, 10px)/1.15 var(--sans);
+      }
+
+      .pit-wall-draft-cards {
+        flex: 1;
+        min-height: 0;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: clamp(3px, .7vw, 6px);
+      }
+
+      .pit-wall-driver-card {
+        padding: clamp(3px, 1vh, 7px);
+      }
+
+      .pit-wall-draft-card-header { gap: 3px; }
+      .pit-wall-draft-card-header .pit-wall-driver-name { margin-bottom: 2px; }
+      .pit-wall-draft-attributes {
+        grid-template-columns: 1fr;
+        gap: 0 3px;
+        margin-bottom: 2px;
+        font: 600 clamp(8px, 2.2vh, 10px)/1.05 var(--sans);
+      }
+
+      .pit-wall-driver-portrait {
+        flex: 0 0 auto;
+        width: clamp(20px, 7vh, 30px);
+        height: clamp(20px, 7vh, 30px);
+        margin-bottom: clamp(2px, .8vh, 4px);
+        font-size: clamp(9px, 3vh, 13px);
+      }
+
+      .pit-wall-console .pit-wall-driver-name,
+      .pit-wall-driver-card .pit-wall-driver-name {
+        margin: 0 0 clamp(2px, .8vh, 4px);
+        font: 600 clamp(10px, 3vh, 13px)/1.1 var(--serif);
+        overflow-wrap: anywhere;
+      }
+
+      .pit-wall-driver-traits-label {
+        margin-bottom: 1px;
+        font: 600 clamp(8px, 2.3vh, 9px)/1.1 var(--sans);
+        letter-spacing: 0;
+      }
+
+      .pit-wall-driver-traits {
+        margin-bottom: clamp(2px, .6vh, 4px);
+        font: clamp(9px, 2.6vh, 11px)/1.15 var(--sans);
+        overflow-wrap: anywhere;
+      }
+
+      .pit-wall-driver-select {
+        font: 600 clamp(8px, 2.3vh, 10px)/1.1 var(--sans);
+        letter-spacing: 0;
+      }
+
+      .pit-wall-card-footer {
+        padding-top: 2px;
+      }
+
+      .pit-wall-confirm-button {
+        padding: 3px 4px;
+        font-size: clamp(8px, 2.3vh, 10px);
+      }
+
+      .pit-wall-console .pit-wall-profile-status {
+        margin: 2px 0 0;
+        font: 600 clamp(8px, 2.4vh, 10px)/1.1 var(--sans);
+      }
+
+      .pit-wall-season h4 {
+        margin-bottom: 3px;
+      }
+
+      .pit-wall-season-races {
+        gap: 1px 3px;
+      }
+
+      .pit-wall-season-race {
+        gap: 2px;
+        padding: 0 2px;
+      }
+
+      .pit-wall-season-round,
+      .pit-wall-season-name,
+      .pit-wall-season-date {
+        font-size: clamp(7px, 1.15vw, 10px);
+      }
+
+      .pit-wall-season-sprint {
+        padding: 0 1px;
+        font-size: clamp(6px, .9vw, 7px);
+      }
+
+      .pit-wall-season-summary,
+      .pit-wall-season-warning {
+        font: clamp(9px, 2.5vh, 11px)/1.15 var(--sans);
+      }
+
+      .pit-wall-season-finish {
+        font: clamp(9px, 2.5vh, 11px)/1.15 var(--sans);
+      }
+
+      .pit-wall-season-finish h4 {
+        font-size: clamp(14px, 4vh, 18px);
+      }
+
+      .pit-wall-season-overview { display: none; }
+
+      .pit-wall-season-finish dl {
+        gap: 2px 6px;
+      }
+      .pit-wall-console .pit-wall-season-finish p { margin: 2px 0; }
+      .pit-wall-season-finish > .pit-wall-standings { margin-top: 4px; }
+
+      .pit-wall-season-footer {
+        padding-top: 5px;
+      }
+
+      .pit-wall-season-confirm {
+        padding: 5px 8px;
+        font-size: clamp(10px, 2.8vh, 12px);
+      }
+
+      .pit-wall-weekend-banner {
+        gap: 2px 8px;
+        padding: 4px 6px;
+        font: clamp(8px, 2.4vh, 10px)/1.15 var(--sans);
+      }
+
+      .pit-wall-weekend-heading h4 {
+        margin-bottom: 0;
+        font-size: clamp(9px, 2.8vh, 14px);
+      }
+      .pit-wall-weekend-heading { gap: 0 2px; }
+      .pit-wall-weekend-heading > span { font-size: clamp(7px, 2.2vh, 9px); }
+
+      .pit-wall-weekend-facts {
+        gap: 2px 6px;
+      }
+
+      .pit-wall-championship {
+        gap: 2px 5px;
+      }
+
+      .pit-wall-championship progress {
+        width: 45px;
+        height: 4px;
+      }
+
+      .pit-wall-session-tracker {
+        gap: 2px;
+        margin-top: 3px;
+      }
+
+      .pit-wall-session-step {
+        padding: 2px;
+        font: clamp(7px, 2.2vh, 9px)/1.1 var(--sans);
+      }
+
+      .pit-wall-session-panel {
+        margin-top: 3px;
+        padding: 3px 4px;
+        font: clamp(8px, 2.3vh, 10px)/1.1 var(--sans);
+      }
+
+      .pit-wall-session-current {
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+
+      .pit-wall-session-details {
+        flex: 1 1 100%;
+        gap: 2px 5px;
+      }
+
+      .pit-wall-session-label {
+        font: 600 clamp(7px, 2vh, 9px)/1.1 var(--sans);
+      }
+
+      .pit-wall-session-name {
+        font-size: clamp(9px, 2.6vh, 11px);
+      }
+
+      .pit-wall-session-actions {
+        gap: 3px;
+      }
+
+      .pit-wall-session-actions .pit-wall-menu-button {
+        padding: 4px;
+        font-size: clamp(8px, 2.2vh, 9px);
+      }
+
+      .pit-wall-session-actions progress {
+        width: clamp(60px, 14vw, 100px);
+        height: 5px;
+      }
+
+      .pit-wall-console .pit-wall-session-notice {
+        margin-top: 2px;
+        font: clamp(8px, 2.2vh, 9px)/1.1 var(--sans);
+      }
+
+      .pit-wall-discovery-cards {
+        gap: clamp(3px, .7vw, 6px);
+        padding-top: 3px;
+      }
+
+      .pit-wall-session-panel.is-discovery,
+      .pit-wall-session-panel.is-review,
+      .pit-wall-session-panel.is-complete {
+        padding: clamp(3px, 1vh, 7px);
+      }
+
+      .pit-wall-session-complete { gap: 2px 6px; align-items: center; }
+      .pit-wall-session-complete .pit-wall-menu-button { padding: 2px 5px; font-size: 9px; }
+      .pit-wall-timing-live {
+        gap: 3px;
+      }
+
+      .pit-wall-telemetry,
+      .pit-wall-lap-history {
+        padding: 2px 3px;
+      }
+
+      .pit-wall-console .pit-wall-timing-live .pit-wall-placeholder-label {
+        margin-bottom: 2px;
+        font-size: clamp(8px, 2.2vh, 10px);
+      }
+
+      .pit-wall-console .pit-wall-telemetry .pit-wall-placeholder-label {
+        letter-spacing: -.05em;
+      }
+
+      .pit-wall-telemetry dl {
+        gap: 0;
+        font: clamp(9px, 2.5vh, 11px)/1.1 var(--sans);
+      }
+
+      .pit-wall-lap-list {
+        font-size: clamp(8px, 2.5vh, 10px);
+      }
+
+      .pit-wall-garage-setup {
+        gap: 2px 5px;
+        margin-top: 3px;
+      }
+
+      .pit-wall-setup-tyres,
+      .pit-wall-setup-fuel {
+        gap: 2px;
+      }
+
+      .pit-wall-setup-tyres button {
+        padding: 2px;
+        font-size: clamp(7px, 2vh, 9px);
+      }
+
+      .pit-wall-setup-fuel input {
+        width: clamp(45px, 9vw, 75px);
+      }
+
+      .pit-wall-session-status {
+        gap: 2px;
+        font-size: clamp(8px, 2.2vh, 10px);
+      }
+
+      .pit-wall-speed-buttons { gap: 2px; }
+      .pit-wall-session-review button {
+        padding: 2px 4px;
+        font-size: clamp(8px, 2.2vh, 10px);
+      }
+
+      .pit-wall-session-review {
+        gap: 3px 6px;
+      }
+
+      .pit-wall-session-review h4 {
+        font-size: clamp(11px, 3.2vh, 15px);
+      }
+
+      .pit-wall-review-stats {
+        padding: 4px;
+      }
+
+      .pit-wall-review-stats dl {
+        gap: 2px 4px;
+        font: clamp(8px, 2.2vh, 10px)/1.1 var(--sans);
+      }
+
+      .pit-wall-standings,
+      .pit-wall-final-classification { font-size: clamp(6px, 1.9vh, 10px); }
+      .pit-wall-standings th,
+      .pit-wall-standings td,
+      .pit-wall-final-classification th,
+      .pit-wall-final-classification td { padding: 0 1px; }
+      .pit-wall-session-complete .pit-wall-result-person,
+      .pit-wall-season-finish .pit-wall-result-person { flex-direction: row; gap: 3px; }
+      .pit-wall-session-complete .pit-wall-classification-marker,
+      .pit-wall-season-finish .pit-wall-classification-marker { height: 1.2em; }
+      .pit-wall-session-review.is-race-review {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .pit-wall-console .pit-wall-review-feedback p,
+      .pit-wall-console .pit-wall-review-eligibility {
+        font: clamp(8px, 2.2vh, 10px)/1.15 var(--sans);
+      }
+
+      .pit-wall-discovery-card {
+        gap: clamp(2px, .8vh, 4px);
+        padding: clamp(3px, 1vh, 7px);
+        font: clamp(8px, 2.4vh, 11px)/1.15 var(--sans);
+      }
+
+      .pit-wall-discovery-name {
+        font: 600 clamp(10px, 3vh, 13px)/1.1 var(--serif);
+      }
+
+      .pit-wall-discovery-type,
+      .pit-wall-discovery-rarity {
+        font: 600 clamp(7px, 2.1vh, 9px)/1.1 var(--sans);
+        letter-spacing: 0;
+      }
+
+      .pit-wall-discovery-action {
+        padding: 2px 3px;
+        font: clamp(8px, 2.2vh, 10px)/1.1 var(--sans);
+      }
+
+      .pit-wall-active-upgrades {
+        margin-top: 3px;
+      }
+
+      .pit-wall-season-progress {
+        margin-top: 2px;
+        font: 8px/1 var(--sans);
+      }
+
+      .pit-wall-console ul.pit-wall-upgrade-list,
+      .pit-wall-upgrade-empty {
+        margin-bottom: 0;
+        font: clamp(8px, 2.2vh, 9px)/1.1 var(--sans);
+        overflow-wrap: anywhere;
+      }
+
+      .pit-wall-driver-profile-weekend:has(.pit-wall-upgrade-list li:nth-child(6)) {
+        max-width: none;
+      }
+
+      .pit-wall-console .pit-wall-driver-profile-weekend:has(.pit-wall-upgrade-list li:nth-child(12)) ul.pit-wall-upgrade-list {
+        font: 7px/1 var(--sans);
+      }
+
+      .pit-wall-driver-profile-weekend {
+        font: 8px/1 var(--sans);
+      }
+
+      .pit-wall-driver-profile-weekend .pit-wall-driver-portrait {
+        float: right;
+        width: 14px;
+        height: 14px;
+        margin-bottom: 1px;
+        font-size: 8px;
+      }
+
+      .pit-wall-console .pit-wall-driver-profile-weekend .pit-wall-driver-profile-label,
+      .pit-wall-driver-profile-weekend .pit-wall-driver-traits-label,
+      .pit-wall-driver-profile-weekend .pit-wall-driver-traits,
+      .pit-wall-console .pit-wall-driver-profile-weekend .pit-wall-driver-name {
+        display: inline;
+        margin: 0;
+        font-size: 8px;
+        line-height: 1;
+        letter-spacing: 0;
+      }
+
+      .pit-wall-console .pit-wall-driver-profile-weekend .pit-wall-driver-profile-label:has(+ .pit-wall-driver-name) {
+        margin-right: 2px;
+      }
+
+      .pit-wall-driver-profile-weekend .pit-wall-driver-name::after,
+      .pit-wall-driver-profile-weekend .pit-wall-driver-traits::after {
+        content: "";
+        display: block;
+      }
+
+      .pit-wall-driver-profile-weekend .pit-wall-active-upgrades {
+        margin-top: 2px;
+      }
+
+      .pit-wall-driver-profile-weekend .pit-wall-active-upgrades > .pit-wall-driver-profile-label,
+      .pit-wall-driver-profile-weekend .pit-wall-active-upgrades > .pit-wall-driver-traits-label {
+        display: block;
+      }
+
+      .pit-wall-circuit {
+        margin-top: 4px;
+      }
+
+      .pit-wall-circuit-placeholder {
+        gap: 2px;
+        font: clamp(8px, 2.3vh, 10px)/1.1 var(--sans);
+      }
+
+      .pit-wall-circuit-placeholder strong {
+        font-size: clamp(10px, 3vh, 13px);
+      }
+
+      .pit-wall-console .pit-wall-weekend-overview p,
+      .pit-wall-weekend-overview dl {
+        font: clamp(8px, 2.4vh, 10px)/1.15 var(--sans);
+      }
+
+      .pit-wall-console .pit-wall-weekend-overview p {
+        margin-bottom: 5px;
+        font-weight: 600;
+      }
+
+      .pit-wall-weekend-overview dd {
+        margin: 1px 0 4px;
+      }
+
+      .pit-wall-panel.pit-wall-panel-bottom {
+        height: 60px;
+        flex-basis: 60px;
+      }
+
+      .pit-wall-command-body > .pit-wall-panel-content {
+        padding: 0 3px;
+      }
+
+      .pit-wall-panel-bottom .pit-wall-placeholder-block {
+        min-height: 0;
+      }
+
+      .pit-wall-command-controls {
+        font-size: clamp(8px, 2.4vh, 10px);
+      }
+
+      .pit-wall-console .pit-wall-panel-bottom .pit-wall-placeholder-label,
+      .pit-wall-console .pit-wall-panel-bottom .pit-wall-placeholder-info {
+        font: clamp(8px, 2.2vh, 10px)/1 var(--sans);
+      }
+
+      .pit-wall-command-controls {
+        gap: 2px;
+      }
+      .pit-wall-driver-details.is-active h4 { display: none; }
+      .pit-wall-driver-details.is-active .pit-wall-details-toggle {
+        display: block;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--gold);
+        font: 600 clamp(7px, 2.2vh, 10px)/1.1 var(--sans);
+        cursor: pointer;
+      }
+      .pit-wall-driver-details.is-active .pit-wall-details-toggle::before { content: "▶ "; }
+      .pit-wall-driver-details.is-active .pit-wall-details-toggle[aria-expanded="true"]::before { content: "▼ "; }
+      .pit-wall-driver-details.is-active .pit-wall-details-toggle[aria-expanded="false"] + .pit-wall-driver-details-content { display: none; }
+      .pit-wall-command-status, .pit-wall-command-status .pit-wall-session-name {
+        font-size: clamp(7px, 2vh, 9px);
+        line-height: 1;
+      }
+      .pit-wall-panel-bottom .pit-wall-panel-header { height: 16px; padding: 1px 6px; }
+      .pit-wall-panel-bottom .pit-wall-panel-header h3 {
+        height: 12px;
+        font-size: 12px !important;
+        line-height: 12px !important;
+      }
+      .pit-wall-command-group:not([hidden]) { gap: 1px; padding: 1px 2px; }
+      .pit-wall-command-group-label { font-size: clamp(8px, 2.4vh, 10px); }
+      .pit-wall-command-controls .pit-wall-setup-fuel input { height: 14px; margin: 0; }
+      .pit-wall-command-group-controls,
+      .pit-wall-command-actions,
+      .pit-wall-speed-buttons { gap: 1px; }
+      .pit-wall-command-operations { gap: 0; }
+      .pit-wall-operational-controls { gap: 2px; }
+
+      .pit-wall-command-controls button {
+        padding: 1px 2px;
+        font-size: clamp(8px, 2.4vh, 10px);
+      }
+    }
+
+    @media (max-width: 700px) and (orientation: landscape) {
+      .pit-wall-tyre-full { display: none; }
+      .pit-wall-tyre-short { display: inline; }
+      .pit-wall-command-controls .pit-wall-setup-fuel { gap: 1px; }
+      .pit-wall-command-controls .pit-wall-setup-fuel input { width: 34px; }
+    }
+
+    @media (min-width: 1201px) {
+      .pit-wall-console .pit-wall-layout:has(.pit-wall-classification):not(:has(.is-race-review)) {
+        grid-template-columns: fit-content(510px) minmax(0, 1fr) minmax(0, 14.29%);
+      }
+    }
+
+    @media (max-width: 1200px) and (orientation: landscape) {
+      .pit-wall-layout > .pit-wall-panel-left,
+      .pit-wall-layout > .pit-wall-panel-centre { border-right: 0; }
+      .pit-wall-console .pit-wall-layout:has(.pit-wall-classification):not(:has(.is-race-review)) {
+        grid-template-columns: minmax(0, min(61.5%, 420px)) minmax(0, 1fr) minmax(0, 16.5%);
+      }
+      .pit-wall-console .pit-wall-layout:has(.pit-wall-driver-details.is-active) {
+        grid-template-columns: fit-content(48%) minmax(0, 1fr) minmax(130px, 20%);
+      }
+      .pit-wall-panel-left:has(.pit-wall-driver-details.is-active) .pit-wall-classification [role="table"] {
+        grid-template-columns: repeat(7, max-content);
+        justify-content: start;
+        column-gap: 2px;
+        font-size: clamp(10px, 2.8vh, 12px);
+      }
+      .pit-wall-panel-left:has(.pit-wall-driver-details.is-active) .pit-wall-classification-team {
+        display: none;
+      }
+      .pit-wall-panel-left:has(.pit-wall-driver-details.is-active) .pit-wall-classification-marker {
+        width: 1.5em;
+        height: 1.5em;
+        font-size: .85em;
+      }
+      .pit-wall-header-content { gap: 5px; }
+      .pit-wall-title-block h2,
+      .pit-wall-header-info { white-space: nowrap; }
+      .pit-wall-header-info .pit-wall-info-value { font-size: 9px; }
+      .pit-wall-header-info .pit-wall-info-label { font-size: 7px; }
+      .pit-wall-championship {
+        gap: 2px 5px;
+        font-size: clamp(8px, 2.5vh, 10px);
+      }
+      .pit-wall-championship progress { width: 35px; }
+      .pit-wall-console:has(.pit-wall-operational-controls) .pit-wall-panel.pit-wall-panel-bottom {
+        height: 70px;
+        flex-basis: 70px;
+      }
+      .pit-wall-console:has(.pit-wall-route-tools:not([hidden])) .pit-wall-panel.pit-wall-panel-bottom {
+        height: auto;
+        flex-basis: auto;
+      }
+      .pit-wall-route-tools:not([hidden]) { padding: 0 3px; font-size: 8px; }
+      .pit-wall-route-tools .pit-wall-route-controls { gap: 1px 3px; }
+      .pit-wall-route-tools .pit-wall-discovery-action { padding: 1px 3px; font-size: 8px; line-height: 1; }
+      .pit-wall-command-actions [data-action="call-pit"],
+      .pit-wall-command-actions [data-action="send-out"],
+      .pit-wall-command-actions [data-action="complete-session"] {
+        width: 50px;
+        min-height: 32px;
+        padding: 2px;
+        white-space: normal;
+        line-height: 1.05;
+      }
+      .pit-wall-command-controls .pit-wall-setup-fuel input {
+        appearance: none;
+        width: 0;
+        height: 28px;
+        background: transparent;
+        cursor: pointer;
+      }
+      .pit-wall-setup-fuel input::-webkit-slider-runnable-track {
+        height: 4px;
+        border-radius: 2px;
+        background: var(--gold);
+      }
+      .pit-wall-setup-fuel input::-webkit-slider-thumb {
+        appearance: none;
+        width: 18px;
+        height: 18px;
+        margin-top: -7px;
+        border: 1px solid #031a34;
+        border-radius: 50%;
+        background: var(--gold);
+      }
+      .pit-wall-setup-fuel input::-moz-range-track {
+        height: 4px;
+        border-radius: 2px;
+        background: var(--gold);
+      }
+      .pit-wall-setup-fuel input::-moz-range-thumb {
+        width: 18px;
+        height: 18px;
+        border: 1px solid #031a34;
+        border-radius: 50%;
+        background: var(--gold);
+      }
+      .pit-wall-weekend:has(.pit-wall-session-review:not(.is-race-review)) > .pit-wall-weekend-banner,
+      .pit-wall-weekend:has(.pit-wall-session-review:not(.is-race-review)) > .pit-wall-session-tracker {
+        display: none;
+      }
+      .pit-wall-session-review:not(.is-race-review) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto;
+        align-content: start;
+      }
+      .pit-wall-session-review:not(.is-race-review) > * {
+        grid-column: 1;
+        grid-row: auto;
+      }
+    }
+
+    @media (max-width: 1200px) and (max-height: 500px) and (orientation: landscape) {
+      .pit-wall-layout:has(.is-race-review) > .pit-wall-panel-left,
+      .pit-wall-layout:has(.is-race-review) > .pit-wall-panel-right,
+      .pit-wall-weekend:has(.is-race-review) > .pit-wall-weekend-banner,
+      .pit-wall-weekend:has(.pit-wall-session-complete) > .pit-wall-weekend-banner {
+        display: none;
+      }
+
+      .pit-wall-layout:has(.is-race-review) > .pit-wall-panel-centre {
+        grid-column: 1 / -1;
+      }
+    }
+
+    @media (max-width: 1200px) and (max-height: 350px) and (orientation: landscape) {
+      .pit-wall-driver-profile:not(.pit-wall-driver-profile-weekend) > .pit-wall-driver-portrait {
+        float: right;
+        width: 20px;
+        height: 20px;
+        margin: 0 0 0 2px;
+      }
+      .pit-wall-console .pit-wall-driver-profile-weekend .pit-wall-profile-status,
+      .pit-wall-driver-profile-weekend .pit-wall-season-progress,
+      .pit-wall-driver-profile-weekend .pit-wall-active-upgrades { margin-top: 0; }
+      .pit-wall-session-complete > .pit-wall-standings { line-height: 1; }
+    }
+
+    @media (max-width: 600px) and (orientation: portrait) {
+      .pit-wall-session-review {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto;
+      }
+
+      .pit-wall-review-stats,
+      .pit-wall-review-feedback,
+      .pit-wall-review-eligibility,
+      .pit-wall-session-review button {
+        grid-column: 1;
+        grid-row: auto;
+      }
+    }
+
+    .pit-wall-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+      height: 100%;
+    }
+
+    @media (max-width: 1200px) and (orientation: landscape) {
+      .pit-wall-container {
+        height: 100%;
+        max-height: 100%;
+      }
+    }

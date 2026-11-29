@@ -4,7 +4,8 @@ import { DEFAULT_BALANCE, DISCOVERY_PACE_FIELDS, createBalance } from "./pit-wal
 import { mountBalancePanel } from "./pit-wall-balance-panel.js";
 import { createPracticeClassification, advancePracticeClassification, practiceClassification } from "./practice-classification.js";
 import { createSprintRace, advanceSprintRace, retireRaceEntry, sprintClassification, SPRINT_POINTS, GRAND_PRIX_POINTS } from "./sprint-race.js";
-import { advanceWeather, createSessionWeather, timeToWeatherStep, trackCondition, validSessionWeather, weatherEvent, weatherForecast } from "./pit-wall-weather.js";
+import { advanceWeather, createSessionWeather, timeToWeatherStep, trackCondition, validSessionWeather, weatherEvent, weatherForecast, WEATHER_GENERATOR_VERSION } from "./pit-wall-weather.js";
+import { RESULT_SCHEMA_VERSION, RESULT_SESSIONS, readCloudConfig, saveCloudConfig, submitResult, fetchLeaderboard, validCloudResult } from "./pit-wall-cloud.js";
 import {
   PRACTICE_DURATION, SPRINT_QUALIFYING_DURATION, MINIMUM_LAPS, createPracticeSession, advancePracticeSession, fuelPerLap,
   formatSessionTime, formatLapTime, setDriverMode, callToPit, cancelPitCall, parkPracticeSession, sendPracticeOut, engineCondition, engineFailureRisk, updateLapTarget,
@@ -205,6 +206,13 @@ const WEEKENDS = [
   sessions: weekend.sprint ? SPRINT_SESSIONS : STANDARD_SESSIONS,
   weatherEvent: weekendWeatherEvent(weekend),
 }));
+
+function weekendInYear(weekend, year) {
+  if (year === 2027) return weekend;
+  const updated = { ...weekend, dates: weekend.dates.replace(/\b2027$/, String(year)) };
+  updated.weatherEvent = weekendWeatherEvent(updated);
+  return updated;
+}
 
 const DISCOVERIES = [
   { id: "wind-tunnel", name: "Wind Tunnel Upgrade", description: "Refine the car's aerodynamics.", stat: "Aero", rarity: "blue", category: "permanent", stackable: true },
@@ -413,15 +421,7 @@ function finalRaceTable(race) {
 
 function championshipTable(championship) {
   const entries = [...championship].sort((a, b) => b.points - a.points || a.order - b.order);
-  const teams = new Map();
-  for (const entry of championship) {
-    const standing = teams.get(entry.team.name) || { team: entry.team, points: 0, order: entry.order, player: false };
-    standing.points += entry.points;
-    standing.order = Math.min(standing.order, entry.order);
-    standing.player ||= entry.player;
-    teams.set(entry.team.name, standing);
-  }
-  const constructors = [...teams.values()].sort((a, b) => b.points - a.points || a.order - b.order);
+  const constructors = constructorStandings(championship);
   return `<section class="pit-wall-standings" aria-label="Championship Standings">
     <h4>Championship Standings</h4>
     ${entries.length ? `<div class="pit-wall-standings-tables"><table aria-label="Drivers Championship"><thead><tr><th scope="col">Pos</th><th scope="col">Driver / Team</th><th scope="col">Pts</th></tr></thead>
@@ -432,6 +432,18 @@ function championshipTable(championship) {
         <td>P${index + 1}</td><td>${identitySwatch(entry.team.colour)}${entry.team.name}</td><td>${entry.points}</td>
       </tr>`).join("")}</tbody></table></div>` : '<p>No championship results yet.</p>'}
   </section>`;
+}
+
+function constructorStandings(championship) {
+  const teams = new Map();
+  for (const entry of championship) {
+    const standing = teams.get(entry.team.name) || { team: entry.team, points: 0, order: entry.order, player: false };
+    standing.points += entry.points;
+    standing.order = Math.min(standing.order, entry.order);
+    standing.player ||= entry.player;
+    teams.set(entry.team.name, standing);
+  }
+  return [...teams.values()].sort((a, b) => b.points - a.points || a.order - b.order);
 }
 
 function driverDetails(driver) {
@@ -457,12 +469,127 @@ function teamDetails(team, includeDescription = false) {
 }
 
 const CAREER_SAVE_KEY = "pit-wall-career-v1";
+const PLAYER_PROFILE_KEY = "pit-wall-player-profile-v1";
+const SAVE_VERSION = 1;
+const PRODUCT_VERSION = "0.17.0";
+const BALANCE_VERSION = 1;
+const TRACK_PACK_VERSION = 1;
+const DEFAULT_NATIONALITY = "GB";
+const COUNTRY_CODES = `AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ
+  CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY
+  HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ
+  NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ
+  TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`.trim().split(/\s+/);
+const countryNames = new Intl.DisplayNames(["en"], { type: "region" });
+const NATIONALITIES = COUNTRY_CODES.map((code) => ({
+  code, name: countryNames.of(code),
+  flag: String.fromCodePoint(...[...code].map((letter) => letter.charCodeAt(0) + 127397)),
+})).sort((a, b) => a.name.localeCompare(b.name));
+
+function nationalityOptions() {
+  return NATIONALITIES.map(({ code, name, flag }) => `<option value="${code}">${flag} ${name}</option>`).join("");
+}
+
+const CAREER_STAT_LABELS = {
+  seasonsCompleted: "Seasons Completed", raceStarts: "Race Starts", sprintStarts: "Sprint Starts",
+  raceWins: "Race Wins", sprintWins: "Sprint Wins", polePositions: "Pole Positions", podiums: "Podiums",
+  fastestLaps: "Fastest Laps", pointsScored: "Points Scored", championshipsWon: "Championships Won",
+  constructorsChampionshipsWon: "Constructors Championships Won", bestFinish: "Career Best Finish",
+  bestChampionshipPosition: "Career Best Championship Position",
+};
+
+function careerStatistics(profile) {
+  const baseline = profile.careerStatisticsBaseline || profile.careerStatistics;
+  const stats = { ...baseline };
+  for (const key of Object.keys(CAREER_STAT_LABELS)) {
+    if (!Number.isFinite(stats[key])) stats[key] = key.startsWith("best") ? null : 0;
+  }
+  for (const season of profile.careerSeasons || []) {
+    for (const event of Object.values(season.events)) {
+      if (event.type === "qualifying") {
+        if (event.pole) stats.polePositions += 1;
+        continue;
+      }
+      if (event.type === "race") stats.raceStarts += 1;
+      else stats.sprintStarts += 1;
+      if (!event.retired && event.position === 1) stats[event.type === "race" ? "raceWins" : "sprintWins"] += 1;
+      if (event.type === "race" && !event.retired && event.position != null && event.position <= 3) stats.podiums += 1;
+      if (event.fastest) stats.fastestLaps += 1;
+      stats.pointsScored += event.points || 0;
+      if (!event.retired && event.position != null) {
+        stats.bestFinish = stats.bestFinish === null ? event.position : Math.min(stats.bestFinish, event.position);
+      }
+    }
+    if (season.summary) {
+      stats.seasonsCompleted += 1;
+      if (season.summary.driverPosition === 1) stats.championshipsWon += 1;
+      if (season.summary.constructorPosition === 1) stats.constructorsChampionshipsWon += 1;
+      if (season.summary.driverPosition != null) {
+        stats.bestChampionshipPosition = stats.bestChampionshipPosition === null ? season.summary.driverPosition
+          : Math.min(stats.bestChampionshipPosition, season.summary.driverPosition);
+      }
+    }
+  }
+  return stats;
+}
+
+function validSeasonRecord(season) {
+  const position = (value) => value === null || (Number.isInteger(value) && value > 0);
+  const summary = season?.summary;
+  return Boolean(season && typeof season.id === "string" && season.id.length > 0
+    && Number.isInteger(season.year) && season.year >= 2027 && season.year <= 9999
+    && typeof season.team === "string" && typeof season.driver === "string"
+    && season.events && typeof season.events === "object" && !Array.isArray(season.events)
+    && Object.values(season.events).every((event) => event && ["race", "sprint", "qualifying"].includes(event.type)
+      && (event.position == null || (Number.isInteger(event.position) && event.position > 0))
+      && (event.points === undefined || (Number.isFinite(event.points) && event.points >= 0))
+      && ["retired", "fastest", "pole"].every((key) => event[key] === undefined || typeof event[key] === "boolean"))
+    && (summary == null || (typeof summary === "object" && !Array.isArray(summary)
+      && position(summary.driverPosition) && position(summary.constructorPosition)
+      && ["wins", "podiums", "fastestLaps", "points"].every((key) => Number.isFinite(summary[key]) && summary[key] >= 0)
+      && Array.isArray(summary.majorUpgrades) && summary.majorUpgrades.every((item) => typeof item === "string"))));
+}
+
+function validPlayerProfile(profile) {
+  return Boolean(profile && typeof profile === "object" && !Array.isArray(profile)
+    && typeof profile.id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(profile.id)
+    && typeof profile.name === "string" && profile.name.length <= 40
+    && COUNTRY_CODES.includes(profile.nationality)
+    && typeof profile.createdAt === "string" && Number.isFinite(Date.parse(profile.createdAt))
+    && profile.careerStatistics && typeof profile.careerStatistics === "object" && !Array.isArray(profile.careerStatistics)
+    && (profile.careerStatisticsBaseline === undefined || (profile.careerStatisticsBaseline
+      && typeof profile.careerStatisticsBaseline === "object" && !Array.isArray(profile.careerStatisticsBaseline)))
+    && (profile.careerSeasons === undefined || (Array.isArray(profile.careerSeasons)
+      && profile.careerSeasons.every(validSeasonRecord)
+      && new Set(profile.careerSeasons.map((season) => season.id)).size === profile.careerSeasons.length)));
+}
+
+function createPlayerId(view) {
+  const crypto = view.crypto;
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function createPlayerProfile(name, nationality, view) {
+  return { id: createPlayerId(view),
+    name, nationality, createdAt: new Date().toISOString(), careerStatistics: {} };
+}
 
 function balanceMatches(value, template) {
   if (typeof template === "number") return typeof value === "number" && Number.isFinite(value);
   if (template === null || typeof template !== "object") return typeof value === typeof template;
   if (!value || typeof value !== "object" || Array.isArray(value) !== Array.isArray(template)) return false;
   return Object.keys(template).every((key) => balanceMatches(value[key], template[key]));
+}
+
+function sameBalance(value, baseline) {
+  if (!baseline || typeof baseline !== "object") return value === baseline;
+  return value && typeof value === "object" && Array.isArray(value) === Array.isArray(baseline)
+    && Object.keys(value).length === Object.keys(baseline).length
+    && Object.keys(baseline).every((key) => Object.hasOwn(value, key) && sameBalance(value[key], baseline[key]));
 }
 
 class PitWallConsole {
@@ -484,15 +611,16 @@ class PitWallConsole {
           <div class="pit-wall-header-content">
             <div class="pit-wall-title-block">
               <h2>Pit Wall</h2>
-              <p class="pit-wall-subtitle">Race Engineering Command Centre</p>
+              <p class="pit-wall-subtitle">by House Of Hedaux</p>
             </div>
+            <button type="button" class="pit-wall-player-header" data-action="player-profile" hidden></button>
             <div class="pit-wall-championship" hidden></div>
             <div class="pit-wall-header-info">
               <span class="pit-wall-info-label">Session Status</span>
               <span class="pit-wall-info-value">Ready</span>
             </div>
             ${this.routeDebugEnabled ? '<button type="button" class="pit-wall-discovery-action" data-action="balance-toggle" aria-expanded="false" aria-controls="pit-wall-balance-panel">Balance</button>' : ""}
-            <a class="pit-wall-exit" href="#games-room-start">Games Room</a>
+            <button type="button" class="pit-wall-discovery-action" data-action="settings">Settings</button>
           </div>
           <span class="pit-wall-save-feedback" role="status" aria-live="polite"></span>
         </header>
@@ -559,6 +687,60 @@ class PitWallConsole {
         </footer>
         ${this.routeDebugEnabled ? '<section id="pit-wall-balance-panel" class="pit-wall-balance-panel" aria-label="Developer balance panel" hidden></section>' : ""}
         <dialog class="pit-wall-inspection" aria-labelledby="pit-wall-inspection-title"></dialog>
+        <dialog class="pit-wall-inspection pit-wall-player-dialog" aria-labelledby="pit-wall-player-dialog-title"></dialog>
+        <dialog class="pit-wall-inspection pit-wall-settings" aria-labelledby="pit-wall-settings-title">
+          <form class="pit-wall-profile-settings">
+            <header><h4 id="pit-wall-settings-title">Settings</h4>
+              <button type="button" class="pit-wall-discovery-action" data-action="close-settings">Close</button></header>
+            <label for="pit-wall-player-name">Player Name</label>
+            <input id="pit-wall-player-name" name="playerName" maxlength="40" autocomplete="nickname">
+            <label for="pit-wall-player-nationality">Nationality</label>
+            <select id="pit-wall-player-nationality" name="nationality">${nationalityOptions()}</select>
+            <p>Player Since: <span data-player-since>Not created</span></p>
+            <details><summary>Advanced</summary><p>Player ID: <span data-player-id>Not created</span></p></details>
+            <button type="submit" class="pit-wall-discovery-action">Save Profile</button>
+            <p class="pit-wall-settings-feedback" role="status" aria-live="polite"></p>
+            <h4>Application Metadata</h4>
+            <dl>
+              <div><dt>Pit Wall Version</dt><dd>${PRODUCT_VERSION}</dd></div>
+              <div><dt>Generator Version</dt><dd>${WEATHER_GENERATOR_VERSION}</dd></div>
+              <div><dt>Balance Version</dt><dd>${BALANCE_VERSION}</dd></div>
+              <div><dt>Track Pack Version</dt><dd>${TRACK_PACK_VERSION}</dd></div>
+              <div><dt>Save Version</dt><dd>${SAVE_VERSION}</dd></div>
+            </dl>
+          </form>
+          <section class="pit-wall-cloud-settings">
+            <h4>Cloud Results (Proof of Concept)</h4>
+            <p>Submitted results and player identity are public and unverified. Never enter a secret or service-role key.</p>
+            <form>
+              <label for="pit-wall-cloud-url">Supabase Project URL</label>
+              <input id="pit-wall-cloud-url" name="url" type="url" autocomplete="off">
+              <label for="pit-wall-cloud-key">Publishable or anon key</label>
+              <input id="pit-wall-cloud-key" name="key" type="text" autocomplete="off" spellcheck="false">
+              <p>Configuration is stored locally on this device. Clear both fields to disconnect.</p>
+              <button type="submit" class="pit-wall-discovery-action">Save Cloud Settings</button>
+            </form>
+            <button type="button" class="pit-wall-discovery-action" data-action="submit-latest-result">Submit Latest Result</button>
+            <button type="button" class="pit-wall-discovery-action" data-action="leaderboard">Open Leaderboard</button>
+            <p class="pit-wall-cloud-feedback" role="status" aria-live="polite"></p>
+          </section>
+        </dialog>
+        <dialog class="pit-wall-inspection pit-wall-leaderboard" aria-labelledby="pit-wall-leaderboard-title">
+          <header><h4 id="pit-wall-leaderboard-title">Test Leaderboard</h4>
+            <button type="button" class="pit-wall-discovery-action" data-action="close-leaderboard">Close</button></header>
+          <p>Public, unverified submissions. Filter to matching track, session, versions and weather seed before comparing results.</p>
+          <form class="pit-wall-leaderboard-filters">
+            <label>Track<select name="track"><option value="">All tracks</option>${WEEKENDS.map((weekend) => `<option value="${weekend.track}">${weekend.track}</option>`).join("")}</select></label>
+            <label>Session<select name="session"><option value="">All sessions</option>${RESULT_SESSIONS.map((session) => `<option>${session}</option>`).join("")}</select></label>
+            <label>Generator Version<input name="generator_version" type="number" min="1" step="1" placeholder="All"></label>
+            <label>Balance Version<input name="balance_version" type="number" min="1" step="1" placeholder="All"></label>
+            <label>Track Pack Version<input name="track_pack_version" type="number" min="1" step="1" placeholder="All"></label>
+            <label>Weather Seed<input name="weather_seed" type="number" min="0" max="4294967295" step="1" placeholder="All"></label>
+            <button type="submit" class="pit-wall-discovery-action">Load Results</button>
+          </form>
+          <p class="pit-wall-leaderboard-feedback" role="status" aria-live="polite"></p>
+          <table><thead><tr><th>Pos</th><th>Player</th><th>Track</th><th>Session</th><th>Fastest Lap</th><th>Race Time</th><th>Date</th></tr></thead><tbody></tbody></table>
+        </dialog>
       </div>
     `;
 
@@ -584,13 +766,123 @@ class PitWallConsole {
     const continueButton = this.rootElement.querySelector('[data-action="continue-game"]');
     let saved = null;
     let hasSave = false;
+    this.playerProfile = null;
+    this.lastCloudResult = null;
     try {
-      const raw = this.careerStorage().getItem(CAREER_SAVE_KEY);
+      const storage = this.careerStorage();
+      const raw = storage.getItem(CAREER_SAVE_KEY);
       hasSave = raw !== null;
-      if (hasSave) saved = this.parseCareer(raw);
+      const profileRaw = storage.getItem(PLAYER_PROFILE_KEY);
+      if (profileRaw !== null) {
+        const profile = JSON.parse(profileRaw);
+        if (!validPlayerProfile(profile)) throw new Error("Invalid player profile");
+        this.playerProfile = profile;
+      }
+      if (hasSave) {
+        saved = this.parseCareer(raw);
+        if (saved.playerProfile && this.playerProfile && saved.playerProfile.id !== this.playerProfile.id) {
+          throw new Error("Career belongs to a different player profile");
+        }
+        if (!this.playerProfile) {
+          this.playerProfile = saved.playerProfile
+            || createPlayerProfile(saved.playerName, DEFAULT_NATIONALITY, this.rootElement.ownerDocument.defaultView);
+          storage.setItem(PLAYER_PROFILE_KEY, JSON.stringify(this.playerProfile));
+        }
+        if (!saved.seasonRecord) {
+          saved.seasonRecord = this.createSeasonRecord(saved.driver, saved.team);
+        }
+        if (JSON.stringify(saved.playerProfile) !== JSON.stringify(this.playerProfile)
+          || saved.playerName !== this.playerProfile.name || !JSON.parse(raw).seasonRecord) {
+          const stored = JSON.parse(raw);
+          stored.playerProfile = this.playerProfile;
+          stored.playerName = this.playerProfile.name;
+          stored.seasonRecord = saved.seasonRecord;
+          storage.setItem(CAREER_SAVE_KEY, JSON.stringify(stored));
+          saved.playerProfile = this.playerProfile;
+          saved.playerName = this.playerProfile.name;
+        }
+      }
     } catch (error) {
+      saved = null;
       this.showSaveError("Could not read career save", error);
     }
+    this.renderPlayerHeader();
+    this.rootElement.querySelector('[data-action="player-profile"]').addEventListener("click", () => this.showPlayerProfile());
+    const settings = this.rootElement.querySelector(".pit-wall-settings");
+    const nameInput = settings.querySelector('[name="playerName"]');
+    const nationalityInput = settings.querySelector('[name="nationality"]');
+    const settingsFeedback = settings.querySelector(".pit-wall-settings-feedback");
+    const cloudForm = settings.querySelector(".pit-wall-cloud-settings form");
+    const cloudFeedback = settings.querySelector(".pit-wall-cloud-feedback");
+    const leaderboard = this.rootElement.querySelector(".pit-wall-leaderboard");
+    this.rootElement.querySelector('[data-action="settings"]').addEventListener("click", () => {
+      nameInput.value = this.playerProfile?.name || "";
+      nationalityInput.value = this.playerProfile?.nationality || DEFAULT_NATIONALITY;
+      settings.querySelector("[data-player-since]").textContent = this.playerProfile
+        ? new Date(this.playerProfile.createdAt).toLocaleDateString() : "Not created";
+      settings.querySelector("[data-player-id]").textContent = this.playerProfile?.id || "Not created";
+      settingsFeedback.textContent = "";
+      cloudFeedback.textContent = "";
+      cloudForm.elements.url.value = "";
+      cloudForm.elements.key.value = "";
+      try {
+        const config = readCloudConfig(this.careerStorage());
+        if (config) {
+          cloudForm.elements.url.value = config.url;
+          cloudForm.elements.key.value = config.key;
+        }
+      } catch (error) {
+        cloudFeedback.textContent = `Could not read cloud settings: ${error.message}`;
+      }
+      settings.querySelector('[data-action="submit-latest-result"]').disabled = !this.lastCloudResult;
+      settings.showModal();
+    });
+    settings.querySelector('[data-action="close-settings"]').addEventListener("click", () => settings.close());
+    settings.querySelector(".pit-wall-profile-settings").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const name = nameInput.value.trim();
+      try {
+        saved = this.savePlayerProfile(name, nationalityInput.value) || saved;
+        this.renderPlayerHeader();
+        settings.querySelector("[data-player-since]").textContent = new Date(this.playerProfile.createdAt).toLocaleDateString();
+        settings.querySelector("[data-player-id]").textContent = this.playerProfile.id;
+        settingsFeedback.textContent = "Profile saved.";
+      } catch (error) {
+        settingsFeedback.textContent = `Could not save profile: ${error.message}`;
+        this.showSaveError("Could not save profile", error);
+      }
+    });
+    cloudForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      try {
+        const config = saveCloudConfig(this.careerStorage(), cloudForm.elements.url.value, cloudForm.elements.key.value);
+        cloudFeedback.textContent = config ? "Cloud settings saved on this device." : "Cloud settings cleared.";
+      } catch (error) {
+        cloudFeedback.textContent = `Could not save cloud settings: ${error.message}`;
+      }
+    });
+    settings.querySelector('[data-action="submit-latest-result"]').addEventListener("click", (event) => {
+      this.submitCloudResult(event.currentTarget, cloudFeedback, this.lastCloudResult);
+    });
+    settings.querySelector('[data-action="leaderboard"]').addEventListener("click", () => {
+      settings.close();
+      leaderboard.showModal();
+      const form = leaderboard.querySelector("form");
+      if (this.lastCloudResult) {
+        const result = this.lastCloudResult;
+        form.elements.track.value = result.track;
+        form.elements.session.value = result.session_type;
+        for (const field of ["generator_version", "balance_version", "track_pack_version", "weather_seed"]) {
+          form.elements[field].value = String(result[field]);
+        }
+      }
+      this.loadLeaderboard(form);
+    });
+    leaderboard.querySelector('[data-action="close-leaderboard"]').addEventListener("click", () => leaderboard.close());
+    leaderboard.querySelector("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      this.loadLeaderboard(event.currentTarget);
+    });
     continueButton.disabled = !saved;
     continueButton.addEventListener("click", () => {
       if (!saved || this.weekendState?.phase === "running") return;
@@ -603,13 +895,230 @@ class PitWallConsole {
     this.rootElement.querySelector('[data-action="new-game"]').addEventListener("click", () => {
       if (hasSave && !this.rootElement.ownerDocument.defaultView.confirm(
         "Starting a new career will overwrite the current save. Continue?")) return;
-      this.startDraft();
+      this.renderPlayerSetup();
     });
 
   }
 
   careerStorage() {
     return this.storage || this.rootElement.ownerDocument.defaultView.localStorage;
+  }
+
+  async submitCloudResult(button, feedback, result) {
+    button.disabled = true;
+    feedback.textContent = "Submitting result...";
+    try {
+      const config = readCloudConfig(this.careerStorage());
+      if (!config) throw new Error("Configure Supabase in Settings first.");
+      await submitResult(config, result, this.rootElement.ownerDocument.defaultView.fetch.bind(this.rootElement.ownerDocument.defaultView));
+      feedback.textContent = "Result submitted. Repeated submissions do not create duplicates.";
+    } catch (error) {
+      feedback.textContent = `Result not submitted: ${error.message}`;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async loadLeaderboard(form) {
+    const dialog = form.closest(".pit-wall-leaderboard");
+    const feedback = dialog.querySelector(".pit-wall-leaderboard-feedback");
+    const body = dialog.querySelector("tbody");
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    feedback.textContent = "Loading results...";
+    body.replaceChildren();
+    try {
+      const config = readCloudConfig(this.careerStorage());
+      if (!config) throw new Error("Configure Supabase in Settings first.");
+      const filters = Object.fromEntries(new FormData(form).entries());
+      const rows = await fetchLeaderboard(config, filters, this.rootElement.ownerDocument.defaultView.fetch.bind(this.rootElement.ownerDocument.defaultView));
+      rows.forEach((result, index) => {
+        const row = body.insertRow();
+        const flag = String.fromCodePoint(...[...result.nationality].map((letter) => letter.charCodeAt(0) + 127397));
+        const values = [
+          `P${index + 1}`, `${flag} ${result.player_name}`, result.track, result.session_type,
+          formatLapTime(result.fastest_lap_ms), result.retired ? "DNF" : formatRaceTime(result.race_time_ms),
+          new Date(result.completed_at).toLocaleDateString(),
+        ];
+        values.forEach((value) => { row.insertCell().textContent = value; });
+        if (!result.standard_balance) row.title = "Developer Balance differed from the standard baseline.";
+      });
+      feedback.textContent = rows.length
+        ? `${rows.length} results (maximum 100). ${["Sprint Race", "Grand Prix"].includes(filters.session) ? "Sorted by race time." : "Sorted by fastest lap."} Custom balance and submitted data are unverified.`
+        : "No results match these filters.";
+    } catch (error) {
+      feedback.textContent = `Could not load leaderboard: ${error.message}`;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  captureCloudResult() {
+    const state = this.weekendState;
+    const race = this.isRace();
+    const entries = race ? sprintClassification(state.race) : null;
+    const player = entries?.find((entry) => entry.player);
+    const grid = this.isSprintQualifying() ? state.sprintGrid : state.grandPrixGrid;
+    const standings = [...this.championship].sort((a, b) => b.points - a.points || a.order - b.order);
+    const standing = standings.findIndex((entry) => entry.player);
+    const result = {
+      result_id: createPlayerId(this.rootElement.ownerDocument.defaultView),
+      schema_version: RESULT_SCHEMA_VERSION,
+      player_id: this.playerProfile.id, player_name: this.playerProfile.name || "Unnamed Player",
+      nationality: this.playerProfile.nationality, track: state.weekend.track,
+      session_type: state.weekend.sessions[state.sessionIndex], weather_seed: this.weatherEventContext().seed,
+      generator_version: WEATHER_GENERATOR_VERSION, balance_version: BALANCE_VERSION, track_pack_version: TRACK_PACK_VERSION,
+      standard_balance: state.standardBalance && sameBalance(this.balance, createBalance()),
+      driver: this.driver.name, team: this.team.name,
+      starting_tyre: state.startingSetup?.tyre ?? null, starting_fuel: state.startingSetup?.fuel ?? null,
+      pit_stops: race ? player.pitStops : null,
+      fastest_lap_ms: race ? state.raceResult.bestLap : grid.playerBest,
+      race_time_ms: race && player.finishedAt !== null ? Math.round(player.finishedAt) : null,
+      finishing_position: race ? entries.indexOf(player) + 1 : grid.position,
+      championship_position: standing < 0 ? null : standing + 1,
+      retired: race && player.retired, completed_at: new Date().toISOString(),
+    };
+    if (!validCloudResult(result)) throw new Error("The completed session has invalid result data.");
+    return result;
+  }
+
+  createSeasonRecord(driver, team, year = 2027) {
+    return { id: createPlayerId(this.rootElement.ownerDocument.defaultView), year,
+      driver, team, events: {}, summary: null };
+  }
+
+  renderPlayerHeader() {
+    const button = this.rootElement.querySelector('[data-action="player-profile"]');
+    const profile = this.playerProfile;
+    button.hidden = !profile;
+    if (profile) {
+      const nationality = NATIONALITIES.find((country) => country.code === profile.nationality);
+      button.textContent = `${nationality.flag} ${profile.name || "Player Profile"}`;
+      button.setAttribute("aria-label", `Player Profile: ${profile.name || "Player"}`);
+    }
+  }
+
+  showPlayerProfile() {
+    const profile = this.playerProfile;
+    if (!profile) return;
+    const dialog = this.rootElement.querySelector(".pit-wall-player-dialog");
+    const nationality = NATIONALITIES.find((country) => country.code === profile.nationality);
+    dialog.innerHTML = `<header><h4 id="pit-wall-player-dialog-title">Player Profile</h4>
+      <button type="button" class="pit-wall-discovery-action" data-close-profile>Close</button></header>
+      <section><h4>Player Information</h4><p data-profile-identity></p><p data-profile-since></p></section>
+      <section><h4>Career Statistics</h4><dl class="pit-wall-profile-stats"></dl></section>
+      <section><h4>Career History</h4><div class="pit-wall-career-history"></div></section>
+      <section><h4>Version Data</h4><p data-profile-versions></p></section>
+      <section><h4>Future Async Identity</h4><p>Local profile ready for future features. Online services are not available.</p></section>`;
+    dialog.querySelector("[data-profile-identity]").textContent = `${nationality.flag} ${profile.name || "Player"} · ${nationality.name}`;
+    dialog.querySelector("[data-profile-since]").textContent = `Player Since: ${new Date(profile.createdAt).toLocaleDateString()}`;
+    dialog.querySelector("[data-profile-versions]").textContent = `Pit Wall ${PRODUCT_VERSION} · Generator ${WEATHER_GENERATOR_VERSION} · Balance ${BALANCE_VERSION} · Track Pack ${TRACK_PACK_VERSION} · Save ${SAVE_VERSION}`;
+    const stats = careerStatistics(profile);
+    const list = dialog.querySelector(".pit-wall-profile-stats");
+    for (const [key, label] of Object.entries(CAREER_STAT_LABELS)) {
+      const term = dialog.ownerDocument.createElement("dt");
+      const value = dialog.ownerDocument.createElement("dd");
+      term.textContent = label;
+      value.textContent = stats[key] == null ? "—" : key.startsWith("best") ? `P${stats[key]}` : String(stats[key]);
+      list.append(term, value);
+    }
+    const history = dialog.querySelector(".pit-wall-career-history");
+    const completed = (profile.careerSeasons || []).filter((season) => season.summary).slice().reverse();
+    if (!completed.length) history.textContent = "No completed seasons yet.";
+    for (const season of completed) {
+      const item = dialog.ownerDocument.createElement("p");
+      const summary = season.summary;
+      item.textContent = `${season.year} · ${season.team} · Driver: ${summary.driverPosition ? `P${summary.driverPosition}` : "—"} · Constructor: ${summary.constructorPosition ? `P${summary.constructorPosition}` : "—"} · Wins: ${summary.wins} · Podiums: ${summary.podiums} · Points: ${summary.points}`;
+      history.append(item);
+    }
+    dialog.querySelector("[data-close-profile]").addEventListener("click", () => dialog.close());
+    dialog.showModal();
+  }
+
+  persistSeasonRecord() {
+    const storage = this.careerStorage();
+    const profile = JSON.parse(storage.getItem(PLAYER_PROFILE_KEY));
+    if (!validPlayerProfile(profile) || profile.id !== this.playerProfile?.id) {
+      throw new Error("Player profile is missing, invalid or belongs to another player");
+    }
+    if (this.seasonRecord) {
+      profile.careerStatisticsBaseline ||= { ...profile.careerStatistics };
+      profile.careerSeasons ||= [];
+      const index = profile.careerSeasons.findIndex((season) => season.id === this.seasonRecord.id);
+      const record = structuredClone(this.seasonRecord);
+      if (index < 0) profile.careerSeasons.push(record);
+      else profile.careerSeasons[index] = record;
+      profile.careerStatistics = careerStatistics(profile);
+      storage.setItem(PLAYER_PROFILE_KEY, JSON.stringify(profile));
+    }
+    this.playerProfile = profile;
+    this.renderPlayerHeader();
+    return profile;
+  }
+
+  savePlayerProfile(name, nationality) {
+    const storage = this.careerStorage();
+    const raw = storage.getItem(CAREER_SAVE_KEY);
+    const checkpoint = raw === null ? null : this.parseCareer(raw);
+    const savedProfileRaw = storage.getItem(PLAYER_PROFILE_KEY);
+    const savedProfile = savedProfileRaw === null ? null : JSON.parse(savedProfileRaw);
+    if (savedProfileRaw !== null && !validPlayerProfile(savedProfile)) throw new Error("Invalid player profile");
+    if (savedProfile && this.playerProfile && savedProfile.id !== this.playerProfile.id) {
+      throw new Error("Player profile changed in another window");
+    }
+    const current = savedProfile || this.playerProfile || checkpoint?.playerProfile;
+    if (current && checkpoint?.playerProfile && current.id !== checkpoint.playerProfile.id) {
+      throw new Error("Career belongs to a different player profile");
+    }
+    const profile = current
+      ? { ...current, name, nationality }
+      : createPlayerProfile(name, nationality, this.rootElement.ownerDocument.defaultView);
+    if (!validPlayerProfile(profile)) throw new Error("Invalid player profile details");
+    storage.setItem(PLAYER_PROFILE_KEY, JSON.stringify(profile));
+    this.playerProfile = profile;
+    this.renderPlayerHeader();
+    if (checkpoint) {
+      const stored = JSON.parse(raw);
+      stored.playerProfile = profile;
+      stored.playerName = name;
+      storage.setItem(CAREER_SAVE_KEY, JSON.stringify(stored));
+      checkpoint.playerProfile = profile;
+      checkpoint.playerName = name;
+    }
+    return checkpoint;
+  }
+
+  renderPlayerSetup() {
+    const main = this.rootElement.querySelector(".pit-wall-track-display");
+    main.classList.remove("pit-wall-weekend-display");
+    main.innerHTML = `<form class="pit-wall-player-setup" aria-label="Create Player Profile">
+      <h4>Create Player Profile</h4>
+      <p>Your identity as team principal and race engineer.</p>
+      <label>Player Name <input name="playerName" maxlength="40" autocomplete="nickname" required></label>
+      <label>Nationality <select name="nationality">${nationalityOptions()}</select></label>
+      <p class="pit-wall-player-setup-feedback" role="status" aria-live="polite"></p>
+    </form>`;
+    const form = main.querySelector("form");
+    form.elements.playerName.value = this.playerProfile?.name || "";
+    form.elements.nationality.value = this.playerProfile?.nationality || DEFAULT_NATIONALITY;
+    const command = this.rootElement.querySelector(".pit-wall-command-body > .pit-wall-panel-content");
+    command.innerHTML = '<div class="pit-wall-command-controls"><div class="pit-wall-command-actions"><button type="button" class="pit-wall-discovery-action" data-action="confirm-player-profile">Confirm Profile</button></div></div>';
+    command.querySelector('[data-action="confirm-player-profile"]').addEventListener("click", () => form.requestSubmit());
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const name = form.elements.playerName.value.trim();
+      if (!name) {
+        form.querySelector(".pit-wall-player-setup-feedback").textContent = "Enter a player name.";
+        return;
+      }
+      try {
+        this.savePlayerProfile(name, form.elements.nationality.value);
+        this.startDraft();
+      } catch (error) {
+        form.querySelector(".pit-wall-player-setup-feedback").textContent = `Could not save profile: ${error.message}`;
+        this.showSaveError("Could not save profile", error);
+      }
+    });
   }
 
   saveFeedback(message, error = false) {
@@ -629,7 +1138,7 @@ class PitWallConsole {
   parseCareer(raw) {
     const save = JSON.parse(raw);
     const fail = () => { throw new Error("Invalid or unsupported career save"); };
-    if (save && save.version === 1 && save.balance && typeof save.balance === "object" && !Array.isArray(save.balance)) {
+    if (save && save.version === SAVE_VERSION && save.balance && typeof save.balance === "object" && !Array.isArray(save.balance)) {
       for (const key of ["driverAttributes", "teamAttributes", "identity"]) {
         if (!Object.hasOwn(save.balance, key)) save.balance[key] = structuredClone(DEFAULT_BALANCE[key]);
       }
@@ -651,7 +1160,7 @@ class PitWallConsole {
         }
       }
     }
-    if (!save || save.version !== 1 || !Array.isArray(save.weekends) || !save.weekends.length
+    if (!save || save.version !== SAVE_VERSION || !Array.isArray(save.weekends) || !save.weekends.length
       || new Set(save.weekends).size !== save.weekends.length
       || !save.weekends.every((id) => WEEKENDS.some((weekend) => weekend.id === id))
       || !Number.isInteger(save.round) || save.round < 0 || save.round >= save.weekends.length
@@ -660,11 +1169,21 @@ class PitWallConsole {
       || !TEAMS.some((team) => team.name === save.team)
       || !balanceMatches(save.balance, createBalance())) fail();
     const weekend = WEEKENDS.find((item) => item.id === save.weekends[save.round]);
+    if (save.playerName === undefined) save.playerName = "";
+    if (typeof save.playerName !== "string" || save.playerName.length > 40) fail();
+    if (save.playerProfile !== undefined && !validPlayerProfile(save.playerProfile)) fail();
+    if (save.seasonRecord !== undefined && !validSeasonRecord(save.seasonRecord)) fail();
+    if (save.cloudResult !== undefined && !validCloudResult(save.cloudResult)) {
+      console.error("Ignoring invalid saved cloud result; career progress is unaffected.");
+      delete save.cloudResult;
+    }
+    const seasonYear = save.seasonRecord?.year || 2027;
     if (save.weatherEvents === undefined) {
-      save.weatherEvents = save.weekends.map((id) => WEEKENDS.find((item) => item.id === id).weatherEvent);
+      save.weatherEvents = save.weekends.map((id) => weekendInYear(WEEKENDS.find((item) => item.id === id), seasonYear).weatherEvent);
     }
     const validWeatherEvent = (event, id) => {
-      const expected = WEEKENDS.find((item) => item.id === id)?.weatherEvent;
+      const base = WEEKENDS.find((item) => item.id === id);
+      const expected = base && weekendInYear(base, seasonYear).weatherEvent;
       return expected && event && Object.keys(expected).every((key) => event[key] === expected[key]);
     };
     if (!Array.isArray(save.weatherEvents) || save.weatherEvents.length !== save.weekends.length
@@ -744,29 +1263,39 @@ class PitWallConsole {
   saveCareer() {
     const state = this.weekendState;
     if (!state || state.phase === "running") return;
-    const snapshot = {
-      version: 1, driver: this.driver.name, team: this.team.name,
-      weekends: this.seasonWeekends.map((weekend) => weekend.id), round: this.currentRoundIndex,
-      roundsCompleted: this.roundsCompleted, championship: this.championship,
-      permanentUpgrades: this.permanentUpgrades, weekendDiscoveries: this.weekendDiscoveries,
-      uniqueRewards: [...this.uniqueRewards], balance: this.balance,
-      engines: this.engines, aiDevelopment: this.aiDevelopment, raceIncidents: this.raceIncidents || [],
-      weatherEvents: this.seasonWeekends.map((weekend) => weekend.weatherEvent),
-      state: {
-        phase: state.phase, sessionIndex: state.sessionIndex, sessionResults: state.sessionResults,
-        setup: state.setup, sprintGrid: state.sprintGrid, grandPrixGrid: state.grandPrixGrid,
-        weather: state.weather,
-        options: state.options, rerollsRemaining: state.rerollsRemaining,
-        replacementsRemaining: state.replacementsRemaining,
-      },
-    };
+    if (!validPlayerProfile(this.playerProfile)) {
+      this.showSaveError("Could not save career", new Error("Player profile is missing or invalid"));
+      return;
+    }
     try {
+      const profile = this.persistSeasonRecord();
+      const snapshot = {
+        version: SAVE_VERSION, playerName: profile.name, playerProfile: profile,
+        driver: this.driver.name, team: this.team.name,
+        weekends: this.seasonWeekends.map((weekend) => weekend.id), round: this.currentRoundIndex,
+        roundsCompleted: this.roundsCompleted, championship: this.championship,
+        ...(this.seasonRecord ? { seasonRecord: this.seasonRecord } : {}),
+        permanentUpgrades: this.permanentUpgrades, weekendDiscoveries: this.weekendDiscoveries,
+        uniqueRewards: [...this.uniqueRewards], balance: this.balance,
+        engines: this.engines, aiDevelopment: this.aiDevelopment, raceIncidents: this.raceIncidents || [],
+        weatherEvents: this.seasonWeekends.map((weekend) => weekend.weatherEvent),
+        ...(this.lastCloudResult ? { cloudResult: this.lastCloudResult } : {}),
+        state: {
+          phase: state.phase, sessionIndex: state.sessionIndex, sessionResults: state.sessionResults,
+          setup: state.setup, sprintGrid: state.sprintGrid, grandPrixGrid: state.grandPrixGrid,
+          weather: state.weather,
+          options: state.options, rerollsRemaining: state.rerollsRemaining,
+          replacementsRemaining: state.replacementsRemaining,
+        },
+      };
       const raw = JSON.stringify(snapshot);
       this.parseCareer(raw);
       this.careerStorage().setItem(CAREER_SAVE_KEY, raw);
       this.saveFeedback("Career Saved");
+      return true;
     } catch (error) {
       this.showSaveError("Could not save career", error);
+      return false;
     }
   }
 
@@ -774,9 +1303,14 @@ class PitWallConsole {
     this.clearSessionTimer();
     this.clearRouteMarker();
     this.routes.clear();
+    this.playerProfile = save.playerProfile || this.playerProfile;
+    this.lastCloudResult = save.cloudResult || null;
+    this.seasonRecord = save.seasonRecord || this.createSeasonRecord(save.driver, save.team);
+    this.renderPlayerHeader();
     this.driver = DRIVERS.find((driver) => driver.name === save.driver);
     this.team = TEAMS.find((team) => team.name === save.team);
-    this.seasonWeekends = save.weekends.map((id) => WEEKENDS.find((weekend) => weekend.id === id));
+    this.seasonYear = this.seasonRecord.year;
+    this.seasonWeekends = save.weekends.map((id) => weekendInYear(WEEKENDS.find((weekend) => weekend.id === id), this.seasonYear));
     this.selectedWeekends = new Set(save.weekends);
     this.currentRoundIndex = save.round;
     this.roundsCompleted = save.roundsCompleted;
@@ -807,6 +1341,10 @@ class PitWallConsole {
         this.renderWeekend(this.seasonWeekends[this.currentRoundIndex]);
         this.saveCareer();
       } else {
+        if (!this.seasonRecord.summary) {
+          this.completeSeasonRecord();
+          this.saveCareer();
+        }
         this.renderSeasonComplete("");
       }
       return;
@@ -829,6 +1367,10 @@ class PitWallConsole {
     this.engines = {};
     this.aiDevelopment = {};
     this.raceIncidents = [];
+    this.lastCloudResult = null;
+    this.seasonRecord = null;
+    this.seasonYear = Math.max(2026, ...(this.playerProfile?.careerSeasons || [])
+      .filter((season) => season.summary).map((season) => season.year)) + 1;
     this.engineeringEvents = [];
     this.renderEventFeed();
     this.weekendState = null;
@@ -1084,7 +1626,7 @@ class PitWallConsole {
     const mainPanel = this.rootElement.querySelector(".pit-wall-track-display");
     mainPanel.innerHTML = `
       <section class="pit-wall-draft pit-wall-season" aria-labelledby="pit-wall-draft-title">
-        <h4 id="pit-wall-draft-title" tabindex="-1">2027 Season Setup</h4>
+        <h4 id="pit-wall-draft-title" tabindex="-1">${this.seasonYear} Season Setup</h4>
         <div class="pit-wall-season-races"></div>
         <div class="pit-wall-season-footer">
           <span class="pit-wall-season-summary" data-season-count aria-live="polite"></span>
@@ -1098,7 +1640,9 @@ class PitWallConsole {
     const confirm = command.querySelector('[data-action="confirm-season"]');
     const renderCalendar = () => {
       const racesElement = mainPanel.querySelector(".pit-wall-season-races");
-      racesElement.innerHTML = WEEKENDS.map((weekend) => `
+      racesElement.innerHTML = WEEKENDS.map((base) => {
+        const weekend = weekendInYear(base, this.seasonYear);
+        return `
         <label class="pit-wall-season-race" data-weekend="${weekend.id}">
           <input class="pit-wall-selection-input" type="checkbox" ${this.selectedWeekends.has(weekend.id) ? "checked" : ""}
             aria-label="Round ${weekend.round}, ${weekend.name}, ${weekend.dates}${weekend.sprint ? ", Sprint weekend" : ""}">
@@ -1107,7 +1651,7 @@ class PitWallConsole {
           ${weekend.sprint ? '<span class="pit-wall-season-sprint">Sprint</span>' : ""}
           <span class="pit-wall-season-date">${weekend.dates.replace(/ \d{4}$/, "").replace(/\b[A-Za-z]{4,}\b/g, (month) => month.slice(0, 3))}</span>
         </label>
-      `).join("");
+      `; }).join("");
       racesElement.querySelectorAll("[data-weekend]").forEach((card) => {
         const input = card.querySelector("input");
         input.addEventListener("change", () => {
@@ -1125,13 +1669,15 @@ class PitWallConsole {
       confirm.disabled = count === 0;
     };
     confirm.addEventListener("click", () => {
-      this.seasonWeekends = WEEKENDS.filter((weekend) => this.selectedWeekends.has(weekend.id));
+      this.seasonWeekends = WEEKENDS.filter((weekend) => this.selectedWeekends.has(weekend.id))
+        .map((weekend) => weekendInYear(weekend, this.seasonYear));
       if (!this.seasonWeekends.length) {
         mainPanel.querySelector("[data-season-warning]").textContent = "Select at least one race.";
         return;
       }
       this.currentRoundIndex = 0;
       this.roundsCompleted = 0;
+      this.seasonRecord = this.createSeasonRecord(this.driver.name, this.team.name, this.seasonYear);
       this.renderWeekend(this.seasonWeekends[0]);
       this.saveCareer();
     });
@@ -1171,7 +1717,7 @@ class PitWallConsole {
     };
     this.resetSessionWeather();
     const championship = this.rootElement.querySelector(".pit-wall-championship");
-    championship.innerHTML = `<strong>2027 Championship</strong>
+    championship.innerHTML = `<strong>${this.seasonYear || 2027} Championship</strong>
       <span>Round ${weekend.round} / ${WEEKENDS.length}</span>
       ${this.seasonWeekends.length !== WEEKENDS.length ? `<span>Selected: ${this.currentRoundIndex + 1} / ${this.seasonWeekends.length}</span>` : ""}
       <progress aria-label="Season progress" max="${this.seasonWeekends.length}" value="${this.roundsCompleted}"></progress>`;
@@ -1355,6 +1901,13 @@ class PitWallConsole {
     }
     this.rootElement.querySelector(".pit-wall-command-status").innerHTML = status;
     if (!practiceAvailable) {
+      if (state?.phase === "complete" && this.currentRoundIndex === this.seasonWeekends.length - 1) {
+        content.innerHTML = '<div class="pit-wall-command-controls"><div class="pit-wall-command-actions"><button type="button" class="pit-wall-discovery-action" data-action="start-next-season">Start New Season</button></div></div>';
+        content.querySelector('[data-action="start-next-season"]').addEventListener("click", () => {
+          if (this.saveCareer()) this.startDraft();
+        });
+        return;
+      }
       if (state?.phase === "review" || state?.phase === "discovery"
         || (state?.phase === "complete" && this.currentRoundIndex < this.seasonWeekends.length - 1)) {
         const review = state.phase === "review";
@@ -1364,8 +1917,13 @@ class PitWallConsole {
           : review ? `<button type="button" class="pit-wall-discovery-action" data-action="continue-review">${this.isRace() || this.isQualifying() ? "Continue" : enoughData ? "Choose Engineering Discovery" : "Continue to Next Session"}</button>`
             : `${state.rerollsRemaining ? `<button type="button" class="pit-wall-discovery-action" data-action="reroll-discoveries">Reroll all (${state.rerollsRemaining})</button>` : ""}
               ${state.replacementsRemaining ? `<button type="button" class="pit-wall-discovery-action" data-action="replace-discovery" aria-pressed="${state.replacementMode}">Reroll one (${state.replacementsRemaining})</button>` : ""}`;
+        const cloudResult = !complete && this.lastCloudResult?.track === state.weekend.track
+          && this.lastCloudResult.session_type === state.weekend.sessions[state.sessionIndex] ? this.lastCloudResult : null;
         content.innerHTML = `<div class="pit-wall-command-controls"><div class="pit-wall-command-operations">
-          <div class="pit-wall-command-actions">${action}</div></div></div>`;
+          <div class="pit-wall-command-actions">${cloudResult ? '<span class="pit-wall-cloud-submit-feedback" role="status" aria-live="polite"></span>' : ""}${action}${cloudResult ? '<button type="button" class="pit-wall-discovery-action" data-action="submit-result">Submit Result</button>' : ""}</div></div></div>`;
+        content.querySelector('[data-action="submit-result"]')?.addEventListener("click", (event) => {
+          this.submitCloudResult(event.currentTarget, content.querySelector(".pit-wall-cloud-submit-feedback"), cloudResult);
+        });
         content.querySelector('[data-action="next-round"]')?.addEventListener("click", () => {
           if (this.weekendState !== state || state.phase !== "complete") return;
           this.currentRoundIndex += 1;
@@ -1475,6 +2033,7 @@ class PitWallConsole {
     content.querySelector('[data-action="send-out"]')?.addEventListener("click", () => {
       if (!sync()) return;
       if (sendPracticeOut(state.practice, state.setup)) {
+        if (!state.startingSetup) state.startingSetup = { tyre: state.practice.tyre, fuel: state.practice.fuel };
         this.routeMarker?.update();
         this.updateTiming();
       }
@@ -1930,6 +2489,8 @@ class PitWallConsole {
     state.markerError = "";
     state.markerRequest = null;
     state.eventFastest = null;
+    state.startingSetup = this.isRace() ? { tyre: state.setup.tyre, fuel: state.setup.fuel } : null;
+    state.standardBalance = sameBalance(this.balance, createBalance());
     if (this.isRace()) {
       const length = parseFloat(state.weekend.circuitLength);
       if (!Number.isFinite(length) || length <= 0) throw new Error("Sprint circuit length is unavailable");
@@ -1952,6 +2513,16 @@ class PitWallConsole {
       for (const entry of state.race.entries) {
         if (!this.championship.some((item) => item.driver.name === entry.driver.name)) {
           this.championship.push({ driver: entry.driver, team: entry.team, player: entry.player, points: 0, order: this.championship.length });
+        }
+      }
+      if (this.seasonRecord) {
+        this.seasonRecord.events[`${state.weekend.id}:${state.weekend.sessions[state.sessionIndex]}`] = {
+          type: this.isGrandPrix() ? "race" : "sprint", position: null, points: 0,
+        };
+        try {
+          this.persistSeasonRecord();
+        } catch (error) {
+          this.showSaveError("Could not save career statistics", error);
         }
       }
       this.renderProfile();
@@ -2270,6 +2841,12 @@ class PitWallConsole {
           laps: player.session.completedLaps, points: player.points,
           pitStops: player.pitStops, tyres: [...player.tyreHistory],
         };
+        if (this.seasonRecord) {
+          this.seasonRecord.events[`${state.weekend.id}:${state.weekend.sessions[state.sessionIndex]}`] = {
+            type: this.isGrandPrix() ? "race" : "sprint", position: results.indexOf(player) + 1,
+            retired: player.retired, points: player.points, fastest: fastest === player,
+          };
+        }
       }
       if (this.isQualifying()) {
         const entries = practiceClassification(state.classification, state.practice);
@@ -2282,7 +2859,22 @@ class PitWallConsole {
           playerBest: player.bestLap,
         };
         if (this.isSprintQualifying()) state.sprintGrid = grid;
-        else state.grandPrixGrid = grid;
+        else {
+          state.grandPrixGrid = grid;
+          if (this.seasonRecord) {
+            this.seasonRecord.events[`${state.weekend.id}:Qualifying`] = {
+              type: "qualifying", pole: grid.position === 1,
+            };
+          }
+        }
+      }
+      if (this.isRace() || this.isQualifying()) {
+        this.lastCloudResult = null;
+        try {
+          this.lastCloudResult = this.captureCloudResult();
+        } catch (error) {
+          this.showSaveError("Could not prepare cloud result", error);
+        }
       }
       state.phase = "review";
       if (this.isRace() || this.isQualifying() || state.practice.lapTimes.length >= MINIMUM_LAPS) {
@@ -2462,7 +3054,7 @@ class PitWallConsole {
       state.eventFastest = fastest.bestLap;
       this.engineeringEvents.unshift({ text: `${fastest.driver.name}: Fastest Lap — ${formatLapTime(fastest.bestLap)}` });
     }
-    if (this.engineeringEvents.length > 12) this.engineeringEvents.length = 12;
+    if (this.engineeringEvents.length > 24) this.engineeringEvents.length = 24;
     this.renderEventFeed();
   }
 
@@ -2471,7 +3063,7 @@ class PitWallConsole {
     const events = this.engineeringEvents || [];
     feed.hidden = !events.length;
     const list = feed.querySelector("ol");
-    list.replaceChildren(...events.slice(0, 3).map((event) => {
+    list.replaceChildren(...events.slice(0, 10).map((event) => {
       const row = list.ownerDocument.createElement("li");
       row.textContent = event.text;
       row.title = event.text;
@@ -2653,6 +3245,7 @@ class PitWallConsole {
       this.weekendDiscoveries = [];
       Object.values(this.aiDevelopment).forEach((development) => { development.weekend = []; });
       if (this.currentRoundIndex === this.seasonWeekends.length - 1) {
+        this.completeSeasonRecord();
         this.renderSeasonComplete(message);
         this.saveCareer();
         return;
@@ -2665,6 +3258,28 @@ class PitWallConsole {
     heading?.focus();
   }
 
+  completeSeasonRecord() {
+    if (!this.seasonRecord) return;
+    const standings = [...this.championship].sort((a, b) => b.points - a.points || a.order - b.order);
+    const constructors = constructorStandings(this.championship);
+    const driverIndex = standings.findIndex((entry) => entry.player);
+    const constructorIndex = constructors.findIndex((entry) => entry.player);
+    const events = Object.values(this.seasonRecord.events);
+    const races = events.filter((event) => event.type === "race");
+    this.seasonRecord.summary = {
+      driverPosition: driverIndex < 0 ? null : driverIndex + 1,
+      constructorPosition: constructorIndex < 0 ? null : constructorIndex + 1,
+      champion: standings[0]?.driver.name || null,
+      constructorsChampion: constructors[0]?.team.name || null,
+      mostValuableDriver: standings[0]?.driver.name || null,
+      wins: races.filter((event) => !event.retired && event.position === 1).length,
+      podiums: races.filter((event) => !event.retired && event.position != null && event.position <= 3).length,
+      fastestLaps: events.filter((event) => event.fastest).length,
+      points: driverIndex < 0 ? 0 : standings[driverIndex].points,
+      majorUpgrades: this.permanentUpgrades.filter((item) => ["purple", "gold"].includes(item.rarity)).map((item) => item.name),
+    };
+  }
+
   renderSeasonComplete(message) {
     this.renderCommand();
     this.renderProfile("Season Complete");
@@ -2675,23 +3290,42 @@ class PitWallConsole {
     const position = standings.findIndex((entry) => entry.player);
     const incidents = this.raceIncidents || [];
     const incidentCount = incidents.reduce((total, race) => total + race.incidents.length, 0);
+    const summary = this.seasonRecord?.summary;
+    const constructorChampion = constructorStandings(this.championship)[0]?.team.name || "Not available";
+    const champion = standings[0]?.driver.name || "Not available";
     mainPanel.innerHTML = `
       <section class="pit-wall-season-finish" aria-labelledby="pit-wall-season-finish-title">
         <h4 id="pit-wall-season-finish-title" tabindex="-1">Season Complete</h4>
         ${message ? `<p class="pit-wall-session-notice" role="status">${message}</p>` : ""}
-        <p>Rounds Completed: ${this.roundsCompleted} / ${this.seasonWeekends.length}</p>
+        <p>Rounds Completed: ${this.roundsCompleted} / ${this.seasonWeekends.length}
+          <button type="button" class="pit-wall-discovery-action" data-season-summary>Season Summary</button></p>
         <dl>
           <dt>Total Permanent Upgrades</dt><dd>${this.permanentUpgrades.reduce((total, upgrade) => total + (upgrade.stackable ? upgrade.level : 1), 0)}</dd>
           <dt>Total Rare Breakthroughs</dt><dd>${rareCount}</dd>
           <dt>Total Legendary Discoveries</dt><dd>${legendaryCount}</dd>
-          <dt>Weekend Wins</dt><dd>Not available yet</dd>
+          <dt>Weekend Wins</dt><dd>${summary?.wins ?? 0}</dd>
           <dt>Championship Position</dt><dd>${position < 0 ? "Not available yet" : `P${position + 1}`}</dd>
         </dl>
+        <p class="pit-wall-season-overview">Champion: ${champion} · Constructors Champion: ${constructorChampion} · Player Finish: ${summary?.driverPosition ? `P${summary.driverPosition}` : "—"}</p>
+        <p class="pit-wall-season-overview">Wins: ${summary?.wins ?? 0} · Podiums: ${summary?.podiums ?? 0} · Fastest Laps: ${summary?.fastestLaps ?? 0} · Most Valuable Driver: ${champion}</p>
+        <p class="pit-wall-season-overview" data-major-upgrades></p>
         ${championshipTable(this.championship)}
         ${this.incidentSummary(incidentCount)}
         ${this.routeDebugEnabled ? '<button type="button" class="pit-wall-discovery-action" data-development-report>Development Report</button>' : ""}
       </section>
     `;
+    mainPanel.querySelector("[data-major-upgrades]").textContent = `Major Upgrades Earned: ${summary?.majorUpgrades.length ? summary.majorUpgrades.join(", ") : "None"}.`;
+    mainPanel.querySelector("[data-season-summary]").addEventListener("click", () => {
+      this.showListDialog("Season Summary", [
+        `Champion: ${champion}`, `Constructors Champion: ${constructorChampion}`,
+        `Player Finish: ${summary?.driverPosition ? `P${summary.driverPosition}` : "Not classified"}`,
+        `Wins: ${summary?.wins ?? 0}`, `Podiums: ${summary?.podiums ?? 0}`,
+        `Fastest Laps: ${summary?.fastestLaps ?? 0}`,
+        `Major Upgrades Earned: ${summary?.majorUpgrades.length ? summary.majorUpgrades.join(", ") : "None"}`,
+        `Most Valuable Driver: ${champion}`,
+        `${this.roundsCompleted} of ${this.seasonWeekends.length} rounds completed; ${summary?.points ?? 0} player points.`,
+      ]);
+    });
     mainPanel.querySelector("[data-view-incidents]").addEventListener("click", () => {
       this.showListDialog("Season Race Incident Summary", incidents.flatMap((race) => race.incidents.map((incident) =>
         `${WEEKENDS.find((weekend) => weekend.id === race.weekend).name} · ${race.session} · Lap ${incident.lap} · ${incident.driver}: ${incident.message}`)));
