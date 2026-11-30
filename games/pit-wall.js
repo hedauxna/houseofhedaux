@@ -5,7 +5,8 @@ import { mountBalancePanel } from "./pit-wall-balance-panel.js";
 import { createPracticeClassification, advancePracticeClassification, practiceClassification } from "./practice-classification.js";
 import { createSprintRace, advanceSprintRace, retireRaceEntry, sprintClassification, SPRINT_POINTS, GRAND_PRIX_POINTS } from "./sprint-race.js";
 import { advanceWeather, createSessionWeather, timeToWeatherStep, trackCondition, validSessionWeather, weatherEvent, weatherForecast, WEATHER_GENERATOR_VERSION } from "./pit-wall-weather.js";
-import { RESULT_SCHEMA_VERSION, RESULT_SESSIONS, readCloudConfig, saveCloudConfig, submitResult, fetchLeaderboard, validCloudResult } from "./pit-wall-cloud.js";
+import { RESULT_SCHEMA_VERSION, RESULT_SESSIONS, readCloudConfig, saveCloudConfig, submitResult, fetchLeaderboard, validCloudResult,
+  queueResult, pendingResults, removeQueuedResult, fetchProfileStats, fetchCloudDiagnostics } from "./pit-wall-cloud.js";
 import {
   PRACTICE_DURATION, SPRINT_QUALIFYING_DURATION, MINIMUM_LAPS, createPracticeSession, advancePracticeSession, fuelPerLap,
   formatSessionTime, formatLapTime, setDriverMode, callToPit, cancelPitCall, parkPracticeSession, sendPracticeOut, engineCondition, engineFailureRisk, updateLapTarget,
@@ -471,7 +472,7 @@ function teamDetails(team, includeDescription = false) {
 const CAREER_SAVE_KEY = "pit-wall-career-v1";
 const PLAYER_PROFILE_KEY = "pit-wall-player-profile-v1";
 const SAVE_VERSION = 1;
-const PRODUCT_VERSION = "0.17.0";
+const PRODUCT_VERSION = "0.17.1";
 const BALANCE_VERSION = 1;
 const TRACK_PACK_VERSION = 1;
 const DEFAULT_NATIONALITY = "GB";
@@ -593,12 +594,15 @@ function sameBalance(value, baseline) {
 }
 
 class PitWallConsole {
-  constructor(rootElement, storage) {
+  constructor(rootElement, storage, cloudFetch) {
     this.rootElement = rootElement;
     this.storage = storage;
     this.routeDebugEnabled = new URLSearchParams(rootElement.ownerDocument.defaultView.location.search).get("pitWallDebug") === "1";
     this.routes = new Map();
     this.balance = createBalance();
+    this.cloudFetch = cloudFetch || rootElement.ownerDocument.defaultView.fetch.bind(rootElement.ownerDocument.defaultView);
+    this.cloudStatus = "Not submitted";
+    this.cloudConnection = "Not checked";
   }
 
   mount() {
@@ -679,6 +683,7 @@ class PitWallConsole {
               <div class="pit-wall-command-controls"><div class="pit-wall-command-actions">
                 <button type="button" class="pit-wall-discovery-action" data-action="continue-game">Continue</button>
                 <button type="button" class="pit-wall-discovery-action" data-action="new-game">New Game</button>
+                <button type="button" class="pit-wall-discovery-action" data-action="community">Community</button>
               </div>
               </div>
             </div>
@@ -710,36 +715,43 @@ class PitWallConsole {
             </dl>
           </form>
           <section class="pit-wall-cloud-settings">
-            <h4>Cloud Results (Proof of Concept)</h4>
-            <p>Submitted results and player identity are public and unverified. Never enter a secret or service-role key.</p>
+            <h4>Community Results</h4>
+            <p>Eligible results and player identity are automatically submitted publicly. Results are unverified.</p>
+            ${this.routeDebugEnabled ? `
             <form>
-              <label for="pit-wall-cloud-url">Supabase Project URL</label>
+              <label for="pit-wall-cloud-url">Developer Project URL Override</label>
               <input id="pit-wall-cloud-url" name="url" type="url" autocomplete="off">
-              <label for="pit-wall-cloud-key">Publishable or anon key</label>
+              <label for="pit-wall-cloud-key">Developer Publishable or anon key</label>
               <input id="pit-wall-cloud-key" name="key" type="text" autocomplete="off" spellcheck="false">
-              <p>Configuration is stored locally on this device. Clear both fields to disconnect.</p>
-              <button type="submit" class="pit-wall-discovery-action">Save Cloud Settings</button>
+              <p>Clear both fields to restore installation defaults. Never use a secret or service-role key.</p>
+              <button type="submit" class="pit-wall-discovery-action">Save Developer Override</button>
             </form>
-            <button type="button" class="pit-wall-discovery-action" data-action="submit-latest-result">Submit Latest Result</button>
-            <button type="button" class="pit-wall-discovery-action" data-action="leaderboard">Open Leaderboard</button>
+            <button type="button" class="pit-wall-discovery-action" data-action="cloud-diagnostics">Refresh Cloud Diagnostics</button>
             <p class="pit-wall-cloud-feedback" role="status" aria-live="polite"></p>
+            <dl class="pit-wall-cloud-diagnostics"><div><dt>Connection Status</dt><dd data-cloud-connection>Not checked</dd></div>
+              <div><dt>Submission Status</dt><dd data-cloud-submission>Not submitted</dd></div>
+              <div><dt>Total Database Records</dt><dd data-cloud-total>Not checked</dd></div>
+              <div><dt>Latest Submitted Result</dt><dd data-cloud-latest>Not checked</dd></div></dl>` : ""}
+            <button type="button" class="pit-wall-discovery-action" data-action="leaderboard">Open Community</button>
           </section>
         </dialog>
         <dialog class="pit-wall-inspection pit-wall-leaderboard" aria-labelledby="pit-wall-leaderboard-title">
-          <header><h4 id="pit-wall-leaderboard-title">Test Leaderboard</h4>
+          <header><h4 id="pit-wall-leaderboard-title">Community Leaderboards</h4>
             <button type="button" class="pit-wall-discovery-action" data-action="close-leaderboard">Close</button></header>
-          <p>Public, unverified submissions. Filter to matching track, session, versions and weather seed before comparing results.</p>
+          <p>Public, unverified results. Rankings compare the selected track, session, versions and weather seed; only standard balance is shown.</p>
+          <p data-leaderboard-versions></p>
           <form class="pit-wall-leaderboard-filters">
-            <label>Track<select name="track"><option value="">All tracks</option>${WEEKENDS.map((weekend) => `<option value="${weekend.track}">${weekend.track}</option>`).join("")}</select></label>
-            <label>Session<select name="session"><option value="">All sessions</option>${RESULT_SESSIONS.map((session) => `<option>${session}</option>`).join("")}</select></label>
-            <label>Generator Version<input name="generator_version" type="number" min="1" step="1" placeholder="All"></label>
-            <label>Balance Version<input name="balance_version" type="number" min="1" step="1" placeholder="All"></label>
-            <label>Track Pack Version<input name="track_pack_version" type="number" min="1" step="1" placeholder="All"></label>
-            <label>Weather Seed<input name="weather_seed" type="number" min="0" max="4294967295" step="1" placeholder="All"></label>
+            <label>Track<select name="track">${WEEKENDS.map((weekend) => `<option value="${weekend.track}">${weekend.track}</option>`).join("")}</select></label>
+            <label>Session<select name="session">${RESULT_SESSIONS.map((session) => `<option>${session}</option>`).join("")}</select></label>
+            <label>Nationality<select name="nationality"><option value="">All nationalities</option>${nationalityOptions()}</select></label>
+            <label>Generator Version<input name="generator_version" type="number" min="1" step="1" required></label>
+            <label>Balance Version<input name="balance_version" type="number" min="1" step="1" required></label>
+            <label>Track Pack Version<input name="track_pack_version" type="number" min="1" step="1" required></label>
+            <label>Weather Seed<input name="weather_seed" type="number" min="0" max="4294967295" step="1" required></label>
             <button type="submit" class="pit-wall-discovery-action">Load Results</button>
           </form>
           <p class="pit-wall-leaderboard-feedback" role="status" aria-live="polite"></p>
-          <table><thead><tr><th>Pos</th><th>Player</th><th>Track</th><th>Session</th><th>Fastest Lap</th><th>Race Time</th><th>Date</th></tr></thead><tbody></tbody></table>
+          <table><thead><tr><th>Pos</th><th>Player</th><th>Track</th><th>Session</th><th>Fastest Lap</th><th>Race Time</th><th>Finish</th><th>Date Submitted</th></tr></thead><tbody></tbody></table>
         </dialog>
       </div>
     `;
@@ -822,19 +834,18 @@ class PitWallConsole {
         ? new Date(this.playerProfile.createdAt).toLocaleDateString() : "Not created";
       settings.querySelector("[data-player-id]").textContent = this.playerProfile?.id || "Not created";
       settingsFeedback.textContent = "";
-      cloudFeedback.textContent = "";
-      cloudForm.elements.url.value = "";
-      cloudForm.elements.key.value = "";
-      try {
-        const config = readCloudConfig(this.careerStorage());
-        if (config) {
+      if (cloudForm) {
+        cloudFeedback.textContent = "";
+        try {
+          const config = this.cloudConfig();
           cloudForm.elements.url.value = config.url;
           cloudForm.elements.key.value = config.key;
+        } catch (error) {
+          cloudFeedback.textContent = `Could not read cloud settings: ${error.message}`;
         }
-      } catch (error) {
-        cloudFeedback.textContent = `Could not read cloud settings: ${error.message}`;
+        settings.querySelector("[data-cloud-connection]").textContent = this.cloudConnection;
+        settings.querySelector("[data-cloud-submission]").textContent = this.cloudStatus;
       }
-      settings.querySelector('[data-action="submit-latest-result"]').disabled = !this.lastCloudResult;
       settings.showModal();
     });
     settings.querySelector('[data-action="close-settings"]').addEventListener("click", () => settings.close());
@@ -852,36 +863,30 @@ class PitWallConsole {
         this.showSaveError("Could not save profile", error);
       }
     });
-    cloudForm.addEventListener("submit", (event) => {
+    cloudForm?.addEventListener("submit", (event) => {
       event.preventDefault();
       try {
         const config = saveCloudConfig(this.careerStorage(), cloudForm.elements.url.value, cloudForm.elements.key.value);
-        cloudFeedback.textContent = config ? "Cloud settings saved on this device." : "Cloud settings cleared.";
+        cloudFeedback.textContent = config ? "Developer override saved on this device." : "Installation defaults restored.";
+        this.flushCloudQueue();
       } catch (error) {
         cloudFeedback.textContent = `Could not save cloud settings: ${error.message}`;
       }
     });
-    settings.querySelector('[data-action="submit-latest-result"]').addEventListener("click", (event) => {
-      this.submitCloudResult(event.currentTarget, cloudFeedback, this.lastCloudResult);
-    });
+    settings.querySelector('[data-action="cloud-diagnostics"]')?.addEventListener("click", () => this.loadCloudDiagnostics());
     settings.querySelector('[data-action="leaderboard"]').addEventListener("click", () => {
       settings.close();
-      leaderboard.showModal();
-      const form = leaderboard.querySelector("form");
-      if (this.lastCloudResult) {
-        const result = this.lastCloudResult;
-        form.elements.track.value = result.track;
-        form.elements.session.value = result.session_type;
-        for (const field of ["generator_version", "balance_version", "track_pack_version", "weather_seed"]) {
-          form.elements[field].value = String(result[field]);
-        }
-      }
-      this.loadLeaderboard(form);
+      this.openCommunity();
     });
+    this.rootElement.querySelector('[data-action="community"]').addEventListener("click", () => this.openCommunity());
     leaderboard.querySelector('[data-action="close-leaderboard"]').addEventListener("click", () => leaderboard.close());
     leaderboard.querySelector("form").addEventListener("submit", (event) => {
       event.preventDefault();
       this.loadLeaderboard(event.currentTarget);
+    });
+    leaderboard.querySelector('[name="track"]').addEventListener("change", (event) => {
+      const weekend = WEEKENDS.find((item) => item.track === event.currentTarget.value);
+      leaderboard.querySelector('[name="weather_seed"]').value = String(weekendInYear(weekend, this.seasonYear || 2027).weatherEvent.seed);
     });
     continueButton.disabled = !saved;
     continueButton.addEventListener("click", () => {
@@ -897,25 +902,93 @@ class PitWallConsole {
         "Starting a new career will overwrite the current save. Continue?")) return;
       this.renderPlayerSetup();
     });
-
+    const view = this.rootElement.ownerDocument.defaultView;
+    if (this.cloudOnlineListener) view.removeEventListener("online", this.cloudOnlineListener);
+    this.cloudOnlineListener = () => this.flushCloudQueue();
+    view.addEventListener("online", this.cloudOnlineListener);
+    this.flushCloudQueue();
   }
 
   careerStorage() {
     return this.storage || this.rootElement.ownerDocument.defaultView.localStorage;
   }
 
-  async submitCloudResult(button, feedback, result) {
-    button.disabled = true;
-    feedback.textContent = "Submitting result...";
+  cloudConfig() {
+    return readCloudConfig(this.careerStorage(), this.routeDebugEnabled);
+  }
+
+  async flushCloudQueue() {
+    if (this.cloudBusy) {
+      await this.cloudBusy;
+      return this.flushCloudQueue();
+    }
+    const operation = (async () => {
+      try {
+        const storage = this.careerStorage();
+        const config = this.cloudConfig();
+        let pending = pendingResults(storage, config);
+        while (pending.length) {
+          this.cloudStatus = `Submitting (${pending.length} queued)`;
+          await submitResult(config, pending[0], this.cloudFetch);
+          removeQueuedResult(storage, pending[0]);
+          this.cloudConnection = "Connected";
+          this.cloudStatus = "Submitted";
+          pending = pendingResults(storage, config);
+        }
+      } catch (error) {
+        this.cloudConnection = "Unavailable";
+        this.cloudStatus = `Pending or unavailable: ${error.message}`;
+        this.showSaveError("Community submission pending", error);
+      } finally {
+        const settings = this.rootElement.querySelector(".pit-wall-settings");
+        if (settings?.querySelector("[data-cloud-submission]")) {
+          settings.querySelector("[data-cloud-submission]").textContent = this.cloudStatus;
+          settings.querySelector("[data-cloud-connection]").textContent = this.cloudConnection;
+        }
+      }
+    })();
+    this.cloudBusy = operation;
     try {
-      const config = readCloudConfig(this.careerStorage());
-      if (!config) throw new Error("Configure Supabase in Settings first.");
-      await submitResult(config, result, this.rootElement.ownerDocument.defaultView.fetch.bind(this.rootElement.ownerDocument.defaultView));
-      feedback.textContent = "Result submitted. Repeated submissions do not create duplicates.";
-    } catch (error) {
-      feedback.textContent = `Result not submitted: ${error.message}`;
+      await operation;
     } finally {
-      button.disabled = false;
+      this.cloudBusy = null;
+    }
+  }
+
+  async openCommunity() {
+    const dialog = this.rootElement.querySelector(".pit-wall-leaderboard");
+    const form = dialog.querySelector("form");
+    const result = this.lastCloudResult;
+    form.elements.track.value = result?.track || WEEKENDS[0].track;
+    form.elements.session.value = result?.session_type || "Grand Prix";
+    form.elements.nationality.value = "";
+    form.elements.generator_version.value = result?.generator_version ?? WEATHER_GENERATOR_VERSION;
+    form.elements.balance_version.value = result?.balance_version ?? BALANCE_VERSION;
+    form.elements.track_pack_version.value = result?.track_pack_version ?? TRACK_PACK_VERSION;
+    form.elements.weather_seed.value = result?.weather_seed ?? weekendInYear(WEEKENDS[0], this.seasonYear || 2027).weatherEvent.seed;
+    dialog.showModal();
+    dialog.querySelector(".pit-wall-leaderboard-feedback").textContent = "Syncing pending results...";
+    await this.flushCloudQueue();
+    if (dialog.open) this.loadLeaderboard(form);
+  }
+
+  async loadCloudDiagnostics() {
+    const settings = this.rootElement.querySelector(".pit-wall-settings");
+    const feedback = settings.querySelector(".pit-wall-cloud-feedback");
+    feedback.textContent = "Loading diagnostics...";
+    try {
+      const data = await fetchCloudDiagnostics(this.cloudConfig(), this.cloudFetch);
+      this.cloudConnection = "Connected";
+      settings.querySelector("[data-cloud-connection]").textContent = this.cloudConnection;
+      settings.querySelector("[data-cloud-submission]").textContent = this.cloudStatus;
+      settings.querySelector("[data-cloud-total]").textContent = String(data.total);
+      settings.querySelector("[data-cloud-latest]").textContent = data.latest
+        ? `${data.latest.player_name} · ${data.latest.track} · ${data.latest.session_type} · ${data.latest.submitted_at ? new Date(data.latest.submitted_at).toLocaleString() : "Date unavailable"}` : "None";
+      feedback.textContent = "Diagnostics updated.";
+    } catch (error) {
+      this.cloudConnection = "Unavailable";
+      settings.querySelector("[data-cloud-connection]").textContent = this.cloudConnection;
+      feedback.textContent = `Could not load diagnostics: ${error.message}`;
     }
   }
 
@@ -928,23 +1001,24 @@ class PitWallConsole {
     feedback.textContent = "Loading results...";
     body.replaceChildren();
     try {
-      const config = readCloudConfig(this.careerStorage());
-      if (!config) throw new Error("Configure Supabase in Settings first.");
+      const config = this.cloudConfig();
       const filters = Object.fromEntries(new FormData(form).entries());
-      const rows = await fetchLeaderboard(config, filters, this.rootElement.ownerDocument.defaultView.fetch.bind(this.rootElement.ownerDocument.defaultView));
-      rows.forEach((result, index) => {
+      dialog.querySelector("[data-leaderboard-versions]").textContent = `Generator ${filters.generator_version} · Balance ${filters.balance_version} · Track Pack ${filters.track_pack_version} · Weather Seed ${filters.weather_seed}`;
+      const rows = await fetchLeaderboard(config, filters, this.cloudFetch);
+      rows.forEach((result) => {
         const row = body.insertRow();
         const flag = String.fromCodePoint(...[...result.nationality].map((letter) => letter.charCodeAt(0) + 127397));
         const values = [
-          `P${index + 1}`, `${flag} ${result.player_name}`, result.track, result.session_type,
+          `P${result.leaderboard_position}`, `${flag} ${result.player_name}`, result.track, result.session_type,
           formatLapTime(result.fastest_lap_ms), result.retired ? "DNF" : formatRaceTime(result.race_time_ms),
-          new Date(result.completed_at).toLocaleDateString(),
+          result.finishing_position === null ? "—" : `P${result.finishing_position}`,
+          result.submitted_at && Number.isFinite(Date.parse(result.submitted_at)) ? new Date(result.submitted_at).toLocaleDateString() : "—",
         ];
         values.forEach((value) => { row.insertCell().textContent = value; });
-        if (!result.standard_balance) row.title = "Developer Balance differed from the standard baseline.";
+        if (result.player_id === this.playerProfile?.id) row.classList.add("is-player");
       });
       feedback.textContent = rows.length
-        ? `${rows.length} results (maximum 100). ${["Sprint Race", "Grand Prix"].includes(filters.session) ? "Sorted by race time." : "Sorted by fastest lap."} Custom balance and submitted data are unverified.`
+        ? `${rows.length} results (maximum 100). ${["Sprint Race", "Grand Prix"].includes(filters.session) ? "Sorted by race time." : "Sorted by fastest lap."} All submissions are unverified.`
         : "No results match these filters.";
     } catch (error) {
       feedback.textContent = `Could not load leaderboard: ${error.message}`;
@@ -1009,7 +1083,10 @@ class PitWallConsole {
       <section><h4>Career Statistics</h4><dl class="pit-wall-profile-stats"></dl></section>
       <section><h4>Career History</h4><div class="pit-wall-career-history"></div></section>
       <section><h4>Version Data</h4><p data-profile-versions></p></section>
-      <section><h4>Future Async Identity</h4><p>Local profile ready for future features. Online services are not available.</p></section>`;
+      <section><h4>Community</h4><p>Public, unverified submissions. Rankings are within compatible track, session, version and weather cohorts.</p>
+        <p data-profile-cloud role="status">Loading community statistics...</p>
+        <button type="button" class="pit-wall-discovery-action" data-profile-community>Open Community</button></section>
+      <section><h4>Future Async Identity</h4><p>Local profile ready for future async features.</p></section>`;
     dialog.querySelector("[data-profile-identity]").textContent = `${nationality.flag} ${profile.name || "Player"} · ${nationality.name}`;
     dialog.querySelector("[data-profile-since]").textContent = `Player Since: ${new Date(profile.createdAt).toLocaleDateString()}`;
     dialog.querySelector("[data-profile-versions]").textContent = `Pit Wall ${PRODUCT_VERSION} · Generator ${WEATHER_GENERATOR_VERSION} · Balance ${BALANCE_VERSION} · Track Pack ${TRACK_PACK_VERSION} · Save ${SAVE_VERSION}`;
@@ -1032,7 +1109,24 @@ class PitWallConsole {
       history.append(item);
     }
     dialog.querySelector("[data-close-profile]").addEventListener("click", () => dialog.close());
+    dialog.querySelector("[data-profile-community]").addEventListener("click", () => {
+      dialog.close();
+      this.openCommunity();
+    });
     dialog.showModal();
+    this.loadProfileCloudStats(dialog, profile.id);
+  }
+
+  async loadProfileCloudStats(dialog, playerId) {
+    const status = dialog.querySelector("[data-profile-cloud]");
+    try {
+      const stats = await fetchProfileStats(this.cloudConfig(), playerId, this.cloudFetch);
+      const best = stats.bestResult;
+      const ranking = stats.bestRank;
+      status.textContent = `Global Best Result: ${best ? `P${best.finishing_position} · ${best.track} · ${best.session_type}` : "—"} · Global Ranking: ${ranking ? `P${ranking.rank} · ${ranking.result.track} · ${ranking.result.session_type}` : "—"} · Submitted Results: ${stats.submitted} · Leaderboard Appearances (top 100): ${stats.appearances}`;
+    } catch (error) {
+      status.textContent = `Community statistics unavailable: ${error.message}`;
+    }
   }
 
   persistSeasonRecord() {
@@ -1093,7 +1187,7 @@ class PitWallConsole {
     main.classList.remove("pit-wall-weekend-display");
     main.innerHTML = `<form class="pit-wall-player-setup" aria-label="Create Player Profile">
       <h4>Create Player Profile</h4>
-      <p>Your identity as team principal and race engineer.</p>
+      <p>Eligible results and your profile name are submitted publicly and unverified.</p>
       <label>Player Name <input name="playerName" maxlength="40" autocomplete="nickname" required></label>
       <label>Nationality <select name="nationality">${nationalityOptions()}</select></label>
       <p class="pit-wall-player-setup-feedback" role="status" aria-live="polite"></p>
@@ -1917,13 +2011,8 @@ class PitWallConsole {
           : review ? `<button type="button" class="pit-wall-discovery-action" data-action="continue-review">${this.isRace() || this.isQualifying() ? "Continue" : enoughData ? "Choose Engineering Discovery" : "Continue to Next Session"}</button>`
             : `${state.rerollsRemaining ? `<button type="button" class="pit-wall-discovery-action" data-action="reroll-discoveries">Reroll all (${state.rerollsRemaining})</button>` : ""}
               ${state.replacementsRemaining ? `<button type="button" class="pit-wall-discovery-action" data-action="replace-discovery" aria-pressed="${state.replacementMode}">Reroll one (${state.replacementsRemaining})</button>` : ""}`;
-        const cloudResult = !complete && this.lastCloudResult?.track === state.weekend.track
-          && this.lastCloudResult.session_type === state.weekend.sessions[state.sessionIndex] ? this.lastCloudResult : null;
         content.innerHTML = `<div class="pit-wall-command-controls"><div class="pit-wall-command-operations">
-          <div class="pit-wall-command-actions">${cloudResult ? '<span class="pit-wall-cloud-submit-feedback" role="status" aria-live="polite"></span>' : ""}${action}${cloudResult ? '<button type="button" class="pit-wall-discovery-action" data-action="submit-result">Submit Result</button>' : ""}</div></div></div>`;
-        content.querySelector('[data-action="submit-result"]')?.addEventListener("click", (event) => {
-          this.submitCloudResult(event.currentTarget, content.querySelector(".pit-wall-cloud-submit-feedback"), cloudResult);
-        });
+          <div class="pit-wall-command-actions">${action}</div></div></div>`;
         content.querySelector('[data-action="next-round"]')?.addEventListener("click", () => {
           if (this.weekendState !== state || state.phase !== "complete") return;
           this.currentRoundIndex += 1;
@@ -2800,6 +2889,11 @@ class PitWallConsole {
     if (state.phase !== "running" || (this.hasSessionRoute() && !this.routeMarker)) return;
     if (this.isTimedSession() && this.sessionTimer != null) this.syncPracticeClock();
     this.clearSessionTimer();
+    const playerRaceEntry = this.isRace() ? state.race.entries.find((entry) => entry.player) : null;
+    const cloudEligible = this.isRace()
+      ? state.race.started && (playerRaceEntry.retired || playerRaceEntry.finishedAt !== null)
+      : this.isQualifying() && !state.practice.terminated && state.practice.elapsed >= state.practice.duration;
+    let cloudError = null;
     if (this.isRace() && !state.race.finished) {
       const player = state.race.entries.find((entry) => entry.player);
       if (player.finishedAt === null) retireRaceEntry(state.race, player, "Session ended early");
@@ -2870,10 +2964,13 @@ class PitWallConsole {
       }
       if (this.isRace() || this.isQualifying()) {
         this.lastCloudResult = null;
-        try {
-          this.lastCloudResult = this.captureCloudResult();
-        } catch (error) {
-          this.showSaveError("Could not prepare cloud result", error);
+        if (cloudEligible) {
+          try {
+            const result = this.captureCloudResult();
+            if (this.isRace() || (result.fastest_lap_ms !== null && result.finishing_position !== null)) this.lastCloudResult = result;
+          } catch (error) {
+            cloudError = error;
+          }
         }
       }
       state.phase = "review";
@@ -2882,6 +2979,15 @@ class PitWallConsole {
       }
       this.renderSession();
       this.saveCareer();
+      if (cloudError) this.showSaveError("Could not prepare cloud result", cloudError);
+      if (this.lastCloudResult) {
+        try {
+          queueResult(this.careerStorage(), this.cloudConfig(), this.lastCloudResult);
+          this.flushCloudQueue();
+        } catch (error) {
+          this.showSaveError("Could not queue community result", error);
+        }
+      }
       this.rootElement.querySelector("#pit-wall-review-title").focus();
       return;
     }

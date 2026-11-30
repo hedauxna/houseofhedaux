@@ -23,6 +23,7 @@ create table if not exists public.pit_wall_results (
   championship_position integer check (championship_position > 0),
   retired boolean not null,
   completed_at timestamptz not null,
+  submitted_at timestamptz not null default now(),
   check ((starting_tyre is null) = (starting_fuel is null))
 );
 

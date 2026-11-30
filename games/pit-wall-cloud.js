@@ -1,5 +1,10 @@
 const CONFIG_KEY = "pit-wall-supabase-config-v1";
+const QUEUE_PREFIX = "pit-wall-pending-result-v1:";
 const RESULT_TABLE = "pit_wall_results";
+const INSTALLATION_CONFIG = {
+  url: "https://axtfuxedkejcvcvpvxml.supabase.co",
+  key: "sb_publishable_LHEaPe7ORwJpL4zyavm0Zw_VowZ1Nd9",
+};
 export const RESULT_SCHEMA_VERSION = 1;
 export const RESULT_SESSIONS = ["Sprint Qualifying", "Sprint Race", "Qualifying", "Grand Prix"];
 
@@ -29,9 +34,35 @@ function validateConfig(config) {
   return { url: url.origin, key };
 }
 
-export function readCloudConfig(storage) {
+export function readCloudConfig(storage, developer = false) {
+  if (!developer) return validateConfig(INSTALLATION_CONFIG);
   const raw = storage.getItem(CONFIG_KEY);
-  return raw === null ? null : validateConfig(JSON.parse(raw));
+  return raw === null ? validateConfig(INSTALLATION_CONFIG) : validateConfig(JSON.parse(raw));
+}
+
+export function queueResult(storage, config, result) {
+  if (!validCloudResult(result)) throw new Error("Cannot queue an invalid result.");
+  const url = validateConfig(config).url;
+  storage.setItem(`${QUEUE_PREFIX}${result.result_id}`, JSON.stringify({ url, result }));
+}
+
+export function pendingResults(storage, config) {
+  const url = validateConfig(config).url;
+  if (!Number.isInteger(storage.length) || typeof storage.key !== "function") throw new Error("Result queue storage is unavailable.");
+  const results = [];
+  for (let index = 0; index < storage.length; index += 1) {
+    const key = storage.key(index);
+    if (!key?.startsWith(QUEUE_PREFIX)) continue;
+    const item = JSON.parse(storage.getItem(key));
+    if (!item || typeof item.url !== "string" || !validCloudResult(item.result)
+      || key !== `${QUEUE_PREFIX}${item.result.result_id}`) throw new Error("A queued result is invalid; it has not been removed.");
+    if (item.url === url) results.push(item.result);
+  }
+  return results;
+}
+
+export function removeQueuedResult(storage, result) {
+  storage.removeItem(`${QUEUE_PREFIX}${result.result_id}`);
 }
 
 export function saveCloudConfig(storage, url, key) {
@@ -96,25 +127,101 @@ export async function submitResult(config, result, fetcher = fetch) {
   });
 }
 
-export async function fetchLeaderboard(config, filters, fetcher = fetch) {
-  const params = new URLSearchParams({ select: "*", schema_version: `eq.${RESULT_SCHEMA_VERSION}`, limit: "100" });
-  if (filters.track) params.set("track", `eq.${filters.track}`);
-  if (filters.session && !RESULT_SESSIONS.includes(filters.session)) throw new Error("Invalid session filter.");
-  if (filters.session) params.set("session_type", `eq.${filters.session}`);
+function leaderboardParams(filters) {
+  if (!filters.track || !RESULT_SESSIONS.includes(filters.session)) throw new Error("Select a track and session.");
+  const params = new URLSearchParams({ select: "*", schema_version: `eq.${RESULT_SCHEMA_VERSION}`,
+    standard_balance: "eq.true", track: `eq.${filters.track}`, session_type: `eq.${filters.session}` });
   for (const [field, label, min, max] of [
     ["generator_version", "Generator Version", 1, 2147483647], ["balance_version", "Balance Version", 1, 2147483647],
     ["track_pack_version", "Track Pack Version", 1, 2147483647], ["weather_seed", "Weather Seed", 0, 0xffffffff],
   ]) {
     const value = filters[field];
-    if (value !== "" && value != null) {
-      if (!/^\d+$/.test(String(value)) || Number(value) < min || Number(value) > max) throw new Error(`Invalid ${label} filter.`);
-      params.set(field, `eq.${value}`);
-    }
+    if (value === "" || value == null || !/^\d+$/.test(String(value))
+      || Number(value) < min || Number(value) > max) throw new Error(`Select a valid ${label}.`);
+    params.set(field, `eq.${value}`);
   }
   const race = ["Sprint Race", "Grand Prix"].includes(filters.session);
-  params.set("order", `${race ? "race_time_ms" : "fastest_lap_ms"}.asc.nullslast,completed_at.asc,result_id.asc`);
+  const metric = race ? "race_time_ms" : "fastest_lap_ms";
+  params.set(metric, "not.is.null");
+  if (race) params.set("retired", "eq.false");
+  params.set("order", `${metric}.asc,completed_at.asc,result_id.asc`);
+  return params;
+}
+
+async function resultPage(config, params, offset, fetcher) {
+  params.set("limit", "1000");
+  params.set("offset", String(offset));
   const response = await request(config, fetcher, `?${params}`);
   const rows = await response.json();
   if (!Array.isArray(rows) || !rows.every(validCloudResult)) throw new Error("Supabase returned invalid result data.");
   return rows;
+}
+
+export async function fetchLeaderboard(config, filters, fetcher = fetch) {
+  if (filters.nationality && !/^[A-Z]{2}$/.test(filters.nationality)) throw new Error("Invalid nationality filter.");
+  const params = leaderboardParams(filters);
+  const matches = [];
+  let offset = 0;
+  while (matches.length < 100) {
+    const rows = await resultPage(config, params, offset, fetcher);
+    if (!rows.length) break;
+    for (const [index, result] of rows.entries()) {
+      if (!filters.nationality || result.nationality === filters.nationality) {
+        matches.push({ ...result, leaderboard_position: offset + index + 1 });
+        if (matches.length === 100) break;
+      }
+    }
+    offset += rows.length;
+  }
+  return matches;
+}
+
+export async function fetchProfileStats(config, playerId, fetcher = fetch) {
+  if (!/^[0-9a-f-]{36}$/i.test(playerId)) throw new Error("Invalid player ID.");
+  const params = new URLSearchParams({ select: "*", player_id: `eq.${playerId}`, order: "result_id.asc" });
+  const results = [];
+  for (let offset = 0; ; ) {
+    const page = await resultPage(config, params, offset, fetcher);
+    results.push(...page);
+    if (!page.length) break;
+    offset += page.length;
+  }
+  const eligible = results.filter((result) => result.standard_balance && (["Sprint Race", "Grand Prix"].includes(result.session_type)
+    ? !result.retired && result.race_time_ms !== null : result.fastest_lap_ms !== null));
+  let bestRank = null;
+  let appearances = 0;
+  let next = 0;
+  async function worker() {
+    while (next < eligible.length) {
+      const result = eligible[next++];
+      const filters = { track: result.track, session: result.session_type, generator_version: result.generator_version,
+        balance_version: result.balance_version, track_pack_version: result.track_pack_version, weather_seed: result.weather_seed };
+      const query = leaderboardParams(filters);
+      const metric = ["Sprint Race", "Grand Prix"].includes(result.session_type) ? "race_time_ms" : "fastest_lap_ms";
+      const value = result[metric];
+      query.set("or", `(${metric}.lt.${value},and(${metric}.eq.${value},completed_at.lt.${result.completed_at}),and(${metric}.eq.${value},completed_at.eq.${result.completed_at},result_id.lt.${result.result_id}))`);
+      query.set("select", "result_id");
+      query.set("limit", "1");
+      const response = await request(config, fetcher, `?${query}`, { method: "HEAD", headers: { Prefer: "count=exact" } });
+      const count = response.headers.get("content-range")?.match(/\/(\d+)$/);
+      if (!count) throw new Error("Supabase did not return a leaderboard count.");
+      const rank = Number(count[1]) + 1;
+      if (rank <= 100) appearances += 1;
+      if (!bestRank || rank < bestRank.rank) bestRank = { rank, result };
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, eligible.length) }, () => worker()));
+  const finishes = results.filter((result) => !result.retired && result.finishing_position !== null)
+    .sort((a, b) => a.finishing_position - b.finishing_position || b.completed_at.localeCompare(a.completed_at));
+  return { submitted: results.length, appearances, bestRank, bestResult: finishes[0] || null };
+}
+
+export async function fetchCloudDiagnostics(config, fetcher = fetch) {
+  const count = await request(config, fetcher, "?select=result_id&limit=1", { method: "HEAD", headers: { Prefer: "count=exact" } });
+  const match = count.headers.get("content-range")?.match(/\/(\d+)$/);
+  if (!match) throw new Error("Supabase did not return a database count.");
+  const response = await request(config, fetcher, "?select=player_name,track,session_type,submitted_at&order=submitted_at.desc.nullslast&limit=1");
+  const rows = await response.json();
+  if (!Array.isArray(rows)) throw new Error("Supabase returned invalid diagnostic data.");
+  return { total: Number(match[1]), latest: rows[0] || null };
 }

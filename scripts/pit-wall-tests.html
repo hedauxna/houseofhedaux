@@ -6,25 +6,38 @@
   <pre id="results">Running...</pre>
   <div id="fixture" hidden></div>
   <script type="module">
-    import { PitWallConsole, drawDiscovery } from "../games/pit-wall.js";
+    import { PitWallConsole as AppConsole, drawDiscovery } from "../games/pit-wall.js";
     import { mountRouteMarker } from "../games/route-marker.js";
     import { createBalance } from "../games/pit-wall-balance.js";
     import { createPracticeClassification, advancePracticeClassification, practiceClassification, practiceTyres } from "../games/practice-classification.js";
     import { createSprintRace, advanceSprintRace, sprintClassification, SPRINT_POINTS, GRAND_PRIX_POINTS } from "../games/sprint-race.js";
     import { advanceWeather, createSessionWeather, forecastMoisture, trackCondition, tyreWeatherPenalty, weatherEvent, weatherTyreChoices } from "../games/pit-wall-weather.js";
-    import { readCloudConfig, saveCloudConfig, submitResult, fetchLeaderboard, validCloudResult } from "../games/pit-wall-cloud.js";
+    import { readCloudConfig, saveCloudConfig, submitResult, fetchLeaderboard, fetchProfileStats,
+      queueResult, pendingResults, validCloudResult } from "../games/pit-wall-cloud.js";
     import { PRACTICE_DURATION, SPRINT_QUALIFYING_DURATION, createPracticeSession, advancePracticeSession, formatLapTime,
       fuelPerLap, setDriverMode, callToPit, parkPracticeSession, sendPracticeOut, engineCondition,
       engineFailureRisk, timeToTyreEvent } from "../games/practice-session.js";
 
     const results = document.querySelector("#results");
     const root = document.querySelector("#fixture");
+    const consoleFixture = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+      <base href="${new URL("../", location.href).href}"><link rel="stylesheet" href="games/pit-wall.css"></head>
+      <body class="pit-wall-app"><div class="pit-wall-container" data-pit-wall-root></div></body></html>`;
+    const isolatedCloud = async (url, options) => options.method === "POST"
+      ? new Response(null, { status: 201 })
+      : options.method === "HEAD" ? new Response(null, { status: 200, headers: { "content-range": "*/0" } })
+        : new Response("[]", { status: 200 });
+    class PitWallConsole extends AppConsole {
+      constructor(element, storage) { super(element, storage, isolatedCloud); }
+    }
     const memoryStorage = () => {
       const values = new Map();
       return {
         getItem: (key) => values.has(key) ? values.get(key) : null,
         setItem: (key, value) => values.set(key, String(value)),
         removeItem: (key) => values.delete(key),
+        get length() { return values.size; },
+        key: (index) => [...values.keys()][index] ?? null,
       };
     };
     const assert = (condition, message) => {
@@ -40,7 +53,8 @@
     try {
       const cloudStorage = memoryStorage();
       const config = saveCloudConfig(cloudStorage, "https://example.supabase.co", "sb_publishable_test");
-      assert(readCloudConfig(cloudStorage).url === config.url, "Cloud configuration must persist separately");
+      assert(readCloudConfig(cloudStorage, true).url === config.url
+        && readCloudConfig(cloudStorage).url !== config.url, "Cloud override must apply only in developer mode");
       for (const [url, key] of [
         ["http://example.supabase.co", "anon"], ["https://user:pass@example.supabase.co", "anon"],
         ["https://example.supabase.co", "sb_secret_test"],
@@ -63,7 +77,7 @@
       const mockCloud = async (url, options) => {
         cloudRequests.push({ url: new URL(url), options });
         return options.method === "POST" ? new Response(null, { status: 201 })
-          : new Response(JSON.stringify([cloudExample]), { status: 200 });
+          : new Response(JSON.stringify(new URL(url).searchParams.get("offset") === "0" ? [cloudExample] : []), { status: 200 });
       };
       await submitResult(config, cloudExample, mockCloud);
       await submitResult(config, cloudExample, mockCloud);
@@ -85,20 +99,91 @@
       const legacyKey = `header.${btoa(JSON.stringify({ role: "anon" }))}.signature`;
       const legacyConfig = saveCloudConfig(memoryStorage(), config.url, legacyKey);
       await submitResult(legacyConfig, cloudExample, mockCloud);
-      assert(cloudRequests[3].options.headers.Authorization === `Bearer ${legacyKey}`,
+      assert(cloudRequests.at(-1).options.headers.Authorization === `Bearer ${legacyKey}`,
         "Legacy anon JWTs must be sent as bearer tokens");
       for (const failing of [
         () => submitResult(config, cloudExample, async () => { throw new Error("Offline"); }),
-        () => fetchLeaderboard(config, {}, async () => new Response(null, { status: 403 })),
+        () => fetchLeaderboard(config, filters, async () => new Response(null, { status: 403 })),
         () => fetchLeaderboard(config, { weather_seed: "-1" }, mockCloud),
-        () => fetchLeaderboard(config, {}, async () => new Response("{}", { status: 200 })),
+        () => fetchLeaderboard(config, filters, async () => new Response("{}", { status: 200 })),
       ]) {
         let rejected = false;
         try { await failing(); } catch (error) { rejected = true; }
         assert(rejected, "Offline, HTTP, filter and invalid response errors must be reported");
       }
       saveCloudConfig(cloudStorage, "", "");
-      assert(readCloudConfig(cloudStorage) === null, "Clearing cloud settings must disconnect");
+      assert(readCloudConfig(cloudStorage, true).url === readCloudConfig(cloudStorage).url,
+        "Clearing the override must restore installation configuration");
+      {
+        const second = { ...cloudExample, result_id: "00000000-0000-4000-8000-000000000003",
+          nationality: "AU", race_time_ms: cloudExample.race_time_ms + 1000 };
+        const pagedCloud = async (url) => new Response(JSON.stringify(
+          Number(new URL(url).searchParams.get("offset")) === 0 ? [cloudExample, second] : []), { status: 200 });
+        const ranked = await fetchLeaderboard(config, { ...filters, nationality: "AU" }, pagedCloud);
+        assert(ranked.length === 1 && ranked[0].leaderboard_position === 2,
+          "Nationality filtering must preserve the overall compatible-cohort rank");
+        const manyCloud = async (url) => new Response(JSON.stringify(
+          Number(new URL(url).searchParams.get("offset")) === 0 ? Array(1000).fill(cloudExample)
+            : Number(new URL(url).searchParams.get("offset")) === 1000 ? [second] : []), { status: 200 });
+        const later = await fetchLeaderboard(config, { ...filters, nationality: "AU" }, manyCloud);
+        assert(later.length === 1 && later[0].leaderboard_position === 1001,
+          "Nationality filtering must preserve ranks across database pages");
+        const profileCloud = async (url, options) => {
+          if (options.method === "HEAD") return new Response(null, { status: 200, headers: { "content-range": "0-0/1" } });
+          return new Response(JSON.stringify(Number(new URL(url).searchParams.get("offset")) === 0
+            ? [cloudExample, { ...second, retired: true, race_time_ms: null }] : []), { status: 200 });
+        };
+        const stats = await fetchProfileStats(config, cloudExample.player_id, profileCloud);
+        assert(stats.submitted === 2 && stats.appearances === 1 && stats.bestRank.rank === 2
+          && stats.bestResult.result_id === cloudExample.result_id,
+        "Profile totals must count submissions, but exclude DNFs from pace rankings and best finishes");
+      }
+      {
+        const storage = memoryStorage();
+        const queueRoot = document.createElement("div");
+        document.body.append(queueRoot);
+        const game = new PitWallConsole(queueRoot, storage);
+        game.mount();
+        const installation = game.cloudConfig();
+        let attempts = 0;
+        game.cloudFetch = async () => { attempts += 1; throw new Error("Offline test"); };
+        queueResult(storage, installation, cloudExample);
+        await game.flushCloudQueue();
+        assert(attempts === 1 && pendingResults(storage, installation).length === 1
+          && queueRoot.querySelector(".pit-wall-save-feedback").textContent.includes("pending"),
+        "Offline submission must retain the result and report the failure");
+        assert(pendingResults(storage, config).length === 0, "Queued results must stay with their destination project");
+        game.cloudFetch = async (url, options) => {
+          attempts += 1;
+          assert(JSON.parse(options.body).result_id === cloudExample.result_id, "Retries must preserve the result ID");
+          return new Response(null, { status: 201 });
+        };
+        window.dispatchEvent(new Event("online"));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert(attempts === 2 && pendingResults(storage, installation).length === 0,
+          "Online retry must remove only the submitted queued result");
+        queueResult(storage, installation, cloudExample);
+        const reopened = new PitWallConsole(queueRoot, storage);
+        reopened.mount();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert(pendingResults(storage, installation).length === 0, "Startup must retry saved submissions");
+        assert(!queueRoot.querySelector(".pit-wall-cloud-settings form")
+          && !queueRoot.querySelector("[data-cloud-total]"), "Cloud overrides and diagnostics must be developer-only");
+        reopened.playerProfile = { id: cloudExample.player_id };
+        reopened.cloudFetch = async (url) => new Response(JSON.stringify(
+          Number(new URL(url).searchParams.get("offset")) === 0 ? [cloudExample] : []), { status: 200 });
+        reopened.openCommunity();
+        for (let index = 0; index < 100 && !queueRoot.querySelector(".pit-wall-leaderboard tbody tr"); index += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        const row = queueRoot.querySelector(".pit-wall-leaderboard tbody tr");
+        assert(row?.classList.contains("is-player") && row.textContent.includes(cloudExample.player_name)
+          && !row.querySelector("img") && queueRoot.querySelector("[data-leaderboard-versions]").textContent.includes("Weather Seed")
+          && row.cells.length === 8,
+        "Community must highlight the local player, display cohort details, and render public names as text");
+        queueRoot.querySelector(".pit-wall-leaderboard").close();
+        queueRoot.remove();
+      }
 
       const identityBalance = createBalance();
       const identityDriver = { name: "Aria Vale", strengths: [], weakness: "None" };
@@ -1276,6 +1361,9 @@
       let rejectCareerWrite = true;
       const interruptedStorage = {
         getItem: (key) => retryStorage.getItem(key),
+        get length() { return retryStorage.length; },
+        key: (index) => retryStorage.key(index),
+        removeItem: (key) => retryStorage.removeItem(key),
         setItem: (key, value) => {
           if (key === "pit-wall-career-v1" && rejectCareerWrite) throw new Error("Checkpoint write failed");
           retryStorage.setItem(key, value);
@@ -1633,54 +1721,8 @@
           && Object.entries(fastGame.engines).filter(([name]) => name !== fastGame.driver.name)
             .reduce((sum, [, engine]) => sum + engine.distance, 0) > aiDistance,
         "Fast-forward must preserve the player and continue AI engine mileage");
-        if (sessionIndex > 0) {
-          const result = fastGame.lastCloudResult;
-          assert(validCloudResult(result) && result.session_type === state.weekend.sessions[sessionIndex]
-            && result.weather_seed === state.weekend.weatherEvent.seed && result.player_id === fastGame.playerProfile.id
-            && result.driver === fastGame.driver.name && result.team === fastGame.team.name
-            && result.standard_balance === false && fastRoot.querySelector('[data-action="submit-result"]')
-            && JSON.parse(fastStorage.getItem("pit-wall-career-v1")).cloudResult.result_id === result.result_id,
-          "Each qualifying and race session must expose and persist its actual versioned result");
-          if (isRace) {
-            assert(result.retired && result.race_time_ms === null && result.pit_stops === state.raceResult.pitStops
-              && result.starting_tyre === "Medium" && result.starting_fuel === 100,
-            "Race submission must preserve its starting setup, pit stops and DNF without a fabricated time");
-          } else {
-            assert(result.starting_tyre === "Hard" && result.starting_fuel === 22.5 && result.pit_stops === null,
-              "Qualifying submission must retain the first actual stint, not subsequent setup choices");
-          }
-          if (sessionIndex === 1) {
-            saveCloudConfig(fastStorage, config.url, config.key);
-            const oldFetch = window.fetch;
-            try {
-              window.fetch = mockCloud;
-              fastRoot.querySelector('[data-action="submit-result"]').click();
-              await new Promise((resolve) => setTimeout(resolve, 0));
-              assert(fastRoot.querySelector(".pit-wall-cloud-submit-feedback").textContent.includes("submitted"),
-                "Submitting a result must show success feedback");
-              fastRoot.querySelector('[data-action="settings"]').click();
-              fastRoot.querySelector('[data-action="leaderboard"]').click();
-              fastRoot.querySelector(".pit-wall-leaderboard form").requestSubmit();
-              await new Promise((resolve) => setTimeout(resolve, 0));
-              const leaderboard = fastRoot.querySelector(".pit-wall-leaderboard tbody");
-              assert(leaderboard.textContent.includes(cloudExample.player_name) && !leaderboard.querySelector("img"),
-                "Cloud-supplied names must render as text, never HTML");
-            } finally {
-              window.fetch = oldFetch;
-            }
-            const reloadedRoot = document.createElement("div");
-            document.body.append(reloadedRoot);
-            const reloaded = new PitWallConsole(reloadedRoot, fastStorage);
-            reloaded.mount();
-            reloadedRoot.querySelector('[data-action="continue-game"]').click();
-            assert(reloaded.lastCloudResult.result_id === result.result_id
-              && reloadedRoot.querySelector('[data-action="submit-result"]'),
-            "Reloading a session result must retain its submission ID and retry action");
-            reloaded.clearSessionTimer();
-            reloaded.clearRouteMarker();
-            reloadedRoot.remove();
-          }
-        }
+        assert(!fastGame.lastCloudResult && pendingResults(fastStorage, fastGame.cloudConfig()).length === 0,
+          "Practice and early-abandoned qualifying or races must not produce cloud results");
         if (isRace) {
           const results = sprintClassification(state.race);
           const playerEntry = results.find((entry) => entry.player);
@@ -1721,6 +1763,38 @@
         fastGame.clearRouteMarker();
         fastRoot.remove();
       }
+      for (const sessionIndex of [1, 3]) {
+        const storage = memoryStorage();
+        storage.setItem("pit-wall-career-v1", careerStorage.getItem("pit-wall-career-v1"));
+        const element = document.createElement("div");
+        document.body.append(element);
+        const game = new PitWallConsole(element, storage);
+        game.mount();
+        element.querySelector('[data-action="continue-game"]').click();
+        for (let index = 0; index < sessionIndex; index += 1) game.skipSession();
+        element.querySelector('[data-action="start-session"]').click();
+        await waitForMarker(element);
+        game.clearSessionTimer();
+        const state = game.weekendState;
+        state.practice.random = () => .5;
+        element.querySelector('[data-action="send-out"]').click();
+        advancePracticeSession(state.practice, 400000);
+        advancePracticeClassification(state.classification, 400000);
+        state.practice.elapsed = state.practice.duration;
+        let submitted = null;
+        game.cloudFetch = async (url, options) => {
+          submitted = JSON.parse(options.body);
+          return new Response(null, { status: 201 });
+        };
+        game.completeSession();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert(validCloudResult(submitted) && submitted.result_id === game.lastCloudResult.result_id
+          && submitted.session_type === state.weekend.sessions[sessionIndex]
+          && pendingResults(storage, game.cloudConfig()).length === 0,
+        "Completed qualifying with a timed lap must upload automatically");
+        game.clearRouteMarker();
+        element.remove();
+      }
       {
         const noLapStorage = memoryStorage();
         noLapStorage.setItem("pit-wall-career-v1", careerStorage.getItem("pit-wall-career-v1"));
@@ -1733,11 +1807,10 @@
         noLapRoot.querySelector('[data-action="start-session"]').click();
         await waitForMarker(noLapRoot);
         noLapGame.clearSessionTimer();
+        noLapGame.weekendState.practice.elapsed = noLapGame.weekendState.practice.duration;
         noLapGame.completeSession();
         const result = noLapGame.lastCloudResult;
-        assert(validCloudResult(result) && result.starting_tyre === null && result.starting_fuel === null
-          && result.fastest_lap_ms === null && result.finishing_position === null,
-        "Qualifying without a stint or timed lap must not fabricate a setup, lap or position");
+        assert(result === null, "Qualifying without a completed session and timed lap must not submit");
         noLapGame.clearRouteMarker();
         noLapRoot.remove();
       }
@@ -1774,6 +1847,9 @@
           distance: player.session.engine.distance, laps: player.session.completedLaps });
         retiredGame.balance.identity.baseFailurePerLap = 0;
         retiredRoot.querySelector('[data-action="complete-session"]').click();
+        assert(validCloudResult(retiredGame.lastCloudResult) && retiredGame.lastCloudResult.retired
+          && retiredGame.lastCloudResult.race_time_ms === null,
+        "A genuine race retirement must produce a valid automatic submission");
         assert(state.phase === "review" && state.race.finished && player.retired && player.points === 0
           && state.race.entries.every((entry) => entry.retired || entry.finishedAt !== null)
           && JSON.stringify({ wear: player.session.tyreWear, fuel: player.session.fuel,
@@ -3215,7 +3291,7 @@
 
       const frame = document.createElement("iframe");
       frame.style.cssText = "position:fixed;left:-10000px;top:0;width:568px;height:320px;border:0";
-      frame.src = "../pit-wall.html";
+      frame.srcdoc = consoleFixture;
       await new Promise((resolve, reject) => {
         frame.onload = resolve;
         frame.onerror = () => reject(new Error("Could not load the console layout"));
@@ -3223,10 +3299,6 @@
       });
       const doc = frame.contentDocument;
       const frameRoot = doc.querySelector("[data-pit-wall-root]");
-      for (let i = 0; i < 100 && !frameRoot.querySelector('[data-action="new-game"]'); i += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      assert(frameRoot.querySelector('[data-action="new-game"]'), "Console did not load");
       const originalUrl = frame.contentWindow.location.href;
       const layoutGame = new PitWallConsole(frameRoot, memoryStorage());
       layoutGame.balance.identity.baseFailurePerLap = 0;
@@ -4479,8 +4551,6 @@
       layoutGame.weekendState.timerStartedAt -= 10000000;
       layoutGame.syncPracticeClock();
       layoutGame.completeSession();
-      frameRoot.querySelector('[data-action="submit-result"]').click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
       for (const [width, height] of [[568, 320], [844, 390], [1440, 900]]) {
         frame.style.width = `${width}px`;
         frame.style.height = `${height}px`;
@@ -4488,10 +4558,10 @@
         const review = frameRoot.querySelector(".pit-wall-session-review");
         const classification = frameRoot.querySelector(".pit-wall-classification");
         const command = frameRoot.querySelector(".pit-wall-panel-bottom");
-        assert([...command.querySelectorAll('[data-action="continue-review"], [data-action="submit-result"], .pit-wall-cloud-submit-feedback')]
+        assert([...command.querySelectorAll('[data-action="continue-review"]')]
           .every((item) => within(item, command) && item.scrollWidth <= item.clientWidth + 1
             && item.scrollHeight <= item.clientHeight + 1),
-        `Submission controls and feedback must fit the Command Centre at ${width}x${height}`);
+        `Review controls must fit the Command Centre at ${width}x${height}`);
         assert(within(review, frameRoot.querySelector(".pit-wall-track-display"))
           && [...review.querySelectorAll("h4, dt, dd, p, button")].every((item) => within(item, review)
             && item.scrollWidth <= item.clientWidth + 1 && item.scrollHeight <= item.clientHeight + 1)
@@ -4601,7 +4671,7 @@
 
       const debugFrame = document.createElement("iframe");
       debugFrame.style.cssText = "position:fixed;left:-10000px;top:0;width:844px;height:390px;border:0";
-      debugFrame.src = "../pit-wall.html?pitWallDebug=1";
+      debugFrame.srcdoc = consoleFixture;
       await new Promise((resolve, reject) => {
         debugFrame.onload = resolve;
         debugFrame.onerror = () => reject(new Error("Could not load route debug console"));
@@ -4610,6 +4680,7 @@
       const debugDoc = debugFrame.contentDocument;
       const debugRoot = debugDoc.querySelector("[data-pit-wall-root]");
       const debugGame = new PitWallConsole(debugRoot, memoryStorage());
+      debugGame.routeDebugEnabled = true;
       debugGame.balance.identity.baseFailurePerLap = 0;
       debugGame.balance.identity.wornEngineFailurePerLap = 0;
       debugGame.balance.driverTraits["New Driver Trait"] = 125;
@@ -4620,6 +4691,18 @@
       debugGame.balance.discoveries.statPoints["new-upgrade"] = 2;
       debugGame.balance.newFuelModel = { rate: 3, enabled: true, description: "<prototype>", curve: [1, 2] };
       debugGame.mount();
+      assert(debugRoot.querySelector(".pit-wall-cloud-settings form")
+        && debugRoot.querySelector("[data-cloud-total]"), "Developer mode must expose overrides and diagnostics");
+      debugGame.cloudFetch = async (url, options) => options.method === "HEAD"
+        ? new Response(null, { status: 200, headers: { "content-range": "0-0/12" } })
+        : new Response(JSON.stringify([{ player_name: "Test", track: "Bahrain", session_type: "Grand Prix",
+          submitted_at: "2027-01-01T00:00:00Z" }]), { status: 200 });
+      await debugGame.loadCloudDiagnostics();
+      assert(debugRoot.querySelector("[data-cloud-total]").textContent === "12"
+        && debugRoot.querySelector("[data-cloud-latest]").textContent.includes("Bahrain")
+        && debugRoot.querySelector("[data-cloud-connection]").textContent === "Connected",
+      "Developer diagnostics must display the database count, latest submission and connection status");
+      debugGame.cloudFetch = isolatedCloud;
       debugGame.savePlayerProfile("Debug Tester", "GB");
       const balanceToggle = debugRoot.querySelector('[data-action="balance-toggle"]');
       const balancePanel = debugRoot.querySelector("#pit-wall-balance-panel");
@@ -5338,13 +5421,20 @@
           debugGame.syncPracticeClock();
           assert(state.race.finished && debugRoot.querySelectorAll(".pit-wall-classification-row").length === 10,
             "Australian race simulation must finish with a full classification");
+          let uploaded = null;
+          debugGame.cloudFetch = async (url, options) => {
+            uploaded = JSON.parse(options.body);
+            return new Response(null, { status: 201 });
+          };
           debugGame.completeSession();
+          await new Promise((resolve) => setTimeout(resolve, 0));
           assert(state.phase === "review" && debugGame.championship.reduce((sum, racer) => sum + racer.points, 0) > pointsBefore,
             "Australian race completion must update championship points");
           const submittedPlayer = state.race.entries.find((racer) => racer.player);
           assert(debugGame.lastCloudResult.race_time_ms === (submittedPlayer.finishedAt === null ? null : Math.round(submittedPlayer.finishedAt))
-            && debugGame.lastCloudResult.retired === submittedPlayer.retired,
-          "A completed race result must preserve the player's actual finishing time or retirement");
+            && debugGame.lastCloudResult.retired === submittedPlayer.retired
+            && uploaded?.result_id === debugGame.lastCloudResult.result_id,
+          "A completed race must automatically upload the player's actual finishing time or retirement");
         } else {
           const player = debugRoot.querySelector(".pit-wall-moving-driver");
           assert(player.style.display === "none", "Australian timed sessions must start with the player in the garage");
