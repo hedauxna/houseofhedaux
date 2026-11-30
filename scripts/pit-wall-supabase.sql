@@ -18,6 +18,7 @@ create table if not exists public.pit_wall_results (
   starting_fuel double precision check (starting_fuel between 0.1 and 100),
   pit_stops integer check (pit_stops >= 0),
   fastest_lap_ms bigint check (fastest_lap_ms > 0),
+  weekend_best_lap_ms bigint check (weekend_best_lap_ms > 0),
   race_time_ms bigint check (race_time_ms > 0),
   finishing_position integer check (finishing_position > 0),
   championship_position integer check (championship_position > 0),

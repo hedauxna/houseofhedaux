@@ -244,13 +244,18 @@
     .pit-wall-cloud-settings { border-top: 1px solid rgba(215, 189, 133, .4); margin-top: 14px; padding-top: 10px; }
     .pit-wall-cloud-settings h4 { margin-bottom: 6px; }
     .pit-wall-cloud-settings button { margin: 5px 4px 0 0; }
-    .pit-wall-cloud-submit-feedback { min-width: 0; max-width: 28em; font-size: 10px; line-height: 1.1; text-align: right; }
     .pit-wall-leaderboard-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; align-items: end; }
     .pit-wall-leaderboard-filters label { display: grid; gap: 2px; }
     .pit-wall-leaderboard-filters input, .pit-wall-leaderboard-filters select { min-width: 0; width: 100%; padding: 4px; color: #031a34; }
-    .pit-wall-leaderboard table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-    .pit-wall-leaderboard th, .pit-wall-leaderboard td { padding: 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; border-bottom: 1px solid rgba(215, 189, 133, .25); }
-    .pit-wall-leaderboard th:first-child { width: 2.5em; }
+    .pit-wall-challenge-card { margin: 8px 0; padding: 10px; border: 1px solid rgba(215, 189, 133, .4); border-radius: 6px; }
+    .pit-wall-challenge-card dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
+    .pit-wall-challenge-card dl div { display: block; }
+    .pit-wall-challenge-card dd { margin-top: 3px; font-size: 1.15em; font-weight: 700; }
+    .pit-wall-challenge-card dd.is-player { color: #f5d349; border-left: 3px solid #f5d349; padding-left: 5px; }
+    .pit-wall-matrix { margin-top: 12px; }
+    .pit-wall-matrix-scroll { overflow-x: auto; }
+    .pit-wall-matrix table { border-collapse: collapse; width: max-content; min-width: 100%; }
+    .pit-wall-matrix th, .pit-wall-matrix td { padding: 6px; text-align: left; white-space: nowrap; border-bottom: 1px solid rgba(215, 189, 133, .25); }
     .pit-wall-incident-list { padding-left: 1.4em; line-height: 1.4; }
     .pit-wall-incident-list li { margin: 5px 0; }
 
@@ -1514,7 +1519,6 @@
     .pit-wall-final-classification th:nth-last-child(-n+3),
     .pit-wall-final-classification td:nth-last-child(-n+3) { text-align: right; white-space: nowrap; }
     .pit-wall-standings tr.is-player,
-    .pit-wall-leaderboard tr.is-player,
     .pit-wall-final-classification tr.is-player {
       background: rgba(215, 189, 133, .3);
       outline: 2px solid #f5d349;

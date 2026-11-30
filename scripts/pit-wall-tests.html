@@ -12,7 +12,7 @@
     import { createPracticeClassification, advancePracticeClassification, practiceClassification, practiceTyres } from "../games/practice-classification.js";
     import { createSprintRace, advanceSprintRace, sprintClassification, SPRINT_POINTS, GRAND_PRIX_POINTS } from "../games/sprint-race.js";
     import { advanceWeather, createSessionWeather, forecastMoisture, trackCondition, tyreWeatherPenalty, weatherEvent, weatherTyreChoices } from "../games/pit-wall-weather.js";
-    import { readCloudConfig, saveCloudConfig, submitResult, fetchLeaderboard, fetchProfileStats,
+    import { readCloudConfig, saveCloudConfig, submitResult, fetchLeaderboard, fetchTrackChallenge, fetchProfileStats,
       queueResult, pendingResults, validCloudResult } from "../games/pit-wall-cloud.js";
     import { PRACTICE_DURATION, SPRINT_QUALIFYING_DURATION, createPracticeSession, advancePracticeSession, formatLapTime,
       fuelPerLap, setDriverMode, callToPit, parkPracticeSession, sendPracticeOut, engineCondition,
@@ -96,6 +96,25 @@
         && params.get("balance_version") === "eq.1" && params.get("track_pack_version") === "eq.1"
         && params.get("order").startsWith("race_time_ms.asc"),
       "All leaderboard filters and race-time ordering must reach Supabase");
+      {
+        const requests = [];
+        const practiceBest = { ...cloudExample, weekend_best_lap_ms: 85000 };
+        const challenge = await fetchTrackChallenge(config, filters, async (url) => {
+          const query = new URL(url).searchParams;
+          requests.push(query);
+          const row = query.has("weekend_best_lap_ms") ? practiceBest : cloudExample;
+          return new Response(JSON.stringify([row]), { status: 200 });
+        });
+        assert(challenge.lap.time === 85000 && challenge.race.race_time_ms === 4500000,
+          "A weekend practice lap can beat the recorded race lap");
+        assert(requests.every((query) => query.get("track") === `eq.${cloudExample.track}`
+          && query.get("weather_seed") === "eq.4294967295" && query.get("generator_version") === "eq.1"
+          && query.get("balance_version") === "eq.1" && query.get("track_pack_version") === "eq.1"
+          && query.get("standard_balance") === "eq.true")
+          && requests.find((query) => query.has("race_time_ms")).get("session_type") === "eq.Grand Prix"
+          && requests.find((query) => query.has("race_time_ms")).get("retired") === "eq.false",
+        "Challenges must compare compatible cohorts and exclude sprint and retired race times");
+      }
       const legacyKey = `header.${btoa(JSON.stringify({ role: "anon" }))}.signature`;
       const legacyConfig = saveCloudConfig(memoryStorage(), config.url, legacyKey);
       await submitResult(legacyConfig, cloudExample, mockCloud);
@@ -170,17 +189,22 @@
         assert(!queueRoot.querySelector(".pit-wall-cloud-settings form")
           && !queueRoot.querySelector("[data-cloud-total]"), "Cloud overrides and diagnostics must be developer-only");
         reopened.playerProfile = { id: cloudExample.player_id };
-        reopened.cloudFetch = async (url) => new Response(JSON.stringify(
-          Number(new URL(url).searchParams.get("offset")) === 0 ? [cloudExample] : []), { status: 200 });
+        reopened.cloudFetch = async (url) => new Response(JSON.stringify([
+          new URL(url).searchParams.has("weekend_best_lap_ms")
+            ? { ...cloudExample, weekend_best_lap_ms: 85000 } : cloudExample,
+        ]), { status: 200 });
         reopened.openCommunity();
-        for (let index = 0; index < 100 && !queueRoot.querySelector(".pit-wall-leaderboard tbody tr"); index += 1) {
+        for (let index = 0; index < 100 && !queueRoot.querySelector("[data-challenge-player]").classList.contains("is-player"); index += 1) {
           await new Promise((resolve) => setTimeout(resolve, 10));
         }
-        const row = queueRoot.querySelector(".pit-wall-leaderboard tbody tr");
-        assert(row?.classList.contains("is-player") && row.textContent.includes(cloudExample.player_name)
-          && !row.querySelector("img") && queueRoot.querySelector("[data-leaderboard-versions]").textContent.includes("Weather Seed")
-          && row.cells.length === 8,
-        "Community must highlight the local player, display cohort details, and render public names as text");
+        const holder = queueRoot.querySelector("[data-challenge-player]");
+        assert(holder.classList.contains("is-player") && holder.textContent.includes(cloudExample.player_name)
+          && !holder.querySelector("img") && !queueRoot.querySelector('[name="weather_seed"]'),
+        "Community must highlight the local player, hide advanced filters, and render public names as text");
+        queueRoot.querySelector('[data-action="show-matrix"]').click();
+        assert(queueRoot.querySelectorAll(".pit-wall-matrix thead th").length === 25
+          && queueRoot.querySelectorAll(".pit-wall-matrix tbody tr").length === 3,
+        "The matrix must show all 24 circuits and all three performance metrics");
         queueRoot.querySelector(".pit-wall-leaderboard").close();
         queueRoot.remove();
       }
@@ -1464,6 +1488,32 @@
       historyResume.saveCareer();
       assert(JSON.parse(historyStorage.getItem("pit-wall-player-profile-v1")).careerStatistics.seasonsCompleted === 1,
         "Saving a resumed season must not count completed history twice");
+      historyResume.seasonRecord.trackPerformance = Object.fromEntries(nextSeasonSave.weekends.slice(0, 23)
+        .map((id) => [id, { laps: {}, grandPrixTime: 1000000 }]));
+      historyResume.saveCareer();
+      const matrix = historyRoot.querySelector(".pit-wall-matrix");
+      historyResume.renderChallengeMatrix(matrix);
+      assert(matrix.querySelector("[data-matrix-total]").textContent.includes("—")
+        && matrix.querySelector("[data-matrix-total]").textContent.includes("23 / 24"),
+      "Total Season Time must remain unavailable until every circuit has a Grand Prix finish");
+      historyResume.seasonRecord.trackPerformance[nextSeasonSave.weekends[23]] = {
+        laps: {}, grandPrixTime: 1000000,
+      };
+      historyResume.saveCareer();
+      const recordResume = new PitWallConsole(historyRoot, historyStorage);
+      recordResume.mount();
+      historyRoot.querySelector('[data-action="continue-game"]').click();
+      recordResume.renderChallengeMatrix(historyRoot.querySelector(".pit-wall-matrix"));
+      assert(historyRoot.querySelector("[data-matrix-total]").textContent.includes("6:40:00.000")
+        && recordResume.seasonRecord.trackPerformance[nextSeasonSave.weekends[23]].grandPrixTime === 1000000,
+      "The 24-circuit total and track records must survive saving and resuming");
+      recordResume.seasonRecord.summary = structuredClone(
+        recordResume.playerProfile.careerSeasons.find((season) => season.summary).summary);
+      recordResume.saveCareer();
+      historyRoot.querySelector('[data-action="player-profile"]').click();
+      assert(historyRoot.querySelector("[data-profile-challenge]").textContent.includes("Best Season Time: 6:40:00.000"),
+        "A completed 24-circuit season must appear in profile records");
+      historyRoot.querySelector("[data-close-profile]").click();
       historyRoot.remove();
       restored.balance.lap.fuelPerLap += 1;
       restored.balance.driverAttributes[selectedDriver].Mental = 33;
@@ -1771,6 +1821,17 @@
         const game = new PitWallConsole(element, storage);
         game.mount();
         element.querySelector('[data-action="continue-game"]').click();
+        game.balance = createBalance();
+        game.weekendState.practice = { lapTimes: [70000] };
+        game.weekendState.standardBalance = true;
+        game.recordSessionPerformance(false);
+        game.weekendState.practice.lapTimes = [60000];
+        game.weekendState.standardBalance = false;
+        game.recordSessionPerformance(false);
+        const practiceRecord = game.seasonRecord.trackPerformance[game.weekendState.weekend.id].laps["Practice 1"];
+        assert(practiceRecord.time === 60000 && practiceRecord.standardTime === 70000,
+          "Custom-balance practice laps must remain personal and not replace the eligible weekend best");
+        game.weekendState.practice = null;
         for (let index = 0; index < sessionIndex; index += 1) game.skipSession();
         element.querySelector('[data-action="start-session"]').click();
         await waitForMarker(element);
@@ -1790,8 +1851,9 @@
         await new Promise((resolve) => setTimeout(resolve, 0));
         assert(validCloudResult(submitted) && submitted.result_id === game.lastCloudResult.result_id
           && submitted.session_type === state.weekend.sessions[sessionIndex]
+          && submitted.weekend_best_lap_ms === Math.min(70000, submitted.fastest_lap_ms)
           && pendingResults(storage, game.cloudConfig()).length === 0,
-        "Completed qualifying with a timed lap must upload automatically");
+        "Completed qualifying must upload automatically with the best earlier practice lap");
         game.clearRouteMarker();
         element.remove();
       }
@@ -5431,10 +5493,14 @@
           assert(state.phase === "review" && debugGame.championship.reduce((sum, racer) => sum + racer.points, 0) > pointsBefore,
             "Australian race completion must update championship points");
           const submittedPlayer = state.race.entries.find((racer) => racer.player);
+          const trackedRace = debugGame.seasonRecord.trackPerformance?.[state.weekend.id]?.grandPrixTime ?? null;
           assert(debugGame.lastCloudResult.race_time_ms === (submittedPlayer.finishedAt === null ? null : Math.round(submittedPlayer.finishedAt))
             && debugGame.lastCloudResult.retired === submittedPlayer.retired
             && uploaded?.result_id === debugGame.lastCloudResult.result_id,
           "A completed race must automatically upload the player's actual finishing time or retirement");
+          assert(trackedRace === (debugGame.isGrandPrix() && !submittedPlayer.retired
+            ? Math.round(submittedPlayer.finishedAt) : null),
+          "Only a finished Grand Prix, never a sprint or retirement, may set a Grand Prix record");
         } else {
           const player = debugRoot.querySelector(".pit-wall-moving-driver");
           assert(player.style.display === "none", "Australian timed sessions must start with the player in the garage");

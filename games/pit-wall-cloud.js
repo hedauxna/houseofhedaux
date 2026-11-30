@@ -93,6 +93,7 @@ export function validCloudResult(result) {
         && Number.isFinite(result.starting_fuel) && result.starting_fuel >= .1 && result.starting_fuel <= 100))
     && (result.pit_stops === null || (Number.isInteger(result.pit_stops) && result.pit_stops >= 0))
     && nullablePositive(result.fastest_lap_ms) && nullablePositive(result.race_time_ms)
+    && (result.weekend_best_lap_ms == null || positive(result.weekend_best_lap_ms))
     && (result.finishing_position === null || positive(result.finishing_position))
     && (result.championship_position === null || positive(result.championship_position))
     && typeof result.retired === "boolean" && typeof result.completed_at === "string"
@@ -174,6 +175,36 @@ export async function fetchLeaderboard(config, filters, fetcher = fetch) {
     offset += rows.length;
   }
   return matches;
+}
+
+export async function fetchTrackChallenge(config, filters, fetcher = fetch) {
+  const base = leaderboardParams({ ...filters, session: "Grand Prix" });
+  base.delete("session_type");
+  base.delete("race_time_ms");
+  base.delete("retired");
+  async function best(metric, race = false) {
+    const params = new URLSearchParams(base);
+    params.set(metric, "not.is.null");
+    if (race) {
+      params.set("session_type", "eq.Grand Prix");
+      params.set("retired", "eq.false");
+    }
+    params.set("order", `${metric}.asc,completed_at.asc,result_id.asc`);
+    params.set("limit", "1");
+    const response = await request(config, fetcher, `?${params}`);
+    const rows = await response.json();
+    if (!Array.isArray(rows) || rows.length > 1 || !rows.every(validCloudResult)) {
+      throw new Error("Supabase returned invalid challenge data.");
+    }
+    return rows[0] || null;
+  }
+  const [weekend, legacy, race] = await Promise.all([
+    best("weekend_best_lap_ms"), best("fastest_lap_ms"), best("race_time_ms", true),
+  ]);
+  const lap = !weekend || (legacy && legacy.fastest_lap_ms < weekend.weekend_best_lap_ms)
+    ? legacy && { result: legacy, time: legacy.fastest_lap_ms }
+    : { result: weekend, time: weekend.weekend_best_lap_ms };
+  return { lap, race };
 }
 
 export async function fetchProfileStats(config, playerId, fetcher = fetch) {
