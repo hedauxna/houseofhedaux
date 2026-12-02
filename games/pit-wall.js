@@ -799,6 +799,15 @@ class PitWallConsole {
           <p>Beat the circuit's best times. Community records use the current championship's matching conditions and standard balance; results are public and unverified.</p>
           <form class="pit-wall-leaderboard-filters">
             <label>Track<select name="track">${WEEKENDS.map((weekend) => `<option value="${weekend.track}">${weekend.track}</option>`).join("")}</select></label>
+            <label>Challenge<select name="board">
+              <option value="Practice">Practice Fastest Lap</option>
+              <option value="Sprint Qualifying">Sprint Qualifying Fastest Lap</option>
+              <option value="Sprint Race">Sprint Race Time</option>
+              <option value="Qualifying">Qualifying Fastest Lap</option>
+              <option value="Grand Prix">Grand Prix Race Time</option>
+              <option value="Weekend Lap">Weekend Fastest Lap</option>
+              <option value="Weekend Time">Weekend Best Time</option>
+            </select></label>
             <button type="submit" class="pit-wall-discovery-action">Refresh Challenge</button>
           </form>
           <button type="button" class="pit-wall-discovery-action" data-action="show-matrix" aria-expanded="false">Season Performance Matrix</button>
@@ -811,11 +820,31 @@ class PitWallConsole {
               <div><dt>Lap Record</dt><dd data-challenge-lap-player>—</dd></div></dl>
             <p data-challenge-personal></p>
           </section>
+          <section class="pit-wall-session-cloud pit-wall-community-board" aria-label="Community leaderboard">
+            <h4 data-community-board-title></h4>
+            <div class="pit-wall-session-cloud-scroll" tabindex="0"><table><thead><tr>
+              <th scope="col">Pos</th><th scope="col">Player</th><th scope="col">Time</th>
+            </tr></thead><tbody></tbody></table></div>
+          </section>
           <section class="pit-wall-matrix" aria-label="Season Performance Matrix" hidden>
             <h4>Season Performance Matrix</h4><p>Personal bests across your careers on this device. Points are your best weekend total.</p>
             <p data-matrix-total></p>
             <div class="pit-wall-matrix-scroll" tabindex="0"><table><thead></thead><tbody></tbody></table></div>
           </section>
+        </dialog>
+        <dialog class="pit-wall-inspection pit-wall-weekend-records" aria-labelledby="pit-wall-weekend-records-title">
+          <header><h4 id="pit-wall-weekend-records-title">Weekend Complete</h4>
+            <button type="button" class="pit-wall-discovery-action" data-close-weekend-records>Close</button></header>
+          <p>Best results per player under matching conditions.</p>
+          <div class="pit-wall-weekend-boards">
+            ${["Weekend Lap", "Weekend Time"].map((board) => `<section class="pit-wall-session-cloud" data-weekend-board="${board}">
+              <h4>${board === "Weekend Lap" ? "Global Weekend Fastest Laps" : "Global Weekend Times"}</h4>
+              <p role="status">Loading community records...</p>
+              <div class="pit-wall-session-cloud-scroll" tabindex="0"><table><thead><tr>
+                <th scope="col">Pos</th><th scope="col">Player</th><th scope="col">Time</th>
+              </tr></thead><tbody></tbody></table></div>
+            </section>`).join("")}
+          </div>
         </dialog>
       </div>
     `;
@@ -952,6 +981,11 @@ class PitWallConsole {
     leaderboard.querySelector('[name="track"]').addEventListener("change", (event) => {
       this.loadTrackChallenge(event.currentTarget.form);
     });
+    leaderboard.querySelector('[name="board"]').addEventListener("change", (event) => {
+      this.loadTrackChallenge(event.currentTarget.form);
+    });
+    this.rootElement.querySelector("[data-close-weekend-records]").addEventListener("click", () =>
+      this.rootElement.querySelector(".pit-wall-weekend-records").close());
     leaderboard.querySelector('[data-action="show-matrix"]').addEventListener("click", (event) => {
       const matrix = leaderboard.querySelector(".pit-wall-matrix");
       matrix.hidden = !matrix.hidden;
@@ -1025,6 +1059,10 @@ class PitWallConsole {
       }
       const leaderboard = this.rootElement.querySelector(".pit-wall-leaderboard");
       if (submitted && leaderboard?.open) refreshes.push(this.loadTrackChallenge(leaderboard.querySelector("form")));
+      const weekendRecords = this.rootElement.querySelector(".pit-wall-weekend-records");
+      if (submitted && weekendRecords?.open && this.weekendState?.phase === "complete") {
+        refreshes.push(this.loadWeekendRecords(weekendRecords));
+      }
       await Promise.all(refreshes);
       return submitted;
     })();
@@ -1080,6 +1118,10 @@ class PitWallConsole {
     dialog.querySelector("[data-challenge-track]").textContent = weekend.track;
     dialog.querySelector("[data-challenge-personal]").textContent =
       `Your best: ${formatLapTime(personal.lap)} lap · ${formatRaceTime(personal.raceTime)} Grand Prix.`;
+    const board = form.elements.board.value;
+    const boardSection = dialog.querySelector(".pit-wall-community-board");
+    boardSection.querySelector("[data-community-board-title]").textContent = form.elements.board.selectedOptions[0].textContent;
+    boardSection.querySelector("tbody").replaceChildren();
     for (const selector of ["lap", "race", "player", "lap-player"]) {
       const field = dialog.querySelector(`[data-challenge-${selector}]`);
       field.textContent = "—";
@@ -1088,10 +1130,14 @@ class PitWallConsole {
     button.disabled = true;
     feedback.textContent = "Loading challenge...";
     try {
-      const result = await fetchTrackChallenge(this.cloudConfig(), {
+      const filters = {
         track: weekend.track, generator_version: WEATHER_GENERATOR_VERSION, balance_version: BALANCE_VERSION,
         track_pack_version: TRACK_PACK_VERSION, weather_seed: weekendInYear(weekend, year).weatherEvent.seed,
-      }, this.cloudFetch);
+      };
+      const [result, entries] = await Promise.all([
+        fetchTrackChallenge(this.cloudConfig(), filters, this.cloudFetch),
+        fetchSessionChallenges(this.cloudConfig(), filters, board, this.cloudFetch),
+      ]);
       if (requestId !== this.challengeRequest) return;
       const playerName = (entry) => entry
         ? `${String.fromCodePoint(...[...entry.nationality].map((letter) => letter.charCodeAt(0) + 127397))} ${entry.player_name}` : "—";
@@ -1103,6 +1149,7 @@ class PitWallConsole {
       lapPlayer.textContent = playerName(result.lap?.result);
       player.classList.toggle("is-player", Boolean(this.playerProfile && result.race?.player_id === this.playerProfile.id));
       lapPlayer.classList.toggle("is-player", Boolean(this.playerProfile && result.lap?.result.player_id === this.playerProfile.id));
+      this.renderCloudRows(boardSection.querySelector("tbody"), entries, ["Sprint Race", "Grand Prix", "Weekend Time"].includes(board));
       feedback.textContent = result.lap || result.race
         ? "Challenge records loaded. Older submissions may not include practice laps."
         : "No matching records yet. Be the first to set a time.";
@@ -1111,6 +1158,46 @@ class PitWallConsole {
     } finally {
       if (requestId === this.challengeRequest) button.disabled = false;
     }
+  }
+
+  renderCloudRows(body, entries, race) {
+    body.replaceChildren();
+    for (const [index, entry] of entries.entries()) {
+      const row = body.insertRow();
+      row.classList.toggle("is-player", entry.result.player_id === this.playerProfile?.id);
+      const flag = String.fromCodePoint(...[...entry.result.nationality].map((letter) => letter.charCodeAt(0) + 127397));
+      for (const value of [`P${index + 1}`, `${flag} ${entry.result.player_name}`,
+        race ? formatRaceTime(entry.time) : formatLapTime(entry.time)]) row.insertCell().textContent = value;
+    }
+  }
+
+  async loadWeekendRecords(dialog) {
+    const state = this.weekendState;
+    const requestId = this.weekendRecordsRequest = (this.weekendRecordsRequest || 0) + 1;
+    const filters = { track: state.weekend.track, generator_version: WEATHER_GENERATOR_VERSION,
+      balance_version: BALANCE_VERSION, track_pack_version: TRACK_PACK_VERSION, weather_seed: state.weekend.weatherEvent.seed };
+    await Promise.all(["Weekend Lap", "Weekend Time"].map(async (board) => {
+      const section = dialog.querySelector(`[data-weekend-board="${board}"]`);
+      const status = section.querySelector("[role=status]");
+      status.textContent = "Loading community records...";
+      section.querySelector("tbody").replaceChildren();
+      try {
+        const entries = await fetchSessionChallenges(this.cloudConfig(), filters, board, this.cloudFetch);
+        if (!dialog.open || this.weekendState !== state || requestId !== this.weekendRecordsRequest) return;
+        this.renderCloudRows(section.querySelector("tbody"), entries, board === "Weekend Time");
+        status.textContent = entries.length ? "" : "No matching records yet.";
+      } catch (error) {
+        if (dialog.open && this.weekendState === state && requestId === this.weekendRecordsRequest) {
+          status.textContent = `Community records unavailable: ${error.message}`;
+        }
+      }
+    }));
+  }
+
+  showWeekendRecords() {
+    const dialog = this.rootElement.querySelector(".pit-wall-weekend-records");
+    if (!dialog.open) dialog.showModal();
+    this.loadWeekendRecords(dialog);
   }
 
   renderChallengeMatrix(matrix) {
@@ -1163,14 +1250,20 @@ class PitWallConsole {
       driver: this.driver.name, team: this.team.name,
       starting_tyre: state.startingSetup?.tyre ?? null, starting_fuel: state.startingSetup?.fuel ?? null,
       pit_stops: race ? player.pitStops : null,
-      fastest_lap_ms: race ? state.raceResult.bestLap : grid.playerBest,
+      fastest_lap_ms: race ? state.raceResult.bestLap : this.isPractice()
+        ? (state.practice.lapTimes.length ? Math.min(...state.practice.lapTimes) : null) : grid.playerBest,
       weekend_best_lap_ms: (() => {
         const laps = Object.values(this.seasonRecord?.trackPerformance?.[state.weekend.id]?.laps || {})
           .map((lap) => lap.standardTime).filter((time) => time !== null);
         return laps.length ? Math.min(...laps) : null;
       })(),
       race_time_ms: race && player.finishedAt !== null ? Math.round(player.finishedAt) : null,
-      finishing_position: race ? entries.indexOf(player) + 1 : grid.position,
+      weekend_time_ms: this.isGrandPrix() && player.finishedAt !== null && !player.retired
+        && !player.disqualified && state.standardBalance && sameBalance(this.balance, createBalance())
+        ? (state.weekend.sessions.includes("Sprint Race")
+          ? (state.sprintRaceTime == null ? null : state.sprintRaceTime + Math.round(player.finishedAt))
+          : Math.round(player.finishedAt)) : null,
+      finishing_position: race ? entries.indexOf(player) + 1 : this.isPractice() ? null : grid.position,
       championship_position: standing < 0 ? null : standing + 1,
       retired: race && player.retired, completed_at: new Date().toISOString(),
     };
@@ -1196,8 +1289,7 @@ class PitWallConsole {
     if (times.length) {
       const session = state.weekend.sessions[state.sessionIndex];
       const time = Math.min(...times);
-      const standard = state.standardBalance && sameBalance(this.balance, createBalance())
-        && (this.isPractice() || cloudEligible);
+      const standard = state.standardBalance && sameBalance(this.balance, createBalance()) && cloudEligible;
       const previous = record.laps[session];
       const standardTime = standard ? time : null;
       record.laps[session] = {
@@ -1275,7 +1367,7 @@ class PitWallConsole {
       const stats = await fetchProfileStats(this.cloudConfig(), playerId, this.cloudFetch);
       const best = stats.bestResult;
       const ranking = stats.bestRank;
-      status.textContent = `Global Best Result: ${best ? `P${best.finishing_position} · ${best.track} · ${best.session_type}` : "—"} · Global Ranking: ${ranking ? `P${ranking.rank} · ${ranking.result.track} · ${ranking.result.session_type}` : "—"} · Submitted Results: ${stats.submitted} · Leaderboard Appearances (top 100): ${stats.appearances}`;
+      status.textContent = `Global Best Result: ${best ? `P${best.finishing_position} · ${best.track} · ${best.session_type}` : "—"} · Global Ranking: ${ranking ? `P${ranking.rank} · ${ranking.result.track} · ${ranking.result.session_type}` : "—"} · Records Held: ${stats.records} · Leaderboard Appearances (top 100): ${stats.appearances}`;
     } catch (error) {
       status.textContent = `Community statistics unavailable: ${error.message}`;
     }
@@ -1464,6 +1556,7 @@ class PitWallConsole {
       || (state.phase === "complete") !== (state.sessionIndex === weekend.sessions.length)
       || !Array.isArray(state.sessionResults) || state.sessionResults.length !== weekend.sessions.length
       || !state.sessionResults.every((result) => ["pending", "completed", "skipped"].includes(result))
+      || (state.sprintRaceTime != null && (!Number.isInteger(state.sprintRaceTime) || state.sprintRaceTime <= 0))
       || !state.setup || !Object.hasOwn(save.balance.tyres, state.setup.tyre)
       || !Number.isFinite(state.setup.fuel) || state.setup.fuel < .1 || state.setup.fuel > 100
       || (state.setup.mode && !Object.hasOwn(save.balance.modes, state.setup.mode))
@@ -1575,6 +1668,7 @@ class PitWallConsole {
           phase: state.phase, sessionIndex: state.sessionIndex, sessionResults: state.sessionResults,
           setup: state.setup, sprintGrid: state.sprintGrid, grandPrixGrid: state.grandPrixGrid,
           weather: state.weather,
+          sprintRaceTime: state.sprintRaceTime ?? null,
           trackEvolution: state.trackEvolution,
           tyreInventories: state.tyreInventories,
           options: state.options, rerollsRemaining: state.rerollsRemaining,
@@ -2010,6 +2104,7 @@ class PitWallConsole {
       sprintGrid: null,
       grandPrixGrid: null,
       race: null,
+      sprintRaceTime: null,
       trackEvolution: createTrackEvolution(),
       setup: { tyre: "Soft", fuel: 100 },
       tyreInventories: Object.fromEntries(DRIVERS.map((driver) => [driver.name, newTyreInventory(this.balance)])),
@@ -2645,22 +2740,15 @@ class PitWallConsole {
     const status = panel.querySelector("[data-session-cloud-status]");
     panel.querySelector("tbody").replaceChildren();
     try {
+      const board = race ? (this.isSprintRace() ? "Sprint Race" : "Grand Prix")
+        : (this.isSprintQualifying() ? "Sprint Qualifying" : "Qualifying");
       const entries = await fetchSessionChallenges(this.cloudConfig(), {
         track: state.weekend.track, generator_version: WEATHER_GENERATOR_VERSION, balance_version: BALANCE_VERSION,
         track_pack_version: TRACK_PACK_VERSION, weather_seed: this.weatherEventContext().seed,
-      }, race, this.cloudFetch);
+      }, board, this.cloudFetch);
       if (!panel.isConnected || this.weekendState !== state || state.phase !== "review"
         || requestId !== this.sessionChallengeRequest) return;
-      const body = panel.querySelector("tbody");
-      for (const [index, entry] of entries.entries()) {
-        const row = body.insertRow();
-        row.classList.toggle("is-player", entry.result.player_id === this.playerProfile?.id);
-        const flag = String.fromCodePoint(...[...entry.result.nationality].map((letter) => letter.charCodeAt(0) + 127397));
-        for (const value of [`P${index + 1}`, `${flag} ${entry.result.player_name}`,
-          race ? formatRaceTime(entry.time) : formatLapTime(entry.time)]) {
-          row.insertCell().textContent = value;
-        }
-      }
+      this.renderCloudRows(panel.querySelector("tbody"), entries, race);
       status.textContent = entries.length ? "" : "No matching community results yet.";
     } catch (error) {
       if (panel.isConnected && this.weekendState === state && state.phase === "review"
@@ -2704,10 +2792,12 @@ class PitWallConsole {
       panel.innerHTML = `
         <div class="pit-wall-session-complete" tabindex="-1">
           <strong>Weekend Complete</strong>
+          <button type="button" class="pit-wall-discovery-action" data-weekend-records>Community Records</button>
           ${state.message ? `<span class="pit-wall-session-notice">${state.message}</span>` : ""}
           ${championshipTable(this.championship)}
         </div>
       `;
+      panel.querySelector("[data-weekend-records]").addEventListener("click", () => this.showWeekendRecords());
       return;
     }
 
@@ -2730,8 +2820,8 @@ class PitWallConsole {
         });
         panel.innerHTML = `
           <section class="pit-wall-session-review is-race-review" aria-labelledby="pit-wall-review-title">
-            <section class="pit-wall-session-cloud" aria-label="Global Grand Prix Leaderboard">
-              <h4 id="pit-wall-review-title" tabindex="-1">Global Grand Prix Leaderboard</h4>
+            <section class="pit-wall-session-cloud" aria-label="Global ${this.isSprintRace() ? "Sprint Race" : "Grand Prix"} Leaderboard">
+              <h4 id="pit-wall-review-title" tabindex="-1">Global ${this.isSprintRace() ? "Sprint Race" : "Grand Prix"} Leaderboard</h4>
               <p data-session-cloud-status role="status">Loading community results...</p>
               <div class="pit-wall-session-cloud-scroll" tabindex="0"><table><thead><tr>
                 <th scope="col">Pos</th><th scope="col">Player</th><th scope="col">Race Time</th>
@@ -2758,8 +2848,8 @@ class PitWallConsole {
         panel.innerHTML = `
           <section class="pit-wall-session-review is-cloud-review" aria-labelledby="pit-wall-review-title">
             <h4 id="pit-wall-review-title" tabindex="-1">${this.isSprintQualifying() ? "Sprint Qualifying Complete" : "Qualifying Complete"}</h4>
-            <section class="pit-wall-session-cloud" aria-label="Global Track Fastest Laps">
-              <h4>Global Track Fastest Laps</h4>
+            <section class="pit-wall-session-cloud" aria-label="Global ${this.isSprintQualifying() ? "Sprint Qualifying" : "Qualifying"} Fastest Laps">
+              <h4>Global ${this.isSprintQualifying() ? "Sprint Qualifying" : "Qualifying"} Fastest Laps</h4>
               <p data-session-cloud-status role="status">Loading community results...</p>
               <div class="pit-wall-session-cloud-scroll" tabindex="0"><table><thead><tr>
                 <th scope="col">Pos</th><th scope="col">Player</th><th scope="col">Fastest Lap</th>
@@ -3292,7 +3382,7 @@ class PitWallConsole {
     const playerRaceEntry = this.isRace() ? state.race.entries.find((entry) => entry.player) : null;
     const cloudEligible = this.isRace()
       ? state.race.started && !playerRaceEntry.disqualified && (playerRaceEntry.retired || playerRaceEntry.finishedAt !== null)
-      : this.isQualifying() && !state.practice.terminated && state.practice.elapsed >= state.practice.duration;
+      : !state.practice.terminated && (this.isPractice() || state.practice.elapsed >= state.practice.duration);
     let cloudError = null;
     if (this.isRace() && !state.race.finished) {
       const player = state.race.entries.find((entry) => entry.player);
@@ -3319,6 +3409,10 @@ class PitWallConsole {
           standing.points += entry.points;
         });
         const player = results.find((entry) => entry.player);
+        if (this.isSprintRace()) {
+          state.sprintRaceTime = cloudEligible && !player.retired && !player.disqualified && player.finishedAt !== null
+            && state.standardBalance && sameBalance(this.balance, createBalance()) ? Math.round(player.finishedAt) : null;
+        }
         const fastest = fastestRaceEntry(results);
         if (fastest) state.race.incidents.push({ driver: fastest.driver.name,
           lap: fastest.session.lapTimes.indexOf(fastest.bestLap) + 1,
@@ -3363,12 +3457,13 @@ class PitWallConsole {
         }
       }
       this.recordSessionPerformance(cloudEligible);
-      if (this.isRace() || this.isQualifying()) {
+      if (this.isRace() || this.isQualifying() || this.isPractice()) {
         this.lastCloudResult = null;
         if (cloudEligible) {
           try {
             const result = this.captureCloudResult();
-            if (this.isRace() || (result.fastest_lap_ms !== null && result.finishing_position !== null)) this.lastCloudResult = result;
+            if (this.isRace() || (result.fastest_lap_ms !== null
+              && (this.isPractice() || result.finishing_position !== null))) this.lastCloudResult = result;
           } catch (error) {
             cloudError = error;
           }
@@ -3796,12 +3891,14 @@ class PitWallConsole {
         this.completeSeasonRecord();
         this.renderSeasonComplete(message);
         this.saveCareer();
+        this.showWeekendRecords();
         return;
       }
       this.renderProfile("Round Complete");
     }
     this.renderSession();
     this.saveCareer();
+    if (state.phase === "complete") this.showWeekendRecords();
     const heading = this.rootElement.querySelector(".pit-wall-session-name, .pit-wall-session-complete, .pit-wall-session-step.current");
     heading?.focus();
   }
@@ -3846,7 +3943,8 @@ class PitWallConsole {
         <h4 id="pit-wall-season-finish-title" tabindex="-1">Season Complete</h4>
         ${message ? `<p class="pit-wall-session-notice" role="status">${message}</p>` : ""}
         <p>Rounds Completed: ${this.roundsCompleted} / ${this.seasonWeekends.length}
-          <button type="button" class="pit-wall-discovery-action" data-season-summary>Season Summary</button></p>
+          <button type="button" class="pit-wall-discovery-action" data-season-summary>Season Summary</button>
+          <button type="button" class="pit-wall-discovery-action" data-weekend-records>Weekend Records</button></p>
         <dl>
           <dt>Total Permanent Upgrades</dt><dd>${this.permanentUpgrades.reduce((total, upgrade) => total + (upgrade.stackable ? upgrade.level : 1), 0)}</dd>
           <dt>Total Rare Breakthroughs</dt><dd>${rareCount}</dd>
@@ -3863,6 +3961,7 @@ class PitWallConsole {
       </section>
     `;
     mainPanel.querySelector("[data-major-upgrades]").textContent = `Major Upgrades Earned: ${summary?.majorUpgrades.length ? summary.majorUpgrades.join(", ") : "None"}.`;
+    mainPanel.querySelector("[data-weekend-records]").addEventListener("click", () => this.showWeekendRecords());
     mainPanel.querySelector("[data-season-summary]").addEventListener("click", () => {
       this.showListDialog("Season Summary", [
         `Champion: ${champion}`, `Constructors Champion: ${constructorChampion}`,

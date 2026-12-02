@@ -82,53 +82,71 @@
         pit_stops: 1, fastest_lap_ms: 90000, race_time_ms: 4500000, finishing_position: 2,
         championship_position: 1, retired: false, completed_at: "2027-03-14T12:00:00.000Z",
       };
+      const recordRow = (result, board = "Grand Prix", score = result.race_time_ms) => ({
+        board, score_ms: score, result, result_id: result.result_id, player_id: result.player_id,
+        track: result.track, generator_version: result.generator_version, balance_version: result.balance_version,
+        track_pack_version: result.track_pack_version, weather_seed: result.weather_seed, completed_at: result.completed_at,
+      });
       const cloudRequests = [];
       const mockCloud = async (url, options) => {
         cloudRequests.push({ url: new URL(url), options });
         return options.method === "POST" ? new Response(null, { status: 201 })
-          : new Response(JSON.stringify(new URL(url).searchParams.get("offset") === "0" ? [cloudExample] : []), { status: 200 });
+          : new Response(JSON.stringify(new URL(url).searchParams.get("offset") === "0" ? [recordRow(cloudExample)] : []), { status: 200 });
       };
       await submitResult(config, cloudExample, mockCloud);
       await submitResult(config, cloudExample, mockCloud);
-      assert(cloudRequests[0].url.searchParams.get("on_conflict") === "result_id"
-        && cloudRequests[0].options.headers.Prefer.includes("ignore-duplicates")
+      assert(cloudRequests[0].url.pathname.endsWith("/rpc/pit_wall_submit_record")
         && !cloudRequests[0].options.headers.Authorization
+        && JSON.parse(cloudRequests[0].options.body).p_result.result_id === cloudExample.result_id
         && cloudRequests[0].options.body === cloudRequests[1].options.body,
-      "Repeated submissions must use the same result ID and ignore conflicts");
+      "Repeated submissions must use the same result ID and the atomic record endpoint");
       const filters = { track: cloudExample.track, session: "Grand Prix", generator_version: "1",
         balance_version: "1", track_pack_version: "1", weather_seed: "4294967295" };
       assert((await fetchLeaderboard(config, filters, mockCloud)).length === 1,
         "Leaderboard must retrieve valid results");
       const params = cloudRequests[2].url.searchParams;
-      assert(params.get("track") === `eq.${cloudExample.track}` && params.get("session_type") === "eq.Grand Prix"
+      assert(params.get("track") === `eq.${cloudExample.track}` && params.get("board") === "eq.Grand Prix"
         && params.get("weather_seed") === "eq.4294967295" && params.get("generator_version") === "eq.1"
         && params.get("balance_version") === "eq.1" && params.get("track_pack_version") === "eq.1"
-        && params.get("order").startsWith("race_time_ms.asc"),
+        && params.get("order").startsWith("score_ms.asc"),
       "All leaderboard filters and race-time ordering must reach Supabase");
       {
-        const second = { ...cloudExample, result_id: "00000000-0000-4000-8000-000000000003",
-          fastest_lap_ms: 89000, weekend_best_lap_ms: 85000 };
+        const rival = { ...cloudExample, result_id: "00000000-0000-4000-8000-000000000004",
+          player_id: "00000000-0000-4000-8000-000000000005", race_time_ms: 4600000 };
         const requests = [];
         const fetcher = async (url) => {
           const query = new URL(url).searchParams;
           requests.push(query);
           const offset = Number(query.get("offset"));
-          const rows = offset ? [] : query.has("weekend_best_lap_ms") ? [second] : [cloudExample, second];
+          const board = query.get("board").slice(3);
+          const rows = offset ? [] : board === "Weekend Lap"
+            ? [recordRow(cloudExample, board, 85000), recordRow(rival, board, 90000)]
+            : [recordRow(cloudExample), recordRow(rival)];
           return new Response(JSON.stringify(rows), { status: 200 });
         };
         const laps = await fetchSessionChallenges(config, filters, false, fetcher);
-        assert(laps.length === 2 && laps[0].result.result_id === second.result_id && laps[0].time === 85000,
-          "Session lap leaderboard must combine weekend and legacy laps without duplicate results");
+        assert(laps.length === 2 && laps[0].result.result_id === cloudExample.result_id && laps[0].time === 85000,
+          "Weekend lap leaderboard must return the stored best score");
         const races = await fetchSessionChallenges(config, filters, true, fetcher);
-        assert(races.length === 2 && requests.filter((query) => query.has("race_time_ms"))
-          .every((query) => query.get("session_type") === "eq.Grand Prix" && query.get("retired") === "eq.false"),
-        "Race leaderboard must query completed Grand Prix records only");
+        assert(races.length === 2 && races[0].result.result_id === cloudExample.result_id
+          && requests.some((query) => query.get("board") === "eq.Grand Prix"),
+        "Race leaderboard must retain each player's best completed Grand Prix");
+        for (const board of ["Practice", "Sprint Qualifying", "Sprint Race", "Qualifying", "Grand Prix", "Weekend Lap", "Weekend Time"]) {
+          let requestedBoard;
+          const entries = await fetchSessionChallenges(config, filters, board, async (url) => {
+            const query = new URL(url).searchParams;
+            requestedBoard = query.get("board");
+            return new Response(JSON.stringify(Number(query.get("offset")) ? [] : [recordRow(cloudExample, board, 85000)]));
+          });
+          assert(requestedBoard === `eq.${board}` && entries.length === 1 && entries[0].time === 85000,
+            `The ${board} leaderboard must request and display its own record score`);
+        }
         let pages = 0;
         const many = await fetchSessionChallenges(config, filters, true, async (url) => {
           const offset = Number(new URL(url).searchParams.get("offset"));
           pages += 1;
-          return new Response(JSON.stringify(offset === 0 ? Array(1000).fill(cloudExample)
-            : offset === 1000 ? [second] : []), { status: 200 });
+          return new Response(JSON.stringify(offset === 0 ? Array(1000).fill(recordRow(cloudExample))
+            : offset === 1000 ? [recordRow(rival)] : []), { status: 200 });
         });
         assert(many.length === 1001 && pages === 3, "Session leaderboards must retrieve beyond one page");
       }
@@ -138,17 +156,16 @@
         const challenge = await fetchTrackChallenge(config, filters, async (url) => {
           const query = new URL(url).searchParams;
           requests.push(query);
-          const row = query.has("weekend_best_lap_ms") ? practiceBest : cloudExample;
+          const row = query.get("board") === "eq.Weekend Lap" ? recordRow(practiceBest, "Weekend Lap", 85000)
+            : recordRow(cloudExample);
           return new Response(JSON.stringify([row]), { status: 200 });
         });
         assert(challenge.lap.time === 85000 && challenge.race.race_time_ms === 4500000,
           "A weekend practice lap can beat the recorded race lap");
         assert(requests.every((query) => query.get("track") === `eq.${cloudExample.track}`
           && query.get("weather_seed") === "eq.4294967295" && query.get("generator_version") === "eq.1"
-          && query.get("balance_version") === "eq.1" && query.get("track_pack_version") === "eq.1"
-          && query.get("standard_balance") === "eq.true")
-          && requests.find((query) => query.has("race_time_ms")).get("session_type") === "eq.Grand Prix"
-          && requests.find((query) => query.has("race_time_ms")).get("retired") === "eq.false",
+          && query.get("balance_version") === "eq.1" && query.get("track_pack_version") === "eq.1")
+          && requests.some((query) => query.get("board") === "eq.Grand Prix"),
         "Challenges must compare compatible cohorts and exclude sprint and retired race times");
       }
       const legacyKey = `header.${btoa(JSON.stringify({ role: "anon" }))}.signature`;
@@ -171,27 +188,28 @@
         "Clearing the override must restore installation configuration");
       {
         const second = { ...cloudExample, result_id: "00000000-0000-4000-8000-000000000003",
+          player_id: "00000000-0000-4000-8000-000000000004",
           nationality: "AU", race_time_ms: cloudExample.race_time_ms + 1000 };
         const pagedCloud = async (url) => new Response(JSON.stringify(
-          Number(new URL(url).searchParams.get("offset")) === 0 ? [cloudExample, second] : []), { status: 200 });
+          Number(new URL(url).searchParams.get("offset")) === 0 ? [recordRow(cloudExample), recordRow(second)] : []), { status: 200 });
         const ranked = await fetchLeaderboard(config, { ...filters, nationality: "AU" }, pagedCloud);
         assert(ranked.length === 1 && ranked[0].leaderboard_position === 2,
           "Nationality filtering must preserve the overall compatible-cohort rank");
         const manyCloud = async (url) => new Response(JSON.stringify(
-          Number(new URL(url).searchParams.get("offset")) === 0 ? Array(1000).fill(cloudExample)
-            : Number(new URL(url).searchParams.get("offset")) === 1000 ? [second] : []), { status: 200 });
+          Number(new URL(url).searchParams.get("offset")) === 0 ? Array(1000).fill(recordRow(cloudExample))
+            : Number(new URL(url).searchParams.get("offset")) === 1000 ? [recordRow(second)] : []), { status: 200 });
         const later = await fetchLeaderboard(config, { ...filters, nationality: "AU" }, manyCloud);
         assert(later.length === 1 && later[0].leaderboard_position === 1001,
           "Nationality filtering must preserve ranks across database pages");
         const profileCloud = async (url, options) => {
+          const query = new URL(url).searchParams;
           if (options.method === "HEAD") return new Response(null, { status: 200, headers: { "content-range": "0-0/1" } });
-          return new Response(JSON.stringify(Number(new URL(url).searchParams.get("offset")) === 0
-            ? [cloudExample, { ...second, retired: true, race_time_ms: null }] : []), { status: 200 });
+          return new Response(JSON.stringify(Number(query.get("offset")) === 0 ? [recordRow(cloudExample)] : []), { status: 200 });
         };
         const stats = await fetchProfileStats(config, cloudExample.player_id, profileCloud);
-        assert(stats.submitted === 2 && stats.appearances === 1 && stats.bestRank.rank === 2
+        assert(stats.records === 1 && stats.appearances === 1 && stats.bestRank.rank === 2
           && stats.bestResult.result_id === cloudExample.result_id,
-        "Profile totals must count submissions, but exclude DNFs from pace rankings and best finishes");
+        "Profile totals must count records and rank each player once per board");
       }
       {
         const storage = memoryStorage();
@@ -210,7 +228,7 @@
         assert(pendingResults(storage, config).length === 0, "Queued results must stay with their destination project");
         game.cloudFetch = async (url, options) => {
           attempts += 1;
-          assert(JSON.parse(options.body).result_id === cloudExample.result_id, "Retries must preserve the result ID");
+          assert(JSON.parse(options.body).p_result.result_id === cloudExample.result_id, "Retries must preserve the result ID");
           return new Response(null, { status: 201 });
         };
         window.dispatchEvent(new Event("online"));
@@ -237,7 +255,11 @@
             ? { ...cloudExample, result_id: "00000000-0000-4000-8000-000000000004",
               player_name: "Fresh leaderboard result", weekend_best_lap_ms: 84000 }
             : { ...cloudExample, weekend_best_lap_ms: 85000 };
-          return new Response(JSON.stringify([result]), { status: 200 });
+          const query = new URL(url).searchParams;
+          if (Number(query.get("offset")) > 0) return new Response("[]", { status: 200 });
+          const board = query.get("board").slice(3);
+          return new Response(JSON.stringify([recordRow(result, board,
+            board === "Grand Prix" ? result.race_time_ms : result.weekend_best_lap_ms)]), { status: 200 });
         };
         reopened.openCommunity();
         for (let index = 0; index < 100 && !queueRoot.querySelector("[data-challenge-player]").classList.contains("is-player"); index += 1) {
@@ -251,7 +273,7 @@
           ...cloudExample, result_id: "00000000-0000-4000-8000-000000000004",
         });
         await reopened.flushCloudQueue();
-        assert(leaderboardReads === 6 && holder.textContent.includes("Fresh leaderboard result"),
+        assert(leaderboardReads >= 8 && holder.textContent.includes("Fresh leaderboard result"),
           "A successful queued result submission must immediately refresh the open leaderboard");
         const sessionPanel = document.createElement("section");
         sessionPanel.className = "pit-wall-session-panel";
@@ -2414,7 +2436,8 @@
         engineGame.balance.identity.baseFailurePerLap = 0;
         engineRoot.querySelector('[data-action="complete-session"]').click();
         assert(state.phase === "review" && player.engine.distance === distance
-          && state.classification.opponents.some((entry) => entry.bestLap !== null),
+          && state.classification.opponents.some((entry) => entry.bestLap !== null)
+          && !engineGame.lastCloudResult,
         "After a timed-session engine failure, completion must simulate the remaining AI without moving the player");
         engineGame.clearSessionTimer();
         engineGame.clearRouteMarker();
@@ -2470,8 +2493,10 @@
           && Object.entries(fastGame.engines).filter(([name]) => name !== fastGame.driver.name)
             .reduce((sum, [, engine]) => sum + engine.distance, 0) > aiDistance,
         "Fast-forward must preserve the player and continue AI engine mileage");
-        assert(!fastGame.lastCloudResult && pendingResults(fastStorage, fastGame.cloudConfig()).length === 0,
-          "Practice and early-abandoned qualifying or races must not produce cloud results");
+        assert(fastGame.isPractice() && player.lapTimes.length
+          ? fastGame.lastCloudResult?.fastest_lap_ms === Math.min(...player.lapTimes)
+          : !fastGame.lastCloudResult && pendingResults(fastStorage, fastGame.cloudConfig()).length === 0,
+        "Completed practice may submit its timed lap; early-abandoned qualifying or races must not submit");
         if (isRace) {
           const results = sprintClassification(state.race);
           const playerEntry = results.find((entry) => entry.player);
@@ -2512,6 +2537,23 @@
         fastGame.clearRouteMarker();
         fastRoot.remove();
       }
+      {
+        const storage = memoryStorage();
+        storage.setItem("pit-wall-career-v1", careerStorage.getItem("pit-wall-career-v1"));
+        const element = document.createElement("div");
+        document.body.append(element);
+        const noLapGame = new PitWallConsole(element, storage);
+        noLapGame.mount();
+        element.querySelector('[data-action="continue-game"]').click();
+        element.querySelector('[data-action="start-session"]').click();
+        await waitForMarker(element);
+        element.querySelector('[data-action="complete-session"]').click();
+        assert(!noLapGame.lastCloudResult && pendingResults(storage, noLapGame.cloudConfig()).length === 0,
+          "A practice session without a completed lap must not submit a record");
+        noLapGame.clearSessionTimer();
+        noLapGame.clearRouteMarker();
+        element.remove();
+      }
       for (const sessionIndex of [1, 3]) {
         const storage = memoryStorage();
         storage.setItem("pit-wall-career-v1", careerStorage.getItem("pit-wall-career-v1"));
@@ -2523,7 +2565,7 @@
         game.balance = createBalance();
         game.weekendState.practice = { lapTimes: [70000] };
         game.weekendState.standardBalance = true;
-        game.recordSessionPerformance(false);
+        game.recordSessionPerformance(true);
         game.weekendState.practice.lapTimes = [60000];
         game.weekendState.standardBalance = false;
         game.recordSessionPerformance(false);
@@ -2543,7 +2585,7 @@
         state.practice.elapsed = state.practice.duration;
         let submitted = null;
         game.cloudFetch = async (url, options) => {
-          submitted = JSON.parse(options.body);
+          if (options.method === "POST") submitted = JSON.parse(options.body).p_result;
           return new Response(null, { status: 201 });
         };
         game.completeSession();
@@ -2851,7 +2893,7 @@
       const sprintGrid = game.weekendState.sprintGrid;
       assert(game.weekendState.phase === "review"
         && root.querySelector("#pit-wall-review-title").textContent === "Sprint Qualifying Complete"
-        && root.querySelector(".pit-wall-session-review").textContent.includes("Global Track Fastest Laps")
+        && root.querySelector(".pit-wall-session-review").textContent.includes("Global Sprint Qualifying Fastest Laps")
         && sprintGrid.position === sprintGrid.entries.findIndex((entry) => entry.player) + 1
         && sprintGrid.playerBest === Math.min(...sprintPractice.lapTimes)
         && sprintGrid.poleTime === sprintGrid.entries[0].bestLap
@@ -2968,7 +3010,7 @@
         const finalRace = sprintClassification(liveRace);
         const earned = game.weekendState.raceResult.points;
         assert(game.weekendState.phase === "review"
-          && root.querySelector("#pit-wall-review-title").textContent === "Global Grand Prix Leaderboard"
+          && root.querySelector("#pit-wall-review-title").textContent === "Global Sprint Race Leaderboard"
           && root.querySelector(".pit-wall-final-classification tbody").children.length === 10
           && root.querySelectorAll(".pit-wall-final-classification .pit-wall-tyre-label").length === 10
           && root.querySelectorAll(".pit-wall-final-classification .is-fastest").length === 1
@@ -3088,6 +3130,42 @@
         disqualifiedPlayer.disqualified = true;
         disqualifiedPlayer.bestLap = 1;
         game.completeSession();
+        {
+          const state = game.weekendState;
+          const previous = { finishedAt: disqualifiedPlayer.finishedAt, retired: disqualifiedPlayer.retired,
+            disqualified: disqualifiedPlayer.disqualified, sprintRaceTime: state.sprintRaceTime,
+            standardBalance: state.standardBalance, balance: game.balance, weekend: state.weekend };
+          disqualifiedPlayer.finishedAt = 4500000;
+          disqualifiedPlayer.retired = false;
+          disqualifiedPlayer.disqualified = false;
+          state.standardBalance = true;
+          game.balance = createBalance();
+          state.sprintRaceTime = 1200000;
+          assert(game.captureCloudResult().weekend_time_ms === 5700000,
+            "A sprint weekend total must combine that weekend's sprint and Grand Prix finishes");
+          assert(game.saveCareer() && game.parseCareer(careerStorage.getItem("pit-wall-career-v1")).state.sprintRaceTime === 1200000,
+            "The sprint finish must survive a career save and restore");
+          state.sprintRaceTime = null;
+          assert(game.captureCloudResult().weekend_time_ms === null,
+            "A missing sprint finish must not create a combined weekend time");
+          state.weekend = { ...state.weekend, sessions: state.weekend.sessions.map((session) =>
+            session === "Sprint Race" ? "Practice 2" : session) };
+          assert(game.captureCloudResult().weekend_time_ms === 4500000,
+            "A standard weekend total must equal its Grand Prix finish");
+          disqualifiedPlayer.retired = true;
+          assert(game.captureCloudResult().weekend_time_ms === null,
+            "A retired Grand Prix must not create a weekend time");
+          disqualifiedPlayer.retired = false;
+          state.standardBalance = false;
+          assert(game.captureCloudResult().weekend_time_ms === null,
+            "Custom-balance results must not create a weekend time");
+          Object.assign(disqualifiedPlayer, { finishedAt: previous.finishedAt, retired: previous.retired,
+            disqualified: previous.disqualified });
+          state.sprintRaceTime = previous.sprintRaceTime;
+          state.standardBalance = previous.standardBalance;
+          state.weekend = previous.weekend;
+          game.balance = previous.balance;
+        }
         const final = sprintClassification(race);
         assert(game.weekendState.phase === "review"
           && root.querySelector("#pit-wall-review-title").textContent === "Global Grand Prix Leaderboard"
@@ -3129,7 +3207,7 @@
       await waitForMarker(root);
       root.querySelector('[data-action="complete-session"]').click();
       assert(game.weekendState.sprintGrid.position === null && game.weekendState.sprintGrid.playerBest === null
-        && root.querySelector(".pit-wall-session-review").textContent.includes("Global Track Fastest Laps"),
+        && root.querySelector(".pit-wall-session-review").textContent.includes("Global Sprint Qualifying Fastest Laps"),
       "Finishing without a flying lap must not fabricate a grid position");
       game.permanentUpgrades = [];
       game.uniqueRewards.clear();
@@ -4680,8 +4758,16 @@
           && layoutGame.weekendState.sessionResults[0] === "completed"
           && layoutGame.weekendState.sessionResults.slice(1).every((result) => result === "skipped")
           && within(frameRoot.querySelector('[data-action="next-round"]'), commandContent)
-          && !main.querySelector("button"),
+          && main.querySelector("[data-weekend-records]"),
         `All five Saudi sessions must advance in order at ${width}x${height}`);
+        const weekendRecords = frameRoot.querySelector(".pit-wall-weekend-records");
+        assert(weekendRecords.open && weekendRecords.querySelectorAll("[data-weekend-board]").length === 2
+          && within(weekendRecords, frame.contentDocument.documentElement),
+        `Weekend Complete must show both record boards inside the viewport at ${width}x${height}`);
+        frameRoot.querySelector("[data-close-weekend-records]").click();
+        frameRoot.querySelector("[data-weekend-records]").click();
+        assert(weekendRecords.open, "Weekend records must reopen after being closed");
+        frameRoot.querySelector("[data-close-weekend-records]").click();
         frameRoot.querySelector('[data-action="next-round"]').click();
         circuit = frameRoot.querySelector(".pit-wall-circuit img");
         await circuit.decode();
@@ -5498,8 +5584,8 @@
         && debugRoot.querySelector("[data-cloud-total]"), "Developer mode must expose overrides and diagnostics");
       debugGame.cloudFetch = async (url, options) => options.method === "HEAD"
         ? new Response(null, { status: 200, headers: { "content-range": "0-0/12" } })
-        : new Response(JSON.stringify([{ player_name: "Test", track: "Bahrain", session_type: "Grand Prix",
-          submitted_at: "2027-01-01T00:00:00Z" }]), { status: 200 });
+        : new Response(JSON.stringify([{ result: { ...cloudExample, player_name: "Test", track: "Bahrain" },
+          updated_at: "2027-01-01T00:00:00Z" }]), { status: 200 });
       await debugGame.loadCloudDiagnostics();
       assert(debugRoot.querySelector("[data-cloud-total]").textContent === "12"
         && debugRoot.querySelector("[data-cloud-latest]").textContent.includes("Bahrain")
@@ -6232,7 +6318,7 @@
             "Australian race simulation must finish with a full classification");
           let uploaded = null;
           debugGame.cloudFetch = async (url, options) => {
-            uploaded = JSON.parse(options.body);
+            if (options.method === "POST") uploaded = JSON.parse(options.body).p_result;
             return new Response(null, { status: 201 });
           };
           debugGame.lastCloudResult = null;
