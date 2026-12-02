@@ -1,4 +1,7 @@
 const SECTION_DETAILS = {
+  tyreAllocation: ["Weekend tyre allocation", "Tyre sets available to each driver per weekend."],
+  engineAllocation: ["Season engine allocation", "Engine allocation, wear and performance."],
+  trackEvolution: ["Track evolution", "Rubber buildup, weather washout and grip."],
   driverAttributes: ["Driver attributes", "Ratings from 0 to 100 affect pace, mistakes and development."],
   teamAttributes: ["Team attributes", "Ratings from 0 to 100 affect pace, reliability and development."],
   identity: ["Identity and reliability", "Lap variation, incidents, engine life and AI development."],
@@ -109,6 +112,9 @@ const QUALIFYING_AI_FIELDS = {
 const SPRINT_RACE_FIELDS = {
   gridGapMs: ["Sprint grid spacing", "ms", 0, 10000],
   aiPitChance: ["AI pit probability", "probability", 0, 1],
+  aiPitWear: ["Sprint AI tyre wear before pit", "% wear", 0, 100],
+  aiStartMinCondition: ["AI preferred starting tyre condition", "% condition", 0, 100],
+  aiStartConditionWindow: ["AI starting tyre condition tolerance", "% condition", 0, 100],
   aiFuelMinFactor: ["AI minimum fuel factor", "multiplier", 0, 5],
   aiFuelMaxFactor: ["AI maximum fuel factor", "multiplier", 0, 5],
   aiPitEarliestFraction: ["AI earliest pit", "race fraction", 0, 1],
@@ -128,6 +134,14 @@ function humanize(value) {
 
 function fieldDetails(path, discoveries) {
   const [group, name, property] = path;
+  if (group === "tyreAllocation" && path.length === 2) return [`${name} sets`, "sets", 0, 20, 1];
+  if (group === "engineAllocation" && name === "count") return ["Engine allocation", "engines", 1, 20, 1];
+  if (group === "engineAllocation" || group === "trackEvolution") {
+    const percent = /Reliability|Threshold|Condition/.test(name);
+    const fraction = ["wetWearIncrease", "maxFuelPenalty", "rubberPerKm"].includes(name);
+    return [path.slice(1).map(humanize).join(" · "), percent ? "%" : fraction ? "fraction" : "value",
+      name === "lifeKm" ? 1 : 0, percent ? 100 : fraction ? 1 : 100000];
+  }
   if ((group === "driverAttributes" || group === "teamAttributes") && path.length === 3) {
     return [`${name} · ${property}`, "rating", 0, 100];
   }
@@ -179,6 +193,8 @@ function fieldDetails(path, discoveries) {
 function isSimulated(path, balance, discoveries) {
   const [group, name, property] = path;
   if (!Number.isFinite(valueAt(balance, path))) return false;
+  if (group === "tyreAllocation") return path.length === 2 && ["Soft", "Medium", "Hard", "Intermediate", "Wet"].includes(name);
+  if (group === "engineAllocation" || group === "trackEvolution") return path.length >= 2 && path.length <= 3;
   if (group === "driverAttributes") return path.length === 3
     && ["Aggression", "Setup", "Development", "Mental", "Consistency", "Adaptability", "Fitness"].includes(property);
   if (group === "teamAttributes") return path.length === 3

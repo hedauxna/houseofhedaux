@@ -1,5 +1,7 @@
 import { advancePracticeSession, callToPit, createPracticeSession, fuelPerLap, setDriverMode, timeToTyreEvent } from "./practice-session.js";
 import { weatherTyreChoices, weatherTyreScore } from "./pit-wall-weather.js";
+import { DRY_TYRES, WET_TYRES, availableTyres } from "./pit-wall-tyres.js";
+import { chooseAIEngine, selectEngine } from "./pit-wall-engines.js";
 
 function between(random, min, max) {
   return Math.min(min, max) + random() * Math.abs(max - min);
@@ -9,6 +11,13 @@ function duration(random, min, max) {
   return Math.max(1000, between(random, min, max));
 }
 
+export function selectAIProfileEngine(profile, balance, sessionName) {
+  if (!profile?.allocation) return profile?.engine;
+  const engine = chooseAIEngine(profile.allocation, balance, sessionName === "Practice" ? "Practice 1" : sessionName);
+  profile.engine = selectEngine(profile.allocation, engine.id);
+  return profile.engine;
+}
+
 export function practiceTyres(weather, trackCondition) {
   const track = String(trackCondition || "").toLowerCase();
   if (track.includes("soaked") || track.includes("standing water")) return ["Wet"];
@@ -16,13 +25,15 @@ export function practiceTyres(weather, trackCondition) {
   return ["Soft", "Medium", "Hard"];
 }
 
-export function createPracticeClassification(driver, team, opponents, circuitLength, weather, trackCondition, balance, random = Math.random, qualifying = false, profiles = {}, weatherState = null) {
+export function createPracticeClassification(driver, team, opponents, circuitLength, weather, trackCondition, balance, random = Math.random, qualifying = false, profiles = {}, weatherState = null, inventories = null, reserve = 2, sessionName = qualifying ? "Qualifying" : "Practice", trackEvolution = null) {
   const settings = qualifying ? balance.qualifyingAI : balance.practiceAI;
   return {
-    driver, team, circuitLength, weather, trackCondition, balance, random, qualifying, weatherState, elapsed: 0,
+    driver, team, circuitLength, weather, trackCondition, balance, random, qualifying, weatherState, inventories, reserve, sessionName, elapsed: 0,
+    ...(trackEvolution == null ? {} : { trackEvolution }),
     opponents: opponents.map((entry) => ({
       ...entry,
       profile: profiles[entry.driver.name],
+      engine: selectAIProfileEngine(profiles[entry.driver.name], balance, sessionName),
       events: [],
       eventTimes: [],
       terminated: false,
@@ -42,8 +53,27 @@ export function createPracticeClassification(driver, team, opponents, circuitLen
 function startStint(classification, entry) {
   const { random, balance, circuitLength, weather, trackCondition, qualifying } = classification;
   const settings = qualifying ? balance.qualifyingAI : balance.practiceAI;
-  const tyres = classification.weatherState ? weatherTyreChoices(classification.weatherState, balance)
+  let tyres = classification.weatherState ? weatherTyreChoices(classification.weatherState, balance)
     : practiceTyres(weather, trackCondition);
+  const inventory = classification.inventories?.[entry.driver.name];
+  if (inventory) {
+    tyres = availableTyres(inventory, balance, tyres);
+    if (!tyres.length) {
+      const fallback = [...DRY_TYRES, ...WET_TYRES];
+      if (classification.weatherState) fallback.sort((a, b) =>
+        weatherTyreScore(classification.weatherState, balance, a) - weatherTyreScore(classification.weatherState, balance, b));
+      else if (practiceTyres(weather, trackCondition)[0] === "Wet") fallback.unshift(...fallback.splice(3).reverse());
+      else if (practiceTyres(weather, trackCondition)[0] === "Intermediate") fallback.unshift(...fallback.splice(3));
+      const available = availableTyres(inventory, balance, fallback);
+      tyres = available.slice(0, 1);
+    }
+    if (!tyres.length) {
+      entry.terminated = true;
+      entry.events.push("No usable tyre sets available");
+      entry.eventTimes.push(classification.elapsed);
+      return;
+    }
+  }
   entry.weatherPit = false;
   if (qualifying) {
     const minLaps = Math.max(1, Math.ceil(Math.min(settings.flyingLapsMin, settings.flyingLapsMax)));
@@ -51,16 +81,18 @@ function startStint(classification, entry) {
     entry.stintLaps = 1 + minLaps + Math.floor(random() * (maxLaps - minLaps + 1));
     let tyre = tyres[0];
     if (tyres.length > 1) {
-      const weights = [settings.softWeight, settings.mediumWeight, settings.hardWeight];
+      const weights = tyres.map((compound) => ({ Soft: settings.softWeight, Medium: settings.mediumWeight,
+        Hard: settings.hardWeight, Intermediate: 1, Wet: 1 })[compound]);
       const total = weights.reduce((sum, weight) => sum + weight, 0);
       if (total <= 0) throw new Error("Qualifying tyre weights must have a positive total");
-      const roll = random() * total;
-      tyre = tyres[roll < weights[0] ? 0 : roll < weights[0] + weights[1] ? 1 : 2];
+      let roll = random() * total;
+      tyre = tyres.find((compound, index) => { roll -= weights[index]; return roll < 0; }) || tyres[tyres.length - 1];
     }
-    const fuel = Math.max(.1, Math.min(100, Math.ceil((entry.stintLaps * fuelPerLap(balance, "Push", entry.profile?.upgrades || [], circuitLength)
+    const fuel = Math.max(.1, Math.min(100, Math.ceil((entry.stintLaps * fuelPerLap(balance, "Push", entry.profile?.upgrades || [], circuitLength, entry.engine)
       + settings.fuelReservePercent) * 10) / 10));
     entry.session = createPracticeSession(entry.driver, entry.team, entry.profile?.upgrades || [], circuitLength, random,
-      { tyre, fuel }, balance, 0, true, { engine: entry.profile?.engine, weatherState: classification.weatherState });
+      { tyre, fuel }, balance, 0, true, { engine: entry.engine, weatherState: classification.weatherState,
+        inventory, sessionName: classification.sessionName, trackEvolution: classification.trackEvolution });
     setDriverMode(entry.session, "Push");
     entry.modeRemaining = Infinity;
   } else {
@@ -69,7 +101,8 @@ function startStint(classification, entry) {
     const programme = between(random, -settings.engineVariationMs, settings.engineVariationMs)
       + between(random, -settings.testingVariationMs, settings.testingVariationMs);
     entry.session = createPracticeSession(entry.driver, entry.team, entry.profile?.upgrades || [], circuitLength, random,
-      { tyre, fuel }, balance, programme, false, { engine: entry.profile?.engine, weatherState: classification.weatherState });
+      { tyre, fuel }, balance, programme, false, { engine: entry.engine, weatherState: classification.weatherState,
+        inventory, sessionName: classification.sessionName, trackEvolution: classification.trackEvolution });
     const minLaps = Math.max(1, Math.ceil(Math.min(settings.stintMinLaps, settings.stintMaxLaps)));
     const maxLaps = Math.max(minLaps, Math.floor(Math.max(settings.stintMinLaps, settings.stintMaxLaps)));
     entry.stintLaps = minLaps + Math.floor(random() * (maxLaps - minLaps + 1));
@@ -92,6 +125,7 @@ export function advancePracticeClassification(classification, milliseconds) {
         entry.garageRemaining -= time;
         if (entry.garageRemaining > 0) break;
         startStint(classification, entry);
+        if (entry.terminated) break;
       }
       if (entry.modeRemaining <= 0) {
         const modes = Object.keys(balance.modes);

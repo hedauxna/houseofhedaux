@@ -207,6 +207,39 @@ export async function fetchTrackChallenge(config, filters, fetcher = fetch) {
   return { lap, race };
 }
 
+export async function fetchSessionChallenges(config, filters, race, fetcher = fetch) {
+  const base = leaderboardParams({ ...filters, session: "Grand Prix" });
+  if (!race) {
+    base.delete("session_type");
+    base.delete("race_time_ms");
+    base.delete("retired");
+  }
+  async function all(metric) {
+    const params = new URLSearchParams(base);
+    params.set(metric, "not.is.null");
+    params.set("order", `${metric}.asc,completed_at.asc,result_id.asc`);
+    const rows = [];
+    for (let offset = 0; ; ) {
+      const page = await resultPage(config, params, offset, fetcher);
+      if (!page.length) return rows;
+      rows.push(...page);
+      offset += page.length;
+    }
+  }
+  if (race) return (await all("race_time_ms")).map((result) => ({ result, time: result.race_time_ms }));
+  const [weekend, legacy] = await Promise.all([all("weekend_best_lap_ms"), all("fastest_lap_ms")]);
+  const results = new Map();
+  for (const result of [...weekend, ...legacy]) {
+    const times = [result.weekend_best_lap_ms, result.fastest_lap_ms].filter((time) => time != null);
+    const time = Math.min(...times);
+    const previous = results.get(result.result_id);
+    if (!previous || time < previous.time) results.set(result.result_id, { result, time });
+  }
+  return [...results.values()].sort((a, b) => a.time - b.time
+    || a.result.completed_at.localeCompare(b.result.completed_at)
+    || a.result.result_id.localeCompare(b.result.result_id));
+}
+
 export async function fetchProfileStats(config, playerId, fetcher = fetch) {
   if (!/^[0-9a-f-]{36}$/i.test(playerId)) throw new Error("Invalid player ID.");
   const params = new URLSearchParams({ select: "*", player_id: `eq.${playerId}`, order: "result_id.asc" });

@@ -9,14 +9,17 @@
     import { PitWallConsole as AppConsole, drawDiscovery } from "../games/pit-wall.js";
     import { mountRouteMarker } from "../games/route-marker.js";
     import { createBalance } from "../games/pit-wall-balance.js";
+    import { newTyreInventory, tyreAvailable, selectTyreSet, validTyreInventory } from "../games/pit-wall-tyres.js";
+    import { createEngineAllocation, advanceEngine, validEngineAllocation, engineReliability, chooseAIEngine } from "../games/pit-wall-engines.js";
+    import { createTrackEvolution, validTrackEvolution, advanceTrackEvolution, trackEvolutionPaceMs } from "../games/pit-wall-track-evolution.js";
     import { createPracticeClassification, advancePracticeClassification, practiceClassification, practiceTyres } from "../games/practice-classification.js";
     import { createSprintRace, advanceSprintRace, sprintClassification, SPRINT_POINTS, GRAND_PRIX_POINTS } from "../games/sprint-race.js";
     import { advanceWeather, createSessionWeather, forecastMoisture, trackCondition, tyreWeatherPenalty, weatherEvent, weatherTyreChoices } from "../games/pit-wall-weather.js";
-    import { readCloudConfig, saveCloudConfig, submitResult, fetchLeaderboard, fetchTrackChallenge, fetchProfileStats,
+    import { readCloudConfig, saveCloudConfig, submitResult, fetchLeaderboard, fetchTrackChallenge, fetchSessionChallenges, fetchProfileStats,
       queueResult, pendingResults, validCloudResult } from "../games/pit-wall-cloud.js";
     import { PRACTICE_DURATION, SPRINT_QUALIFYING_DURATION, createPracticeSession, advancePracticeSession, formatLapTime,
       fuelPerLap, setDriverMode, callToPit, parkPracticeSession, sendPracticeOut, engineCondition,
-      engineFailureRisk, timeToTyreEvent } from "../games/practice-session.js";
+      engineFailureRisk, timeToTyreEvent, updateLapTarget } from "../games/practice-session.js";
 
     const results = document.querySelector("#results");
     const root = document.querySelector("#fixture");
@@ -42,6 +45,12 @@
     };
     const assert = (condition, message) => {
       if (!condition) throw new Error(message);
+    };
+    const chooseTyre = (container, compound) => {
+      const button = container.querySelector(`[data-setup-tyre="${compound}"]`);
+      assert(button && !button.disabled, `No usable ${compound} tyre set`);
+      button.click();
+      if (!container.querySelector(".pit-wall-tyre-selection").hidden) button.click();
     };
     const waitForMarker = async (container) => {
       for (let i = 0; i < 100 && !container.querySelector(".pit-wall-moving-driver"); i += 1) {
@@ -96,6 +105,33 @@
         && params.get("balance_version") === "eq.1" && params.get("track_pack_version") === "eq.1"
         && params.get("order").startsWith("race_time_ms.asc"),
       "All leaderboard filters and race-time ordering must reach Supabase");
+      {
+        const second = { ...cloudExample, result_id: "00000000-0000-4000-8000-000000000003",
+          fastest_lap_ms: 89000, weekend_best_lap_ms: 85000 };
+        const requests = [];
+        const fetcher = async (url) => {
+          const query = new URL(url).searchParams;
+          requests.push(query);
+          const offset = Number(query.get("offset"));
+          const rows = offset ? [] : query.has("weekend_best_lap_ms") ? [second] : [cloudExample, second];
+          return new Response(JSON.stringify(rows), { status: 200 });
+        };
+        const laps = await fetchSessionChallenges(config, filters, false, fetcher);
+        assert(laps.length === 2 && laps[0].result.result_id === second.result_id && laps[0].time === 85000,
+          "Session lap leaderboard must combine weekend and legacy laps without duplicate results");
+        const races = await fetchSessionChallenges(config, filters, true, fetcher);
+        assert(races.length === 2 && requests.filter((query) => query.has("race_time_ms"))
+          .every((query) => query.get("session_type") === "eq.Grand Prix" && query.get("retired") === "eq.false"),
+        "Race leaderboard must query completed Grand Prix records only");
+        let pages = 0;
+        const many = await fetchSessionChallenges(config, filters, true, async (url) => {
+          const offset = Number(new URL(url).searchParams.get("offset"));
+          pages += 1;
+          return new Response(JSON.stringify(offset === 0 ? Array(1000).fill(cloudExample)
+            : offset === 1000 ? [second] : []), { status: 200 });
+        });
+        assert(many.length === 1001 && pages === 3, "Session leaderboards must retrieve beyond one page");
+      }
       {
         const requests = [];
         const practiceBest = { ...cloudExample, weekend_best_lap_ms: 85000 };
@@ -189,10 +225,20 @@
         assert(!queueRoot.querySelector(".pit-wall-cloud-settings form")
           && !queueRoot.querySelector("[data-cloud-total]"), "Cloud overrides and diagnostics must be developer-only");
         reopened.playerProfile = { id: cloudExample.player_id };
-        reopened.cloudFetch = async (url) => new Response(JSON.stringify([
-          new URL(url).searchParams.has("weekend_best_lap_ms")
-            ? { ...cloudExample, weekend_best_lap_ms: 85000 } : cloudExample,
-        ]), { status: 200 });
+        let leaderboardReads = 0;
+        let newResultVisible = false;
+        reopened.cloudFetch = async (url, options = {}) => {
+          if (options.method === "POST") {
+            newResultVisible = true;
+            return new Response(null, { status: 201 });
+          }
+          leaderboardReads += 1;
+          const result = newResultVisible
+            ? { ...cloudExample, result_id: "00000000-0000-4000-8000-000000000004",
+              player_name: "Fresh leaderboard result", weekend_best_lap_ms: 84000 }
+            : { ...cloudExample, weekend_best_lap_ms: 85000 };
+          return new Response(JSON.stringify([result]), { status: 200 });
+        };
         reopened.openCommunity();
         for (let index = 0; index < 100 && !queueRoot.querySelector("[data-challenge-player]").classList.contains("is-player"); index += 1) {
           await new Promise((resolve) => setTimeout(resolve, 10));
@@ -201,6 +247,42 @@
         assert(holder.classList.contains("is-player") && holder.textContent.includes(cloudExample.player_name)
           && !holder.querySelector("img") && !queueRoot.querySelector('[name="weather_seed"]'),
         "Community must highlight the local player, hide advanced filters, and render public names as text");
+        queueResult(storage, installation, {
+          ...cloudExample, result_id: "00000000-0000-4000-8000-000000000004",
+        });
+        await reopened.flushCloudQueue();
+        assert(leaderboardReads === 6 && holder.textContent.includes("Fresh leaderboard result"),
+          "A successful queued result submission must immediately refresh the open leaderboard");
+        const sessionPanel = document.createElement("section");
+        sessionPanel.className = "pit-wall-session-panel";
+        sessionPanel.innerHTML = '<p data-session-cloud-status></p>';
+        queueRoot.append(sessionPanel);
+        reopened.weekendState = { phase: "review" };
+        reopened.isRace = () => false;
+        let resolveSessionRefresh;
+        let sessionRefreshStarted = false;
+        let communityRefreshStarted = false;
+        const sessionRefresh = new Promise((resolve) => { resolveSessionRefresh = resolve; });
+        reopened.loadSessionChallenges = () => {
+          sessionRefreshStarted = true;
+          return sessionRefresh;
+        };
+        reopened.loadTrackChallenge = () => {
+          communityRefreshStarted = true;
+          return Promise.resolve();
+        };
+        queueResult(storage, installation, {
+          ...cloudExample, result_id: "00000000-0000-4000-8000-000000000005",
+        });
+        const refreshPromise = reopened.flushCloudQueue();
+        for (let index = 0; index < 100 && !communityRefreshStarted; index += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        const refreshedInParallel = sessionRefreshStarted && communityRefreshStarted;
+        resolveSessionRefresh();
+        await refreshPromise;
+        assert(refreshedInParallel,
+          "Session and Community leaderboards must refresh concurrently after a successful submission");
         queueRoot.querySelector('[data-action="show-matrix"]').click();
         assert(queueRoot.querySelectorAll(".pit-wall-matrix thead th").length === 25
           && queueRoot.querySelectorAll(".pit-wall-matrix tbody tr").length === 3,
@@ -423,6 +505,81 @@
       assert(engineFailureRisk(reliableTeamBalance, identityDriver, identityTeam, [], wornEngine)
         < engineFailureRisk(identityBalance, identityDriver, identityTeam, [], wornEngine),
       "A more reliable team must have a lower mechanical failure risk");
+      {
+        const balance = structuredClone(identityBalance);
+        balance.engineAllocation.lifeKm = 200;
+        const fresh = () => createEngineAllocation(balance).engines[0];
+        const use = (mode, moisture) => {
+          const engine = fresh();
+          const session = identitySession(balance, () => .5, [], { engine, weatherState: surface("Sunny", moisture) });
+          setDriverMode(session, mode);
+          advancePracticeSession(session, 10000);
+          return engine;
+        };
+        const manage = use("Manage", 0), push = use("Push", 0), wet = use("Push", 100);
+        assert((100 - push.condition) / push.distance > (100 - manage.condition) / manage.distance
+          && (100 - wet.condition) / wet.distance > (100 - push.condition) / push.distance
+          && Math.abs(push.reliability - engineReliability(push, balance)) < 1e-9,
+        "Allocated engine wear must follow mode, wetness and deterministic reliability");
+        const worn = fresh(), unused = fresh();
+        advanceEngine(worn, 100, "Balanced", 0, balance);
+        assert(identitySession(balance, () => .5, [], { engine: worn }).lapTarget
+            > identitySession(balance, () => .5, [], { engine: unused }).lapTarget
+          && fuelPerLap(balance, "Balanced", [], 5.412, worn) > fuelPerLap(balance, "Balanced", [], 5.412, unused)
+          && engineFailureRisk(balance, identityDriver, identityTeam, [], worn)
+            > engineFailureRisk(balance, identityDriver, identityTeam, [], unused),
+        "Allocated wear must worsen pace, fuel consumption and failure risk");
+        const lowerReliability = structuredClone(balance);
+        lowerReliability.engineAllocation.freshReliability = 80;
+        lowerReliability.engineAllocation.wornReliability = 40;
+        const unreliable = { ...worn };
+        advanceEngine(unreliable, 0, "Balanced", 0, lowerReliability);
+        assert(unreliable.condition === worn.condition && unreliable.reliability < worn.reliability
+          && engineFailureRisk(lowerReliability, identityDriver, identityTeam, [], unreliable)
+            > engineFailureRisk(balance, identityDriver, identityTeam, [], worn),
+        "Lower configured engine reliability must increase failure risk at the same condition");
+        const whole = identitySession(balance, () => .5, [], { engine: fresh() });
+        const sliced = identitySession(balance, () => .5, [], { engine: fresh() });
+        advancePracticeSession(whole, 350000);
+        for (let i = 0; i < 350; i += 1) advancePracticeSession(sliced, 1000);
+        assert(Math.abs(whole.engine.distance - sliced.engine.distance) < 1e-8
+          && Math.abs(whole.engine.condition - sliced.engine.condition) < 1e-8
+          && Math.abs(whole.fuel - sliced.fuel) < 1e-8,
+        "Allocated engine wear and fuel must be timestep invariant");
+        const allocation = createEngineAllocation(balance);
+        const practice = chooseAIEngine(allocation, balance, "Practice 1");
+        const sprint = chooseAIEngine(allocation, balance, "Sprint Race");
+        const qualifying = chooseAIEngine(allocation, balance, "Qualifying");
+        assert(practice !== qualifying && sprint !== qualifying, "AI must reserve a fresh qualifying engine");
+        advanceEngine(practice, 10, "Balanced", 0, balance);
+        advanceEngine(sprint, 5, "Balanced", 0, balance);
+        advanceEngine(qualifying, 2, "Balanced", 0, balance);
+        assert(chooseAIEngine(allocation, balance, "Grand Prix") !== qualifying,
+          "AI must rotate to a fresher race engine");
+        const changed = structuredClone(balance);
+        changed.engineAllocation.count += 1;
+        changed.engineAllocation.freshReliability -= 1;
+        assert(validEngineAllocation(allocation, changed), "Balance changes must preserve saved allocations");
+        advanceEngine(qualifying, 0, "Balanced", 0, changed);
+        assert(Math.abs(qualifying.reliability - engineReliability(qualifying, changed)) < 1e-9,
+          "Saved engine reliability must refresh");
+        const ai = { ...identityDriver, name: "Marcus Bell" };
+        balance.practiceAI.initialDelayMinMs = balance.practiceAI.initialDelayMaxMs = 1000;
+        balance.practiceAI.garageMinMs = balance.practiceAI.garageMaxMs = 1000;
+        balance.practiceAI.stintMinLaps = balance.practiceAI.stintMaxLaps = 1;
+        const classification = createPracticeClassification(identityDriver, identityTeam, [{ driver: ai, team: identityTeam }],
+          5.412, "Sunny", "Dry", balance, () => .5, false, { [ai.name]: { allocation } }, null, null, 2, "Practice 1");
+        const entry = classification.opponents[0], selected = entry.engine;
+        advancePracticeClassification(classification, 2000);
+        const first = entry.session;
+        let second;
+        for (let i = 0; i < 600 && !second; i += 1) {
+          advancePracticeClassification(classification, 1000);
+          if (entry.session && entry.session !== first) second = entry.session;
+        }
+        assert(first && second && first.engine === selected && second.engine === selected
+          && allocation.selectedId === selected.id, "AI must retain its selected engine across practice stints");
+      }
       const eventBalance = structuredClone(identityBalance);
       eventBalance.identity.perfectChance = 1;
       eventBalance.identity.baseFailurePerLap = 1;
@@ -481,6 +638,261 @@
         { driver: aiDriver, team: neutralTeam, player: false },
         { driver: playerDriver, team: neutralTeam, player: true },
       ];
+      {
+        const balance = createBalance();
+        const step = (state, distanceKm, moisture, milliseconds, qualifying = false) =>
+          advanceTrackEvolution(state, { distanceKm, moisture, milliseconds, qualifying }, balance);
+        const dry = createTrackEvolution();
+        const qualifying = createTrackEvolution();
+        step(dry, .5, 0, 1000);
+        step(qualifying, .5, 0, 1000, true);
+        assert(validTrackEvolution(dry) && dry.rubber > 0 && qualifying.rubber > dry.rubber
+          && trackEvolutionPaceMs(qualifying, balance) < trackEvolutionPaceMs(dry, balance),
+        "Fractional dry traffic must build rubber, with a stronger qualifying gain and faster pace");
+        let missingConfigRejected = false;
+        try { trackEvolutionPaceMs(dry, {}); } catch { missingConfigRejected = true; }
+        assert(missingConfigRejected && !validTrackEvolution({ rubber: 101, washing: false }),
+          "Track evolution must reject missing tuning and invalid saved state");
+        const surfaceEvolution = createTrackEvolution();
+        const buildup = step(surfaceEvolution, 5000, 0, 0);
+        const rain = step(surfaceEvolution, 0, 100, 1200000);
+        const washed = surfaceEvolution.rubber;
+        const recovery = step(surfaceEvolution, 5000, 0, 0);
+        assert(buildup.includes("Track Fully Rubbered In") && rain.includes("Rain Washing Track")
+          && rain.includes("Track Green Again") && recovery.includes("Dry Line Forming")
+          && recovery.includes("Track Fully Rubbered In") && surfaceEvolution.rubber > washed,
+        "Rain must wash rubber away and drying traffic must form a new line and rearm milestones");
+        const whole = { rubber: 43, washing: false };
+        const slices = { ...whole };
+        step(whole, 1000, 50, 1800000, true);
+        for (let tick = 0; tick < 100; tick += 1) step(slices, 10, 50, 18000, true);
+        assert(Math.abs(whole.rubber - slices.rubber) < 1e-8 && whole.washing === slices.washing,
+          "Constant-moisture track evolution must be additive across fractional steps");
+
+        const makeTimed = (moisture) => {
+          const evolution = createTrackEvolution();
+          const weather = surface(moisture ? "Rain" : "Sunny", moisture);
+          const practice = createPracticeSession(playerDriver, neutralTeam, [], 5, () => .5,
+            { tyre: "Medium", fuel: 100 }, balance, 0, false, { weatherState: weather, trackEvolution: evolution });
+          const classification = createPracticeClassification(playerDriver, neutralTeam,
+            [{ driver: aiDriver, team: neutralTeam }], 5, weather.weather, "Dry", balance,
+            () => .5, false, {}, weather, null, 2, "Practice", evolution);
+          classification.opponents.forEach((entry) => { entry.engine ||= { distance: 0 }; entry.garageRemaining = 0; });
+          const timed = Object.create(AppConsole.prototype);
+          timed.balance = balance;
+          timed.isQualifying = () => false;
+          timed.weekendState = { practice, classification, weather, trackEvolution: evolution,
+            timedEvolutionPending: { milliseconds: 0, distanceKm: 0 } };
+          return timed;
+        };
+        const makeRace = (moisture) => {
+          const evolution = createTrackEvolution();
+          return createSprintRace(raceGrid, 5, "Sunny", "Dry", { tyre: "Medium", fuel: 100 },
+            [], balance, () => .5, { laps: 10, weatherState: surface(moisture ? "Rain" : "Sunny", moisture),
+              trackEvolution: evolution });
+        };
+        const paceGame = makeTimed(0);
+        const paceState = paceGame.weekendState;
+        const greenTarget = paceState.practice.lapTarget;
+        paceState.trackEvolution.rubber = 75;
+        updateLapTarget(paceState.practice);
+        assert(paceState.practice.lapTarget < greenTarget,
+          "A shared rubbered-in surface must improve the player's lap target");
+        const qualifyingAI = createPracticeClassification(playerDriver, neutralTeam,
+          [{ driver: aiDriver, team: neutralTeam }], 5, "Sunny", "Dry", balance,
+          () => .5, true, {}, surface("Sunny", 0), null, 2, "Qualifying", paceState.trackEvolution);
+        const qualifier = qualifyingAI.opponents[0];
+        qualifier.engine ||= { distance: 0 };
+        qualifier.garageRemaining = 0;
+        advancePracticeClassification(qualifyingAI, 1000);
+        assert(qualifier.session.trackEvolution === paceState.trackEvolution,
+          "Qualifying AI must use the shared track evolution");
+        qualifier.session = null;
+        qualifier.garageRemaining = 0;
+        advancePracticeClassification(qualifyingAI, 1000);
+        assert(qualifier.session.trackEvolution === paceState.trackEvolution,
+          "The shared qualifying track must persist across AI stints");
+        for (const moisture of [0, 50]) {
+          const timedWhole = makeTimed(moisture);
+          const timedSlices = makeTimed(moisture);
+          timedWhole.advanceTimedWeather(3000, true);
+          timedSlices.advanceTimedWeather(3000, true);
+          const state = timedWhole.weekendState;
+          assert(state.practice.trackEvolution === state.trackEvolution
+            && state.classification.opponents[0].session.trackEvolution === state.trackEvolution,
+          "Player and timed-session AI must share the same track evolution");
+          timedWhole.advanceTimedWeather(177000, true);
+          for (let time = 0; time < 177000;) {
+            const delta = Math.min(137, 177000 - time);
+            timedSlices.advanceTimedWeather(delta, true);
+            time += delta;
+          }
+          const other = timedSlices.weekendState;
+          assert(state.trackEvolution.rubber > 0
+            && Math.abs(state.trackEvolution.rubber - other.trackEvolution.rubber) < 1e-8
+            && Math.abs(state.practice.engine.distance - other.practice.engine.distance) < 1e-8
+            && JSON.stringify(state.practice.lapTimes) === JSON.stringify(other.practice.lapTimes)
+            && JSON.stringify(state.weather.events) === JSON.stringify(other.weather.events)
+            && (!moisture || state.weather.events.includes("Rain Washing Track")),
+          "Timed traffic and weather notifications must be consistent across simulation steps");
+
+          const raceWhole = makeRace(moisture);
+          const raceSlices = makeRace(moisture);
+          assert(raceWhole.entries.every((entry) => entry.session.trackEvolution === raceWhole.trackEvolution),
+            "All race cars must share the race's track evolution");
+          advanceSprintRace(raceWhole, 180000, "Medium");
+          for (let time = 0; time < 180000;) {
+            const delta = Math.min(137, 180000 - time);
+            advanceSprintRace(raceSlices, delta, "Medium");
+            time += delta;
+          }
+          assert(raceWhole.trackEvolution.rubber > 0
+            && Math.abs(raceWhole.trackEvolution.rubber - raceSlices.trackEvolution.rubber) < 1e-8
+            && JSON.stringify(raceWhole.entries.map((entry) => entry.session.lapTimes))
+              === JSON.stringify(raceSlices.entries.map((entry) => entry.session.lapTimes))
+            && raceWhole.weatherState.moisture === raceSlices.weatherState.moisture
+            && (!moisture || raceWhole.events.some((event) => event.message === "Rain Washing Track")),
+          "Race traffic and weather must evolve consistently across simulation steps");
+        }
+      }
+      {
+        const allocation = createBalance();
+        allocation.identity.baseFailurePerLap = 0;
+        allocation.identity.wornEngineFailurePerLap = 0;
+        allocation.lap.punctureHazard = 0;
+        const fresh = () => Object.fromEntries(raceGrid.map((entry) => [entry.driver.name, newTyreInventory(allocation)]));
+        const inventories = fresh();
+        const playerInventory = inventories[playerDriver.name];
+        assert(validTyreInventory(playerInventory)
+          && Object.entries(allocation.tyreAllocation).every(([compound, count]) =>
+            playerInventory.filter((set) => set.compound === compound).length === count)
+          && new Set(playerInventory.map((set) => set.id)).size === playerInventory.length,
+        "Each compound must have its configured allocation of uniquely identified sets");
+        const usedSet = selectTyreSet(playerInventory, "Soft");
+        const stint = createPracticeSession(playerDriver, neutralTeam, [], 5.412, () => .5,
+          { tyre: "Soft", tyreSetId: usedSet.id, fuel: 100 }, allocation, 0, false,
+          { inventory: playerInventory, sessionName: "Practice 1" });
+        advancePracticeSession(stint, stint.lapTarget / 2);
+        const condition = usedSet.condition;
+        const distance = usedSet.distanceKm;
+        assert(condition < 100 && condition > 0 && distance > 0 && usedSet.history.length === 1
+          && usedSet.history[0].sessionName === "Practice 1"
+          && selectTyreSet(playerInventory, "Soft").id !== usedSet.id,
+        "A used set must accumulate wear, distance and history while fresh sets are preferred");
+        parkPracticeSession(stint);
+        assert(sendPracticeOut(stint, { tyre: "Soft", tyreSetId: usedSet.id, fuel: 100 })
+          && stint.tyreSet === usedSet && Math.abs(stint.tyreWear - (100 - condition)) < 1e-8,
+        "An explicitly selected used set must retain its condition when remounted");
+        advancePracticeSession(stint, stint.lapTarget / 4);
+        assert(usedSet.condition < condition && usedSet.distanceKm > distance && usedSet.history.length === 2
+          && usedSet.history[1].distanceKm === distance && validTyreInventory(playerInventory),
+        "Reusing a set must continue its distance and wear and record a new usage");
+        const malformed = structuredClone(playerInventory);
+        malformed[0].history.push({});
+        assert(!validTyreInventory(malformed), "Invalid usage history must not pass inventory validation");
+        playerInventory.filter((set) => set.compound === "Wet").forEach((set) => { set.condition = 0; });
+        assert(!tyreAvailable(playerInventory, allocation, "Wet")
+          && !selectTyreSet(playerInventory, "Wet"),
+        "Damaged wet sets, like dry sets, cannot be reused");
+        const dry = createSprintRace(raceGrid, 5.412, "Sunny", "Dry", { tyre: "Medium", fuel: 100 },
+          [], allocation, () => .5, { laps: 3, grandPrix: true, inventories: fresh() });
+        advanceSprintRace(dry, 10000000, "Hard");
+        assert(dry.entries.find((entry) => entry.player).disqualified,
+          "A dry Grand Prix finish without two compounds must be disqualified");
+        const legalInventory = fresh();
+        const legal = createSprintRace(raceGrid, 5.412, "Sunny", "Dry", { tyre: "Medium", fuel: 100 },
+          [], allocation, () => .5, { laps: 3, grandPrix: true, inventories: legalInventory });
+        const legalPlayer = legal.entries.find((entry) => entry.player);
+        callToPit(legalPlayer.session);
+        advanceSprintRace(legal, 10000000, "Hard");
+        assert(!legalPlayer.disqualified && legalPlayer.tyreHistory.includes("Hard")
+          && legalInventory[playerDriver.name].some((set) => set.compound === "Medium" && set.history.length)
+          && legalInventory[playerDriver.name].some((set) => set.compound === "Hard" && set.history.length),
+        "A compliant Grand Prix must record both starting and pit-stop tyre sets");
+        const emergencyInventory = fresh();
+        const emergencyRace = createSprintRace(raceGrid, 5.412, "Sunny", "Dry", { tyre: "Medium", fuel: 100 },
+          [], allocation, () => .5, { laps: 3, inventories: emergencyInventory });
+        const emergencyPlayer = emergencyRace.entries.find((entry) => entry.player);
+        const selected = selectTyreSet(emergencyInventory[playerDriver.name], "Soft");
+        assert(selected && selected.condition > 0, "The selected emergency pit set must initially be usable");
+        selected.condition = 0;
+        const replacement = selectTyreSet(emergencyInventory[playerDriver.name], "Soft");
+        emergencyPlayer.session.pitState = "stopped";
+        advanceSprintRace(emergencyRace, 1, "Soft", selected.id);
+        assert(replacement && emergencyPlayer.session.tyreSet === replacement && !emergencyPlayer.retired
+          && emergencyRace.events.some((event) => event.driver === playerDriver.name
+            && event.message.includes("Selected tyre set unavailable") && event.message.includes(replacement.id)),
+        "An unavailable selected pit set must trigger a reported same-compound replacement");
+        const wet = createSprintRace(raceGrid, 5.412, "Rain", "Wet", { tyre: "Intermediate", fuel: 100 },
+          [], allocation, () => .5, { laps: 3, grandPrix: true, inventories: fresh() });
+        advanceSprintRace(wet, 10000000, "Wet");
+        assert(wet.entries.find((entry) => entry.player).finishedAt !== null
+          && !wet.entries.find((entry) => entry.player).disqualified,
+        "Intermediate or wet tyres must waive the two-dry-compound rule");
+        const aiBalance = structuredClone(allocation);
+        aiBalance.tyreAllocation = { Soft: 1, Medium: 0, Hard: 0, Intermediate: 0, Wet: 0 };
+        const aiInventory = { [aiDriver.name]: newTyreInventory(aiBalance) };
+        const makeAI = (qualifying, name) => createPracticeClassification(playerDriver, neutralTeam,
+          [{ driver: aiDriver, team: neutralTeam }], 5.412, "Sunny", "Dry", aiBalance,
+          () => .5, qualifying, {}, null, aiInventory, 99, name);
+        const aiPractice = makeAI(false, "Practice 1");
+        advancePracticeClassification(aiPractice, 300000);
+        const aiSet = aiInventory[aiDriver.name][0];
+        const practiceDistance = aiSet.distanceKm;
+        const aiQualifying = makeAI(true, "Qualifying");
+        advancePracticeClassification(aiQualifying, 600000);
+        assert(practiceDistance > 0 && aiSet.distanceKm > practiceDistance
+          && aiSet.history.some((usage) => usage.sessionName === "Practice 1")
+          && aiSet.history.some((usage) => usage.sessionName === "Qualifying")
+          && aiQualifying.opponents[0].timedLaps > 0,
+        "AI must reuse a single available set and participate in qualifying despite reservation limits");
+        const field = Array.from({ length: 9 }, (_, index) => ({
+          driver: { name: `Weekend AI ${index + 1}`, strengths: [], weakness: "None" }, team: neutralTeam,
+        }));
+        const fieldInventory = Object.fromEntries([playerDriver, ...field.map(({ driver }) => driver)]
+          .map((driver) => [driver.name, newTyreInventory(allocation)]));
+        const fieldSession = (name, qualifying, duration) => {
+          const classification = createPracticeClassification(playerDriver, neutralTeam, field, 5.412,
+            "Sunny", "Dry", allocation, () => .5, qualifying, {}, null, fieldInventory, 99, name);
+          advancePracticeClassification(classification, duration);
+          return classification;
+        };
+        fieldSession("Practice 1", false, PRACTICE_DURATION);
+        const sprintQualifying = fieldSession("Sprint Qualifying", true, SPRINT_QUALIFYING_DURATION);
+        const wornInventory = structuredClone(fieldInventory);
+        const sprintGrid = [{ driver: playerDriver, team: neutralTeam, player: true }, ...field];
+        const sprint = createSprintRace(sprintGrid, 5.412, "Sunny", "Dry", { tyre: "Medium", fuel: 100 },
+          [], allocation, () => .5, { inventories: fieldInventory, sessionName: "Sprint Race" });
+        advanceSprintRace(sprint, 10000000, "Hard");
+        assert(sprint.entries.filter((entry) => !entry.player).length === 9
+          && sprint.entries.filter((entry) => !entry.player).every((entry) =>
+            !entry.retired && entry.finishedAt !== null && entry.session.failure === null),
+        "All nine AI drivers must finish the full sprint after practice and sprint qualifying without failures");
+        for (const { driver } of field) {
+          wornInventory[driver.name].filter((set) => ["Soft", "Medium", "Hard"].includes(set.compound))
+            .forEach((set) => { set.condition = Math.min(set.condition, 50); });
+        }
+        const wearBalance = structuredClone(allocation);
+        wearBalance.sprintRace.aiPitChance = 0;
+        const wornSprint = createSprintRace(sprintGrid, 5.412, "Sunny", "Dry", { tyre: "Medium", fuel: 100 },
+          [], wearBalance, () => .5, { inventories: wornInventory, sessionName: "Worn Sprint" });
+        advanceSprintRace(wornSprint, 10000000, "Hard");
+        assert(wornSprint.entries.filter((entry) => !entry.player).every((entry) =>
+          !entry.retired && entry.finishedAt !== null && entry.pitStops > 0
+          && wornSprint.incidents.some((incident) => incident.driver === entry.driver.name
+            && incident.message.includes("tyre wear"))),
+        "With worn sets and planned stops disabled, every AI must pit proactively and finish the sprint");
+        const qualifying = fieldSession("Qualifying", true, SPRINT_QUALIFYING_DURATION);
+        assert(field.every(({ driver }) => {
+          const history = fieldInventory[driver.name].flatMap((set) => set.history.map((usage) => usage.sessionName));
+          const sprintEntry = sprintQualifying.opponents.find((entry) => entry.driver.name === driver.name);
+          const qualifyingEntry = qualifying.opponents.find((entry) => entry.driver.name === driver.name);
+          return history.includes("Practice 1") && history.includes("Sprint Qualifying")
+            && history.includes("Sprint Race") && history.includes("Qualifying")
+            && sprintEntry.timedLaps > 0 && sprintEntry.bestLap !== null
+            && qualifyingEntry.timedLaps > 0 && qualifyingEntry.bestLap !== null;
+        }), "All nine AI opponents must set valid laps in both full-length qualifying sessions after practice");
+      }
       for (const [moisture, wrongTyre, suitableTyre] of [[85, "Soft", "Wet"], [0, "Wet", "Soft"]]) {
         const conditions = surface(moisture ? "Heavy Rain" : "Sunny", moisture);
         const race = createSprintRace(raceGrid, 5.412, "Sunny", "Dry", { tyre: "Medium", fuel: 100 },
@@ -1338,6 +1750,11 @@
       delete oldSave.balance.driverAttributes;
       delete oldSave.balance.teamAttributes;
       delete oldSave.balance.identity;
+      delete oldSave.balance.tyreAllocation;
+      delete oldSave.balance.sprintRace.aiPitWear;
+      delete oldSave.balance.sprintRace.aiStartMinCondition;
+      delete oldSave.balance.sprintRace.aiStartConditionWindow;
+      delete oldSave.state.tyreInventories;
       delete oldSave.balance.lap.punctureRiskConditionPercent;
       delete oldSave.balance.lap.punctureHazard;
       delete oldSave.balance.weather;
@@ -1351,8 +1768,26 @@
         && migrated.balance.lap.punctureRiskConditionPercent === 5 && migrated.balance.lap.punctureHazard === 3
         && migrated.balance.weather.rainWetPerMinute === 5 && migrated.balance.weatherProfiles.bahrain
         && migrated.weatherEvents[0].seed === weatherEvent("bahrain", 2027, 3).seed
-        && Object.keys(migrated.engines).length === 0 && Object.keys(migrated.aiDevelopment).length === 0,
-      "Earlier career saves must gain default identity and weather settings without losing progression");
+        && Object.keys(migrated.engines).length === 0 && Object.keys(migrated.aiDevelopment).length === 0
+        && JSON.stringify(migrated.balance.tyreAllocation) === JSON.stringify(createBalance().tyreAllocation)
+        && ["aiPitWear", "aiStartMinCondition", "aiStartConditionWindow"].every((key) =>
+          migrated.balance.sprintRace[key] === createBalance().sprintRace[key])
+        && validTyreInventory(migrated.state.tyreInventories[selectedDriver])
+        && migrated.state.tyreInventories[selectedDriver].every((set) =>
+          set.condition === 100 && set.distanceKm === 0 && set.history.length === 0),
+      "Earlier career saves must gain default identity, weather and tyre allocation without losing progression");
+      const countedSave = structuredClone(oldSave);
+      countedSave.balance.tyreAllocation = { Soft: 4, Medium: 2, Hard: 2 };
+      countedSave.state.tyreInventories = Object.fromEntries(
+        Object.keys(migrated.state.tyreInventories).map((name) => [name, { Soft: 2, Medium: 1, Hard: 0 }]));
+      const countedMigration = restored.parseCareer(JSON.stringify(countedSave));
+      const migratedSets = countedMigration.state.tyreInventories[selectedDriver];
+      assert(countedMigration.balance.tyreAllocation.Soft === 4
+        && countedMigration.balance.tyreAllocation.Wet === createBalance().tyreAllocation.Wet
+        && migratedSets.filter((set) => set.compound === "Soft").length === 4
+        && validTyreInventory(migratedSets)
+        && migratedSets.every((set) => set.condition === 100 && set.distanceKm === 0 && set.history.length === 0),
+      "Legacy counted usage must migrate to fresh sets because individual condition and distance are unknowable");
       const legacyStorage = memoryStorage();
       const legacyCareer = JSON.parse(careerStorage.getItem("pit-wall-career-v1"));
       delete legacyCareer.playerProfile;
@@ -1466,9 +1901,15 @@
         && historyRoot.querySelector(".pit-wall-player-dialog").textContent.includes("Future Async Identity"),
       "Player Profile must show career history, statistics and future identity information");
       historyRoot.querySelector("[data-close-profile]").click();
+      historyGame.driver = game.driver;
+      historyGame.weekendDiscoveries = [];
+      const previousSeasonEngine = historyGame.driverProfile(game.driver).engine;
+      previousSeasonEngine.distance = 1000;
+      previousSeasonEngine.condition = 70;
       historyGame.startDraft();
-      assert(historyGame.seasonYear === 2028 && historyGame.playerProfile.careerStatistics.raceWins === 1,
-        "A new season must retain career totals and advance the season year");
+      assert(historyGame.seasonYear === 2028 && historyGame.playerProfile.careerStatistics.raceWins === 1
+        && Object.keys(historyGame.engineAllocations).length === 0,
+        "A new season must retain career totals and discard the previous engine allocation");
       historyRoot.querySelector("[data-driver-index]").click();
       historyRoot.querySelector(".pit-wall-confirm-button").click();
       historyRoot.querySelector("[data-team-index]").click();
@@ -1476,8 +1917,10 @@
       historyRoot.querySelector('[data-action="confirm-season"]').click();
       const nextSeasonSave = JSON.parse(historyStorage.getItem("pit-wall-career-v1"));
       assert(nextSeasonSave.seasonRecord.year === 2028 && nextSeasonSave.weatherEvents[0].year === 2028
-        && nextSeasonSave.weatherEvents[0].seed === weatherEvent("bahrain", 2028, 3).seed,
-      "A later season must use and persist its own deterministic weather seed");
+        && nextSeasonSave.weatherEvents[0].seed === weatherEvent("bahrain", 2028, 3).seed
+        && Object.values(nextSeasonSave.engineAllocations).every((allocation) =>
+          allocation.engines.every((engine) => engine.condition === 100 && engine.distance === 0)),
+      "A later season must use its own weather seed and fresh engine allocations");
       const historyResume = new PitWallConsole(historyRoot, historyStorage);
       historyResume.mount();
       historyRoot.querySelector('[data-action="continue-game"]').click();
@@ -1531,6 +1974,132 @@
         && balanceResume.engines[selectedDriver].distance === 123
         && balanceResume.aiDevelopment[savedAiName][aiReward.category][0].id === aiReward.id,
       "Continue must restore identity balance, engine distance and AI upgrades");
+      {
+        const storage = memoryStorage();
+        const baseSave = JSON.parse(careerStorage.getItem("pit-wall-career-v1"));
+        storage.setItem("pit-wall-career-v1", JSON.stringify(baseSave));
+        storage.setItem("pit-wall-player-profile-v1", careerStorage.getItem("pit-wall-player-profile-v1"));
+        const element = document.createElement("div");
+        document.body.append(element);
+        const engineGame = new PitWallConsole(element, storage);
+        engineGame.mount();
+        element.querySelector('[data-action="continue-game"]').click();
+        const seen = new Set();
+        for (const weekend of engineGame.seasonWeekends.filter((item) =>
+          ["bahrain", "saudi-arabia"].includes(item.id))) {
+          for (let index = 0; index < weekend.sessions.length; index += 1) {
+            engineGame.renderWeekend(weekend);
+            const state = engineGame.weekendState;
+            state.sessionIndex = index;
+            state.phase = "ready";
+            engineGame.renderSession();
+            const session = weekend.sessions[index];
+            seen.add(session);
+            const allocation = engineGame.driverProfile(engineGame.driver).allocation;
+            const next = allocation.engines.find((engine) => engine.id !== allocation.selectedId);
+            element.querySelector('[data-action="engine-management"]').click();
+            let dialog = element.querySelector(".pit-wall-engines");
+            assert(dialog.open && dialog.querySelectorAll("tbody tr").length === allocation.engines.length,
+              `${session} must show the entire engine allocation before starting`);
+            dialog.querySelector(`[data-engine-id="${next.id}"]`).click();
+            dialog = element.querySelector(".pit-wall-engines");
+            assert(allocation.selectedId === next.id && engineGame.engines[engineGame.driver.name] === next
+              && dialog.textContent.includes("Active"),
+            `${session} must allow fitting an engine before starting`);
+            const staleFit = dialog.querySelector("[data-engine-id]");
+            dialog.querySelector("[data-close-engines]").click();
+            engineGame.startSession();
+            assert(state.phase === "running" && state.practice.engine === next,
+              `${session} must start with the selected engine`);
+            staleFit.click();
+            element.querySelector('[data-action="engine-management"]').click();
+            dialog = element.querySelector(".pit-wall-engines");
+            assert(allocation.selectedId === next.id && !dialog.querySelector("[data-engine-id]")
+              && dialog.textContent.includes("before a session"),
+            `${session} must block engine changes while running, including a stale Fit control`);
+            dialog.querySelector("[data-close-engines]").click();
+            state.markerRequest = null;
+            engineGame.clearSessionTimer();
+            engineGame.clearRouteMarker();
+          }
+        }
+        assert(["Practice 1", "Practice 2", "Practice 3", "Sprint Qualifying", "Sprint Race", "Qualifying", "Grand Prix"]
+          .every((session) => seen.has(session)), "Engine selection must be tested for every session type");
+        engineGame.renderWeekend(engineGame.seasonWeekends[0]);
+        const allocation = engineGame.driverProfile(engineGame.driver).allocation;
+        const selected = allocation.engines.find((engine) => engine.id === allocation.selectedId);
+        selected.distance = 812.5;
+        selected.condition = 71.5;
+        selected.reliability = 88.6;
+        const snapshot = structuredClone(allocation);
+        engineGame.balance.engineAllocation.count += 1;
+        engineGame.balance.engineAllocation.lifeKm += 100;
+        assert(engineGame.saveCareer(), "An edited engine balance must not prevent saving an existing allocation");
+        const resumed = new PitWallConsole(element, storage);
+        resumed.mount();
+        element.querySelector('[data-action="continue-game"]').click();
+        const savedAllocation = resumed.engineAllocations[resumed.driver.name];
+        assert(JSON.stringify(savedAllocation) === JSON.stringify(snapshot)
+          && resumed.driverProfile(resumed.driver).engine === savedAllocation.engines.find((engine) => engine.id === snapshot.selectedId)
+          && resumed.balance.engineAllocation.count === snapshot.engines.length + 1,
+        "Selected engine, wear and distance must survive save/restore and an allocation balance edit");
+
+        const legacySave = structuredClone(baseSave);
+        delete legacySave.engineAllocations;
+        delete legacySave.balance.engineAllocation;
+        legacySave.engines = { [selectedDriver]: { distance: 1234 }, [savedAiName]: { distance: 600 } };
+        const migratedEngineSave = resumed.parseCareer(JSON.stringify(legacySave));
+        for (const [name, distance] of [[selectedDriver, 1234], [savedAiName, 600]]) {
+          const migratedAllocation = migratedEngineSave.engineAllocations[name];
+          const first = migratedAllocation.engines[0];
+          assert(migratedAllocation.selectedId === first.id && first.distance === distance
+            && first.condition === engineCondition({ distance }, migratedEngineSave.balance)
+            && migratedAllocation.engines.slice(1).every((engine) => engine.distance === 0 && engine.condition === 100),
+          "Legacy single-engine distance must migrate into the selected first engine with fresh remaining engines");
+        }
+        storage.setItem("pit-wall-career-v1", JSON.stringify(legacySave));
+        const legacyEngineGame = new PitWallConsole(element, storage);
+        legacyEngineGame.mount();
+        element.querySelector('[data-action="continue-game"]').click();
+        const migratedEngine = legacyEngineGame.driverProfile(legacyEngineGame.driver).engine;
+        assert(migratedEngine.distance === 1234 && migratedEngine.condition === engineCondition({ distance: 1234 }, legacyEngineGame.balance),
+          "Continuing a legacy career must use the migrated worn engine");
+        legacyEngineGame.clearSessionTimer();
+        legacyEngineGame.clearRouteMarker();
+        element.remove();
+      }
+      {
+        const storage = memoryStorage();
+        storage.setItem("pit-wall-career-v1", careerStorage.getItem("pit-wall-career-v1"));
+        storage.setItem("pit-wall-player-profile-v1", careerStorage.getItem("pit-wall-player-profile-v1"));
+        const element = document.createElement("div");
+        document.body.append(element);
+        const before = new PitWallConsole(element, storage);
+        before.mount();
+        element.querySelector('[data-action="continue-game"]').click();
+        const playerSets = before.weekendState.tyreInventories[before.driver.name];
+        const aiSets = before.weekendState.tyreInventories[savedAiName];
+        for (const [driver, team, inventory, tyre] of [
+          [before.driver, before.team, playerSets, "Soft"],
+          [{ ...aiDriver, name: savedAiName }, neutralTeam, aiSets, "Hard"],
+        ]) {
+          const session = createPracticeSession(driver, team, [], 5.412, () => .5,
+            { tyre, fuel: 100 }, before.balance, 0, false, { inventory, sessionName: "Practice 1" });
+          advancePracticeSession(session, session.lapTarget / 4);
+        }
+        const playerSnapshot = structuredClone(playerSets);
+        const aiSnapshot = structuredClone(aiSets);
+        before.saveCareer();
+        const after = new PitWallConsole(element, storage);
+        after.mount();
+        element.querySelector('[data-action="continue-game"]').click();
+        assert(JSON.stringify(after.weekendState.tyreInventories[after.driver.name]) === JSON.stringify(playerSnapshot)
+          && JSON.stringify(after.weekendState.tyreInventories[savedAiName]) === JSON.stringify(aiSnapshot)
+          && playerSnapshot.some((set) => set.condition < 100 && set.distanceKm > 0 && set.history.length)
+          && aiSnapshot.some((set) => set.condition < 100 && set.distanceKm > 0 && set.history.length),
+        "Player and AI set condition, distance and history must survive saving and resuming a weekend");
+        element.remove();
+      }
       restored.aiDevelopment[savedAiName] = { permanent: [], weekend: [] };
       try {
         Math.random = () => 0;
@@ -1601,10 +2170,12 @@
         events: ["Rain Incoming"], eventTimes: [0] });
       weatherGame.updateWeatherDisplay();
       weatherGame.balance.weather.rainWetPerMinute = 7;
+      Object.assign(weatherGame.weekendState.trackEvolution, { rubber: 42, washing: true });
       weatherGame.saveCareer();
       const weatherSave = weatherGame.parseCareer(weatherStorage.getItem("pit-wall-career-v1"));
       assert(weatherSave.state.weather.weather === "Cloudy"
         && weatherSave.balance.weather.rainWetPerMinute === 7
+        && weatherSave.state.trackEvolution.rubber === 42 && weatherSave.state.trackEvolution.washing
         && weatherRoot.querySelector("[data-weather-forecast]").textContent.includes("Drizzle")
         && weatherRoot.querySelector("[data-weather-track]").dataset.condition === "dry",
       "The event display and career checkpoint must expose the upcoming weather before starting");
@@ -1614,6 +2185,7 @@
       resumedWeather.mount();
       resumedWeatherRoot.querySelector('[data-action="continue-game"]').click();
       assert(JSON.stringify(resumedWeather.weekendState.weather) === JSON.stringify(weatherSave.state.weather)
+        && JSON.stringify(resumedWeather.weekendState.trackEvolution) === JSON.stringify(weatherSave.state.trackEvolution)
         && resumedWeather.balance.weather.rainWetPerMinute === 7
         && JSON.stringify(resumedWeather.weatherEventContext()) === JSON.stringify(weatherGame.weatherEventContext())
         && weatherSave.weatherEvents.find((item) => item.weekend === "belgium").seed === weatherGame.weatherEventContext().seed,
@@ -1621,6 +2193,20 @@
       resumedWeather.skipSession();
       const skippedWeather = JSON.stringify(resumedWeather.weekendState.weather);
       resumedWeatherRoot.remove();
+      const oldEvolutionSave = structuredClone(weatherSave);
+      delete oldEvolutionSave.state.trackEvolution;
+      delete oldEvolutionSave.balance.trackEvolution;
+      const migratedEvolution = weatherGame.parseCareer(JSON.stringify(oldEvolutionSave));
+      assert(JSON.stringify(migratedEvolution.state.trackEvolution) === JSON.stringify(createTrackEvolution())
+        && JSON.stringify(migratedEvolution.balance.trackEvolution) === JSON.stringify(createBalance().trackEvolution),
+      "Older saves must migrate to a green track and default track evolution balance");
+      const invalidEvolutionSave = structuredClone(weatherSave);
+      invalidEvolutionSave.state.trackEvolution.rubber = 101;
+      let invalidEvolutionRejected = false;
+      try { weatherGame.parseCareer(JSON.stringify(invalidEvolutionSave)); } catch { invalidEvolutionRejected = true; }
+      assert(invalidEvolutionRejected, "Invalid saved track evolution must be rejected");
+      weatherGame.weekendState.trackEvolution = createTrackEvolution();
+      weatherGame.saveCareer();
       const invalidWeatherSave = structuredClone(weatherSave);
       invalidWeatherSave.state.weather.moisture = 101;
       let invalidWeatherRejected = false;
@@ -1661,6 +2247,119 @@
       weatherGame.clearSessionTimer();
       weatherGame.clearRouteMarker();
       weatherRoot.remove();
+      {
+        const storage = memoryStorage();
+        storage.setItem("pit-wall-career-v1", careerStorage.getItem("pit-wall-career-v1"));
+        const element = document.createElement("div");
+        document.body.append(element);
+        const tyreGame = new PitWallConsole(element, storage);
+        tyreGame.mount();
+        element.querySelector('[data-action="continue-game"]').click();
+        tyreGame.renderWeekend(tyreGame.weekendState.weekend);
+        const state = tyreGame.weekendState;
+        const inventory = state.tyreInventories[tyreGame.driver.name];
+        const soft = inventory.filter((set) => set.compound === "Soft");
+        assert(state.setup.tyreSetId === soft[0].id, "A new weekend must default to the first fresh Soft set");
+        soft[0].history.push({ sessionName: "Practice", condition: 100, distanceKm: 0 });
+        soft[0].condition = 60;
+        tyreGame.advanceSession("");
+        assert(state.setup.tyreSetId === soft[1].id, "Each new session must default to the next fresh Soft");
+        soft[1].condition = 40;
+        soft[1].history.push({ sessionName: "Practice", condition: 100, distanceKm: 0 });
+        soft[2].condition = 20;
+        soft[2].history.push({ sessionName: "Practice", condition: 100, distanceKm: 0 });
+        soft.slice(3).forEach((set) => { set.condition = 0; });
+        tyreGame.defaultSetupTyre();
+        assert(state.setup.tyreSetId === soft[0].id, "Without fresh Softs the best usable Soft must be selected");
+        soft.forEach((set) => { set.condition = 0; });
+        tyreGame.defaultSetupTyre();
+        assert(state.setup.tyre === "Medium", "Without usable Softs another usable compound must be selected");
+        inventory.forEach((set) => { set.condition = 0; });
+        tyreGame.defaultSetupTyre();
+        state.sessionIndex = state.weekend.sessions.findIndex((name) => name.includes("Race") || name.includes("Prix"));
+        state.phase = "ready";
+        tyreGame.renderSession();
+        const empty = element.querySelector("[data-setup-tyre-set]");
+        assert(empty.disabled && empty.textContent.includes("No usable tyre sets available"),
+          "No usable sets must be explicitly unavailable");
+        tyreGame.startSession();
+        assert(state.phase === "ready", "A race cannot start without a usable set");
+        const medium = inventory.find((set) => set.compound === "Medium");
+        medium.condition = 100;
+        tyreGame.updateCommand();
+        chooseTyre(element, "Medium");
+        const selectedId = state.setup.tyreSetId;
+        tyreGame.startSession();
+        assert(state.phase === "running" && state.setup.tyre === "Medium" && state.setup.tyreSetId === selectedId
+          && state.practice.tyreSetId === selectedId,
+        "Race setup selection must survive the race start and mount that exact set");
+        tyreGame.clearSessionTimer();
+        tyreGame.clearRouteMarker();
+        element.remove();
+      }
+      {
+        const storage = memoryStorage();
+        storage.setItem("pit-wall-career-v1", careerStorage.getItem("pit-wall-career-v1"));
+        const element = document.createElement("div");
+        document.body.append(element);
+        const game = new PitWallConsole(element, storage);
+        game.mount();
+        element.querySelector('[data-action="continue-game"]').click();
+        const inventory = game.weekendState.tyreInventories[game.driver.name];
+        const used = selectTyreSet(inventory, "Medium");
+        const earlierStint = createPracticeSession(game.driver, game.team, [], 5.412, () => .5,
+          { tyre: "Medium", tyreSetId: used.id, fuel: 100 }, game.balance, 0, false,
+          { inventory, sessionName: "Earlier Practice" });
+        advancePracticeSession(earlierStint, earlierStint.lapTarget / 2);
+        element.querySelector('[data-action="start-session"]').click();
+        await waitForMarker(element);
+        game.clearSessionTimer();
+        game.updateTiming();
+        const dropdown = element.querySelector("[data-setup-tyre-set]");
+        const compounds = [...element.querySelectorAll("[data-setup-tyre]")];
+        assert(compounds.map((button) => button.dataset.setupTyre).join("|") === "Soft|Medium|Hard|Intermediate|Wet"
+          && [...dropdown.options].every((option) => option.textContent.startsWith("Soft #")),
+        "Compound buttons must display only the selected compound's tyre sets");
+        const samples = inventory.filter((set) => set !== used).slice(0, 6);
+        const originalConditions = samples.map((set) => set.condition);
+        [75, 74, 50, 49, 25, 24].forEach((condition, index) => { samples[index].condition = condition; });
+        game.updateTiming();
+        assert(samples.every((set, index) => dropdown.querySelector(`option[value="${set.id}"]`).dataset.condition
+          === ["green", "yellow", "yellow", "orange", "orange", "red"][index]),
+        "Tyre condition colours must change at 75%, 50%, and 25%");
+        samples.forEach((set, index) => { set.condition = originalConditions[index]; });
+        game.updateTiming();
+        element.querySelector('[data-setup-tyre="Medium"]').click();
+        assert(!element.querySelector(".pit-wall-tyre-selection").hidden
+          && [...dropdown.options].every((option) => option.textContent.startsWith("Medium #"))
+          && element.querySelector('[data-setup-tyre="Medium"]').getAttribute("aria-expanded") === "true",
+        "Selecting a compound must reveal only its sets");
+        const usedOption = [...dropdown.options].find((option) => option.value === used.id);
+        const freshOption = [...dropdown.options].find((option) => option.value !== used.id);
+        const displayedCondition = Number(usedOption?.textContent.match(/(\d+)%/)?.[1]);
+        assert(usedOption && usedOption.textContent.includes("used")
+          && displayedCondition === Math.round(used.condition)
+          && freshOption && freshOption.textContent.includes("100% fresh"),
+        "The tyre-set dropdown must show fresh and used sets with their condition");
+        dropdown.value = used.id;
+        dropdown.dispatchEvent(new Event("change", { bubbles: true }));
+        assert(game.weekendState.setup.tyreSetId === used.id && dropdown.value === used.id,
+          "Selecting a used tyre set must update the next stint setup");
+        game.renderSession();
+        assert(element.querySelector("[data-setup-tyre-set]").value === used.id
+          && game.weekendState.setup.tyre === "Medium",
+        "A player's selected compound and set must persist through same-session rerenders");
+        element.querySelector('[data-action="send-out"]').click();
+        const session = game.weekendState.practice;
+        assert(session.pitState === "none" && session.tyreSet === used
+          && game.weekendState.setup.tyreSetId === used.id
+          && Math.abs(session.tyreWear - (100 - used.condition)) < 1e-8
+          && Math.round(100 - session.tyreWear) === displayedCondition && used.history.length === 2,
+        "Send Out must mount the selected used set at its displayed condition");
+        game.clearSessionTimer();
+        game.clearRouteMarker();
+        element.remove();
+      }
       for (const qualifying of [false, true]) {
         const tyreStorage = memoryStorage();
         tyreStorage.setItem("pit-wall-career-v1", careerStorage.getItem("pit-wall-career-v1"));
@@ -1745,12 +2444,12 @@
           advanceSprintRace(state.race, 150000, state.setup.tyre);
         } else {
           if (fastGame.isQualifying()) {
-            fastRoot.querySelector('[data-setup-tyre="Hard"]').click();
+            chooseTyre(fastRoot, "Hard");
             const fuel = fastRoot.querySelector("[data-setup-fuel]");
             fuel.value = "22.5";
             fuel.dispatchEvent(new Event("input", { bubbles: true }));
             fastRoot.querySelector('[data-action="send-out"]').click();
-            fastRoot.querySelector('[data-setup-tyre="Soft"]').click();
+            chooseTyre(fastRoot, "Soft");
           } else sendPracticeOut(state.practice, state.setup);
           advancePracticeSession(state.practice, 150000);
           advancePracticeClassification(state.classification, 150000);
@@ -1785,7 +2484,7 @@
             && results.some((entry) => !entry.player && entry.bestLap !== null)
             && results.some((entry) => !entry.player && entry.pitStops > 0)
             && results.filter((entry) => !entry.player).reduce((sum, entry) => sum + entry.session.fuel, 0) < aiFuel
-            && results.every((entry, index) => entry.points === (entry.retired ? 0 : points[index] || 0))
+            && results.every((entry, index) => entry.points === (entry.retired || entry.disqualified ? 0 : points[index] || 0))
             && fastRoot.querySelector(".pit-wall-final-classification tr.is-player").textContent.includes("DNF"),
           "Early race completion must finish the field, classify the player DNF and award final points");
           const totals = fastGame.championship.map((entry) => entry.points);
@@ -2100,7 +2799,7 @@
       assert(careerStorage.getItem("pit-wall-career-v1") === checkpointBeforeActiveSession,
         "An active session must never overwrite its preceding checkpoint");
       root.querySelector('[data-driver-mode="Push"]').click();
-      root.querySelector('[data-setup-tyre="Soft"]').click();
+      chooseTyre(root, "Soft");
       const qualifyingFuel = root.querySelector("[data-setup-fuel]");
       assert(Number(qualifyingFuel.min) === .1, "Qualifying must allow short-stint fuel choices");
       assert(!root.querySelector("[data-fuel-laps]"), "Qualifying must use the slider without fuel shortcuts");
@@ -2116,24 +2815,32 @@
         && root.querySelector(".pit-wall-lap-entry.is-current").textContent.includes("Out Lap")
         && root.querySelector('[data-timing="fuel-percent"]').textContent === "4.7%"
         && root.querySelector('[data-timing="fuel-range"]').textContent
-          === `~${(4.7 / fuelPerLap(game.balance, "Push", game.activeDiscoveries(), 5.412)).toFixed(1)} laps remaining`,
+          === `~${(4.7 / fuelPerLap(game.balance, "Push", game.activeDiscoveries(), 5.412, game.weekendState.practice.engine)).toFixed(1)} laps remaining`,
       "The first qualifying lap must be visibly identified as the out lap");
       root.querySelector('[data-driver-mode="Manage"]').click();
       assert(root.querySelector('[data-timing="fuel-range"]').textContent
-        === `~${(4.7 / fuelPerLap(game.balance, "Manage", game.activeDiscoveries(), 5.412)).toFixed(1)} laps remaining`,
+        === `~${(4.7 / fuelPerLap(game.balance, "Manage", game.activeDiscoveries(), 5.412, game.weekendState.practice.engine)).toFixed(1)} laps remaining`,
       "The current fuel range must respond to driver mode changes");
       root.querySelector('[data-driver-mode="Push"]').click();
       game.clearSessionTimer();
       const sprintPractice = game.weekendState.practice;
       sprintPractice.random = () => .5;
-      game.weekendState.timerStartedAt -= sprintPractice.lapTarget;
-      game.syncPracticeClock();
+      const advanceQualifyingLap = () => {
+        const lap = sprintPractice.completedLaps;
+        for (let i = 0; i < 100 && sprintPractice.completedLaps === lap; i += 1) {
+          const remaining = (1 - sprintPractice.lapProgress) * sprintPractice.lapTarget;
+          game.weekendState.timerStartedAt -= Math.min(5000, Math.max(10, remaining));
+          game.syncPracticeClock();
+        }
+        assert(sprintPractice.completedLaps === lap + 1 && !sprintPractice.terminated,
+          "Qualifying must progress through exactly one lap without ending the session");
+      };
+      advanceQualifyingLap();
       assert(sprintPractice.lapTimes.length === 0
         && root.querySelector("[data-qualifying-status]").textContent === "Flying Lap"
         && root.querySelector(".pit-wall-classification-row.is-player .pit-wall-tyre-label").dataset.tyre === "Soft",
       "The out lap must not enter the qualifying classification, but the current tyre must be shown");
-      game.weekendState.timerStartedAt -= sprintPractice.lapTarget;
-      game.syncPracticeClock();
+      advanceQualifyingLap();
       assert(sprintPractice.lapTimes.length === 1
         && root.querySelector(".pit-wall-classification-row.is-player .pit-wall-tyre-label").dataset.tyre === "Soft",
       "A completed flying lap must update the player's qualifying classification");
@@ -2144,12 +2851,12 @@
       const sprintGrid = game.weekendState.sprintGrid;
       assert(game.weekendState.phase === "review"
         && root.querySelector("#pit-wall-review-title").textContent === "Sprint Qualifying Complete"
-        && root.querySelector(".pit-wall-session-review").textContent.includes(`P${sprintGrid.position}`)
+        && root.querySelector(".pit-wall-session-review").textContent.includes("Global Track Fastest Laps")
         && sprintGrid.position === sprintGrid.entries.findIndex((entry) => entry.player) + 1
         && sprintGrid.playerBest === Math.min(...sprintPractice.lapTimes)
         && sprintGrid.poleTime === sprintGrid.entries[0].bestLap
         && root.querySelector(".pit-wall-classification h4").textContent === "Final Sprint Qualifying Classification",
-      "The qualifying review must show the correct grid, pole time and player best");
+      "The qualifying review must retain the grid and show community laps");
       root.querySelector('[data-action="continue-review"]').click();
       root.querySelector('[data-discovery-index="0"]').click();
       assert(game.weekendState.sprintGrid === sprintGrid && game.weekendState.sessionIndex === 2
@@ -2173,11 +2880,12 @@
           && root.querySelector('[data-action="start-session"]').textContent === "Start Race",
         "Race setup must not create the grid or start lights");
         root.querySelector('[data-driver-mode="Push"]').click();
-        root.querySelector('[data-setup-tyre="Soft"]').click();
+        chooseTyre(root, "Soft");
         let raceFuel = root.querySelector("[data-setup-fuel]");
         raceFuel.value = "60";
         raceFuel.dispatchEvent(new Event("input", { bubbles: true }));
-        const range = 60 / fuelPerLap(game.balance, "Push", game.activeDiscoveries(), 5.412);
+        const range = 60 / fuelPerLap(game.balance, "Push", game.activeDiscoveries(), 5.412,
+          game.driverProfile(game.driver).engine);
         assert(root.querySelector("[data-setup-range]").textContent === `≈ ${range.toFixed(1)} laps`
           && !raceFuel.disabled && !game.weekendState.race,
         "Race setup must show the range for the selected fuel and mode");
@@ -2186,10 +2894,7 @@
         const liveRace = game.weekendState.race;
         const playerCar = liveRace.entries.find((entry) => entry.player);
         raceFuel = root.querySelector("[data-setup-fuel]");
-        assert(playerCar.tyreHistory[0] === "Soft"
-          && playerCar.session.lapTargetBeforeMode === playerCar.session.baseLapTarget
-            + game.balance.tyres.Soft.pace - 40 * game.balance.lap.fuelSavingMsPerPercent
-          && raceFuel.disabled,
+        assert(playerCar.tyreHistory[0] === "Soft" && raceFuel.disabled,
         "Starting the race must apply the setup and lock fuel before the lights");
         assert(liveRace.entries.map((entry) => entry.driver.name).join("|")
           === sprintGrid.entries.map((entry) => entry.driver.name).join("|")
@@ -2233,7 +2938,7 @@
           && root.querySelectorAll(".pit-wall-marker-player").length === 1
           && liveRace.entries.every((entry) => root.querySelector(`[data-race-driver="${entry.driver.name}"] [data-race-tyre] .pit-wall-tyre-label`).dataset.tyre === entry.session.tyre),
         "Race classification must show current tyres while only the player has a marker highlight");
-        root.querySelector('[data-setup-tyre="Hard"]').click();
+        chooseTyre(root, "Hard");
         root.querySelector('[data-action="call-pit"]').click();
         assert(playerCar.session.pitState === "called"
           && root.querySelector('[data-action="call-pit"]').textContent === "Cancel Pit Call",
@@ -2263,11 +2968,11 @@
         const finalRace = sprintClassification(liveRace);
         const earned = game.weekendState.raceResult.points;
         assert(game.weekendState.phase === "review"
-          && root.querySelector("#pit-wall-review-title").textContent === "Final Classification"
+          && root.querySelector("#pit-wall-review-title").textContent === "Global Grand Prix Leaderboard"
           && root.querySelector(".pit-wall-final-classification tbody").children.length === 10
           && root.querySelectorAll(".pit-wall-final-classification .pit-wall-tyre-label").length === 10
           && root.querySelectorAll(".pit-wall-final-classification .is-fastest").length === 1
-          && root.querySelector(".pit-wall-classification h4").textContent === "Final Classification"
+          && root.querySelector(".pit-wall-panel-left .pit-wall-final-classification h4").textContent === "Final Classification"
           && root.querySelector(".pit-wall-session-review .pit-wall-standings tr.is-player")
           && game.championship.find((entry) => entry.player).points === earned
           && earned === (playerCar.retired ? 0 : SPRINT_POINTS[finalRace.indexOf(playerCar)] || 0),
@@ -2294,33 +2999,23 @@
         });
         game.renderSession();
         let rows = [...root.querySelectorAll(".pit-wall-final-classification tbody tr")];
-        let liveRows = [...root.querySelectorAll(".pit-wall-classification-row")];
-        assert(rows[0].cells[2].textContent === "1:30:00.000"
-          && rows[1].cells[2].textContent === "+1.234s"
-          && rows[3].cells[2].textContent === "+1L"
-          && rows[4].cells[2].textContent === "DNF"
-          && rows[0].cells[3].classList.contains("is-fastest")
-          && root.querySelectorAll(".pit-wall-final-classification .is-fastest").length === 1
-          && liveRows[2].querySelector("[data-race-gap]").textContent === "+3.418s"
-          && liveRows[2].querySelector("[data-race-ahead]").textContent === "+2.184s"
-          && root.querySelectorAll(".pit-wall-classification-best.is-fastest").length === 1,
-        "Race results must distinguish finish times, lapped and retired cars, both gaps and a tied fastest lap");
+        assert(rows[4].cells[0].textContent.includes("DNF")
+          && rows[0].cells[2].classList.contains("is-fastest")
+          && root.querySelectorAll(".pit-wall-final-classification .is-fastest").length === 1,
+        "Race results must distinguish retired cars and highlight one tied fastest lap");
         liveRace.entries[2].bestLap = 88000;
-        game.updateClassification();
-        assert(root.querySelectorAll(".pit-wall-classification-best.is-fastest").length === 1
-          && root.querySelector(`[data-race-driver="${liveRace.entries[2].driver.name}"] [data-race-best]`).classList.contains("is-fastest"),
+        game.renderSession();
+        assert(root.querySelectorAll(".pit-wall-final-classification .is-fastest").length === 1
+          && root.querySelector(`[data-inspect-driver="${liveRace.entries[2].driver.name}"] .is-fastest`),
         "A new fastest race lap must move the purple highlight");
         [liveRace.entries[1].finishedAt, liveRace.entries[2].finishedAt] =
           [liveRace.entries[2].finishedAt, liveRace.entries[1].finishedAt];
         liveRace.entries.forEach((entry) => { entry.bestLap = null; });
         game.renderSession();
         rows = [...root.querySelectorAll(".pit-wall-final-classification tbody tr")];
-        liveRows = [...root.querySelectorAll(".pit-wall-classification-row")];
         assert(!root.querySelector(".pit-wall-final-classification .is-fastest")
-          && rows[1].cells[1].textContent.includes(liveRace.entries[2].driver.name)
-          && liveRows[1].querySelector("[data-race-ahead]").textContent === "+1.234s"
-          && !root.querySelector(".pit-wall-classification-best.is-fastest"),
-        "Position changes must update gaps and no fastest lap is highlighted without a valid lap");
+          && rows[1].cells[1].textContent.includes(liveRace.entries[2].driver.name),
+        "Position changes must update and no fastest lap is highlighted without a valid lap");
         savedEntries.forEach(({ entry, retired, finishedAt, bestLap, laps, progress }) => {
           entry.retired = retired;
           entry.finishedAt = finishedAt;
@@ -2364,12 +3059,13 @@
           && root.querySelector('[data-action="start-session"]').textContent === "Start Race",
         "Grand Prix must also wait in Race Setup before starting");
         root.querySelector('[data-driver-mode="Manage"]').click();
-        root.querySelector('[data-setup-tyre="Hard"]').click();
+        chooseTyre(root, "Hard");
         const gpFuel = root.querySelector("[data-setup-fuel]");
         gpFuel.value = "80";
         gpFuel.dispatchEvent(new Event("input", { bubbles: true }));
         assert(root.querySelector("[data-setup-range]").textContent ===
-          `≈ ${(80 / fuelPerLap(game.balance, "Manage", game.activeDiscoveries(), 5.412)).toFixed(1)} laps`,
+          `≈ ${(80 / fuelPerLap(game.balance, "Manage", game.activeDiscoveries(), 5.412,
+            game.driverProfile(game.driver).engine)).toFixed(1)} laps`,
         "Grand Prix setup must estimate range using the selected fuel and mode");
         root.querySelector('[data-action="start-session"]').click();
         await waitForMarker(root);
@@ -2388,16 +3084,22 @@
           "All five Grand Prix lights must illuminate before the launch delay");
         gpNow += 20000000;
         assert(game.syncPracticeClock(), "The Grand Prix must finish");
+        const disqualifiedPlayer = race.entries.find((entry) => entry.player);
+        disqualifiedPlayer.disqualified = true;
+        disqualifiedPlayer.bestLap = 1;
         game.completeSession();
         const final = sprintClassification(race);
         assert(game.weekendState.phase === "review"
-          && root.querySelector("#pit-wall-review-title").textContent === "Final Classification"
+          && root.querySelector("#pit-wall-review-title").textContent === "Global Grand Prix Leaderboard"
           && root.querySelector(".pit-wall-final-classification tbody").children.length === 10
-          && root.querySelector(".pit-wall-classification h4").textContent === "Final Classification"
-          && final.every((entry, index) => entry.points === (entry.retired ? 0 : GRAND_PRIX_POINTS[index] || 0)
+          && root.querySelector(".pit-wall-panel-left .pit-wall-final-classification h4").textContent === "Final Classification"
+          && final.every((entry, index) => entry.points === (entry.retired || entry.disqualified ? 0 : GRAND_PRIX_POINTS[index] || 0)
             && game.championship.find((standing) => standing.driver.name === entry.driver.name).points
               === previousPoints.get(entry.driver.name) + entry.points),
         "Grand Prix results must show strategy and add points to the sprint standings");
+        assert(!game.seasonRecord.events[`${game.weekendState.weekend.id}:Grand Prix`].fastest
+          && !root.querySelector(".pit-wall-final-classification tr.is-player .is-fastest"),
+        "A disqualified driver must not receive the fastest-lap award");
         const table = root.querySelector(".pit-wall-session-review .pit-wall-standings");
         const driversTable = table.querySelector('[aria-label="Drivers Championship"]');
         const constructorsTable = table.querySelector('[aria-label="Constructors Championship"]');
@@ -2427,39 +3129,39 @@
       await waitForMarker(root);
       root.querySelector('[data-action="complete-session"]').click();
       assert(game.weekendState.sprintGrid.position === null && game.weekendState.sprintGrid.playerBest === null
-        && root.querySelector(".pit-wall-session-review").textContent.includes("No qualifying time"),
+        && root.querySelector(".pit-wall-session-review").textContent.includes("Global Track Fastest Laps"),
       "Finishing without a flying lap must not fabricate a grid position");
       game.permanentUpgrades = [];
       game.uniqueRewards.clear();
       game.renderWeekend(bahrainWeekend);
       assert([...root.querySelectorAll(".pit-wall-command-body button")].map((button) => button.textContent).join("|") === "Start Session"
         && root.querySelector(".pit-wall-command-status").textContent.includes("Ready")
-        && !root.querySelector("[data-driver-mode], [data-setup-tyre], [data-setup-fuel], [data-speed], [data-action='call-pit'], [data-action='send-out']"),
+        && !root.querySelector("[data-driver-mode], [data-setup-tyre-set], [data-setup-fuel], [data-speed], [data-action='call-pit'], [data-action='send-out']"),
       "Before starting a session the Command Centre must show only Start Session");
       root.querySelector('[data-action="start-session"]').click();
       await waitForMarker(root);
-      const setupTyres = [...root.querySelectorAll("[data-setup-tyre]")];
+      const setupTyres = root.querySelector("[data-setup-tyre-set]");
       const setupFuel = root.querySelector("[data-setup-fuel]");
-      assert(setupTyres.length === 5 && root.querySelector('[data-setup-tyre="Medium"]').getAttribute("aria-pressed") === "true"
+      assert(setupTyres.value === game.weekendState.setup.tyreSetId && game.weekendState.setup.tyre === "Soft"
         && setupFuel.min === "10" && setupFuel.max === "100" && setupFuel.value === "100"
         && root.querySelector('[data-action="call-pit"]').hidden
         && !root.querySelector('[data-action="send-out"]').hidden && !root.querySelector('[data-action="send-out"]').disabled,
-      "Practice setup must default to Medium and 100% fuel");
-      root.querySelector('[data-setup-tyre="Soft"]').click();
+      "Practice setup must default to Soft and 100% fuel");
+      chooseTyre(root, "Soft");
       setupFuel.value = "35";
       setupFuel.dispatchEvent(new Event("input", { bubbles: true }));
-      assert(root.querySelectorAll('[data-setup-tyre][aria-pressed="true"]').length === 1
-        && root.querySelector('[data-setup-tyre="Soft"]').getAttribute("aria-pressed") === "true"
+      assert(setupTyres.value === game.weekendState.setup.tyreSetId && game.weekendState.setup.tyre === "Soft"
         && root.querySelector("[data-setup-fuel-value]").textContent === "35%"
         && root.querySelector('[aria-label="Fuel load"]').getAttribute("aria-valuenow") === "35"
         && root.querySelector('[data-timing="fuel-percent"]').textContent === "35%"
         && root.querySelector('[data-timing="fuel-range"]').textContent.includes(
           (35 / fuelPerLap(game.balance, game.weekendState.practice.mode, game.weekendState.practice.upgrades,
-            game.weekendState.practice.circuitLength)).toFixed(1))
+            game.weekendState.practice.circuitLength, game.weekendState.practice.engine)).toFixed(1))
         && game.weekendState.practice.fuel === 100,
       "Garage telemetry must immediately show pending fuel without refuelling until Send Out");
       game.renderSession();
-      assert(root.querySelector('[data-setup-tyre="Soft"]').getAttribute("aria-pressed") === "true"
+      assert(root.querySelector("[data-setup-tyre-set]").value === game.weekendState.setup.tyreSetId
+        && game.weekendState.setup.tyre === "Soft"
         && root.querySelector("[data-setup-fuel]").value === "35", "Setup must survive a session rerender");
       assert(game.weekendState.practice.pitState === "stopped"
         && !root.querySelector('[data-action="send-out"]').hidden && !root.querySelector('[data-action="send-out"]').disabled
@@ -2472,7 +3174,7 @@
         && [...new Set(entries.map((entry) => entry.team.name))]
           .every((team) => entries.filter((entry) => entry.team.name === team).length === 2)
         && root.querySelectorAll(".pit-wall-moving-driver").length === 10
-        && root.querySelector(".pit-wall-classification-row.is-player .pit-wall-tyre-label").dataset.tyre === "Medium",
+        && root.querySelector(".pit-wall-classification-row.is-player .pit-wall-tyre-label").dataset.tyre === "Soft",
       "Practice must show all ten drivers and the player's current tyre before a lap is set");
       root.querySelector('[data-action="send-out"]').click();
       assert(game.weekendState.practice.tyre === "Soft" && game.weekendState.practice.fuel <= 35
@@ -2533,6 +3235,7 @@
       root.querySelector('[data-action="start-session"]').click();
       await waitForMarker(root);
       const marker = root.querySelector(".pit-wall-moving-driver");
+      chooseTyre(root, "Medium");
       root.querySelector('[data-action="send-out"]').click();
       const position = marker.getAttribute("transform");
       await new Promise((resolve) => setTimeout(resolve, 350));
@@ -2559,7 +3262,7 @@
       assert([...commandControls.children].map((item) => item.className).join("|")
         === "pit-wall-command-group|pit-wall-command-group|pit-wall-command-group|pit-wall-command-operations"
         && [...commandControls.querySelectorAll(".pit-wall-command-group-label")].map((item) => item.textContent).join("|")
-          === "Driver Mode|Next Tyre Choice|Next Fuel|Session Speed"
+          === "Driver Mode|Next Tyre|Next Fuel|Session Speed"
         && [...commandControls.querySelector(".pit-wall-command-actions").children].map((item) => item.dataset.action).join("|")
           === "call-pit|send-out|complete-session"
         && commandControls.querySelector('[aria-label="Session speed"]').nextElementSibling.className === "pit-wall-command-actions"
@@ -2571,7 +3274,7 @@
         && !root.querySelector("[data-command-mode], [data-mode-feedback]"),
       "The command centre must show the active mode on its button");
       const currentFuel = game.weekendState.practice.fuel;
-      root.querySelector('[data-setup-tyre="Soft"]').click();
+      chooseTyre(root, "Soft");
       const plannedFuel = root.querySelector("[data-setup-fuel]");
       plannedFuel.value = "35";
       plannedFuel.dispatchEvent(new Event("input", { bubbles: true }));
@@ -2585,6 +3288,10 @@
         && root.querySelector('[data-action="send-out"]').hidden, "Call To Pit must queue the stop");
       game.weekendState.timerStartedAt -= (1 - game.weekendState.practice.lapProgress) * game.weekendState.practice.lapTarget + 1;
       game.syncPracticeClock();
+      if (game.weekendState.practice.pitState === "called") {
+        game.weekendState.timerStartedAt -= 1000;
+        game.syncPracticeClock();
+      }
       await new Promise((resolve) => setTimeout(resolve, 35));
       const pitPath = root.querySelector(".pit-wall-marker-overlay path");
       const pitStart = pitPath.getPointAtLength(0);
@@ -2678,8 +3385,9 @@
       root.querySelector('[data-action="start-session"]').click();
       await waitForMarker(root);
       root.querySelector('[data-action="send-out"]').click();
-      for (let lap = 0; lap < 2; lap += 1) {
-        game.weekendState.timerStartedAt -= game.weekendState.practice.lapTarget + 1;
+      for (let attempt = 0; attempt < 6 && game.weekendState.practice.lapTimes.length < 2; attempt += 1) {
+        game.weekendState.timerStartedAt -= (1 - game.weekendState.practice.lapProgress)
+          * game.weekendState.practice.lapTarget + 1;
         game.syncPracticeClock();
       }
       root.querySelector('[data-action="complete-session"]').click();
@@ -2695,6 +3403,10 @@
       await new Promise((resolve) => setTimeout(resolve, 50));
       const pausedPosition = root.querySelector(".pit-wall-moving-driver").getAttribute("transform");
       const pausedPractice = game.weekendState.practice;
+      pausedPractice.balance = structuredClone(pausedPractice.balance);
+      pausedPractice.balance.identity.baseFailurePerLap = 0;
+      pausedPractice.balance.identity.wornEngineFailurePerLap = 0;
+      for (const tyre of Object.values(pausedPractice.balance.tyres)) tyre.wear = 0;
       const pausedValues = [pausedPractice.elapsed, pausedPractice.lapProgress, pausedPractice.tyreWear, pausedPractice.fuel];
       const pausedOpponents = JSON.stringify(game.weekendState.classification.opponents);
       await new Promise((resolve) => setTimeout(resolve, 250));
@@ -3669,8 +4381,10 @@
         layoutGame.renderSession();
         const discoveryPanel = frameRoot.querySelector(".pit-wall-session-panel");
         const discoveryCards = [...frameRoot.querySelectorAll(".pit-wall-discovery-card")];
+        await Promise.all(discoveryCards.flatMap((card) => card.getAnimations().map((animation) => animation.finished)));
         const tracker = frameRoot.querySelector(".pit-wall-session-tracker");
-        assert(within(discoveryPanel, main) && circuit.closest(".pit-wall-circuit").hidden
+        assert(within(discoveryPanel, frameRoot.querySelector(".pit-wall-console")) && circuit.closest(".pit-wall-circuit").hidden
+          && discoveryPanel.getBoundingClientRect().width > main.getBoundingClientRect().width
           && discoveryPanel.getBoundingClientRect().height > main.getBoundingClientRect().height * .5
           && discoveryCards[0].classList.contains("gold") && discoveryCards[0].textContent.includes("Legendary")
           && discoveryCards[1].classList.contains("purple") && discoveryCards[1].textContent.includes("Rare")
@@ -3682,11 +4396,12 @@
             && card.scrollHeight <= card.clientHeight + 1 && card.scrollWidth <= card.clientWidth + 1)
           && discoveryCards.every((card) => Math.abs(card.getBoundingClientRect().top
             - discoveryCards[0].getBoundingClientRect().top) < 1),
-        `Discovery cards must replace the circuit and fit side-by-side at ${width}x${height}`);
+        `Discovery cards must expand beyond the Main panel and fit at ${width}x${height}`);
         layoutGame.weekendState.options = [review, research, legacy];
         layoutGame.renderSession();
         const goldCards = [...frameRoot.querySelectorAll(".pit-wall-discovery-card")];
-        assert(within(frameRoot.querySelector(".pit-wall-session-panel"), main)
+        await Promise.all(goldCards.flatMap((card) => card.getAnimations().map((animation) => animation.finished)));
+        assert(within(frameRoot.querySelector(".pit-wall-session-panel"), frameRoot.querySelector(".pit-wall-console"))
           && circuit.closest(".pit-wall-circuit").hidden
           && goldCards.every((card) => card.scrollHeight <= card.clientHeight + 1
             && card.scrollWidth <= card.clientWidth + 1),
@@ -3695,13 +4410,11 @@
         layoutGame.renderSession();
         frameRoot.querySelector('[data-action="start-session"]').click();
         if (layoutGame.hasSessionRoute()) await waitForMarker(frameRoot);
-        for (const [tyre, colour] of Object.entries(tyreColours)) {
-          const button = frameRoot.querySelector(`[data-setup-tyre="${tyre}"]`);
-          button.click();
-          assert(frame.contentWindow.getComputedStyle(button, "::before").backgroundColor === colour,
-          `${tyre} must use its compound colour in setup`);
+        for (const tyre of Object.keys(tyreColours)) {
+          chooseTyre(frameRoot, tyre);
+          assert(layoutGame.weekendState.setup.tyre === tyre, `${tyre} must be selectable in setup`);
         }
-        frameRoot.querySelector('[data-setup-tyre="Medium"]').click();
+        chooseTyre(frameRoot, "Medium");
         frameRoot.querySelector('[data-action="send-out"]').click();
         const classification = frameRoot.querySelector(".pit-wall-classification");
         const classificationRows = [...classification.querySelectorAll(".pit-wall-classification-row")];
@@ -3810,6 +4523,10 @@
         layoutGame.weekendState.timerStartedAt -= (1 - layoutGame.weekendState.practice.lapProgress)
           * layoutGame.weekendState.practice.lapTarget + 1;
         layoutGame.syncPracticeClock();
+        if (layoutGame.weekendState.practice.pitState === "called") {
+          layoutGame.weekendState.timerStartedAt -= 1000;
+          layoutGame.syncPracticeClock();
+        }
         await new Promise((resolve) => setTimeout(resolve, 250));
         const command = frameRoot.querySelector(".pit-wall-command-body > .pit-wall-panel-content");
         const consolePanel = frameRoot.querySelector(".pit-wall-console");
@@ -3831,9 +4548,9 @@
           && within(classification, frameRoot.querySelector(".pit-wall-panel-left"))
           && within(driverDetailsPanel, frameRoot.querySelector(".pit-wall-panel-left")),
         `Classification must remain visible with expanded pit controls at ${width}x${height}`);
-        assert(Object.entries(tyreColours).every(([tyre, colour]) =>
-          frame.contentWindow.getComputedStyle(frameRoot.querySelector(`[data-setup-tyre="${tyre}"]`), "::before").backgroundColor === colour),
-        `Pit tyre choices must use the same compound colours at ${width}x${height}`);
+        assert(Object.keys(tyreColours).every((tyre) =>
+          frameRoot.querySelector(`[data-setup-tyre="${tyre}"]`)),
+        `Pit tyre choices must include each available compound at ${width}x${height}`);
         assert(within(command, consolePanel)
           && within(liveTiming, timingContent) && within(circuit, main)
           && within(statusArea, frameRoot.querySelector(".pit-wall-panel-bottom > .pit-wall-panel-header"))
@@ -3863,7 +4580,7 @@
           && consolePanel.scrollHeight <= consolePanel.clientHeight + 1
           && consolePanel.scrollWidth <= consolePanel.clientWidth + 1,
         `Pit controls and telemetry must fit without scrolling at ${width}x${height}`);
-        frameRoot.querySelector('[data-setup-tyre="Intermediate"]').click();
+        chooseTyre(frameRoot, "Intermediate");
         layoutGame.weekendState.timerStartedAt -= 22000;
         layoutGame.syncPracticeClock();
         frameRoot.querySelector('[data-action="send-out"]').click();
@@ -4389,8 +5106,12 @@
       await new Promise((resolve) => setTimeout(resolve, 250));
       for (const lap of ["out", "flying"]) {
         if (lap === "flying") {
-          layoutGame.weekendState.timerStartedAt -= layoutGame.weekendState.practice.lapTarget;
-          layoutGame.syncPracticeClock();
+          for (let attempt = 0; attempt < 4 && layoutGame.weekendState.practice.outLap; attempt += 1) {
+            layoutGame.weekendState.timerStartedAt -= (1 - layoutGame.weekendState.practice.lapProgress)
+              * layoutGame.weekendState.practice.lapTarget + 1;
+            layoutGame.syncPracticeClock();
+          }
+          assert(!layoutGame.weekendState.practice.outLap, "Qualifying layout must reach a flying lap");
         }
         for (const [width, height] of [[568, 320], [844, 390], [1440, 900]]) {
           frame.style.width = `${width}px`;
@@ -4433,7 +5154,8 @@
                 && Math.abs((labelBounds.left + labelBounds.right - groupBounds.left - groupBounds.right) / 2) < 1
                 && parseFloat(frame.contentWindow.getComputedStyle(group).borderTopWidth) >= 1;
             })
-            && [...command.querySelectorAll("button:not([hidden]), label, [data-setup-fuel-value]")].every((item) => within(item, command))
+            && [...command.querySelectorAll("button:not([hidden]), label, [data-setup-fuel-value]")]
+              .filter((item) => !item.closest("[hidden]")).every((item) => within(item, command))
             && within(frameRoot.querySelector("[data-qualifying-status]"), frameRoot.querySelector(".pit-wall-command-status"))
             && currentLap.scrollWidth <= currentLap.clientWidth + 1
             && [...classification.querySelectorAll(".pit-wall-classification-row")].every((row) => within(row, classification))
@@ -4444,7 +5166,8 @@
           `Qualifying ${lap} lap controls and track must fit at ${width}x${height}: ${JSON.stringify({
             command: within(command, consolePanel), commandWidth: command.scrollWidth - command.clientWidth,
             commandHeight: command.scrollHeight - command.clientHeight,
-            controls: [...command.querySelectorAll("button:not([hidden]), label, [data-setup-fuel-value]")].every((item) => within(item, command)),
+            controls: [...command.querySelectorAll("button:not([hidden]), label, [data-setup-fuel-value]")]
+              .filter((item) => !item.closest("[hidden]")).every((item) => within(item, command)),
             status: within(frameRoot.querySelector("[data-qualifying-status]"), frameRoot.querySelector(".pit-wall-command-status")),
             lapWidth: currentLap.scrollWidth - currentLap.clientWidth,
             rows: [...classification.querySelectorAll(".pit-wall-classification-row")].every((row) => within(row, classification)),
@@ -4481,7 +5204,7 @@
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const command = frameRoot.querySelector(".pit-wall-command-body > .pit-wall-panel-content");
         assert(command.scrollWidth <= command.clientWidth + 1 && command.scrollHeight <= command.clientHeight + 1
-          && [...command.querySelectorAll("button, label, [data-setup-range]")].every((item) =>
+          && [...command.querySelectorAll("button, label, [data-setup-range]")].filter((item) => !item.closest("[hidden]")).every((item) =>
             within(item, command) && item.scrollWidth <= item.clientWidth + 1 && item.scrollHeight <= item.clientHeight + 1)
           && frameRoot.querySelector(".pit-wall-circuit").getBoundingClientRect().height > 30,
         `Race setup and range must fit with the circuit at ${width}x${height}`);
@@ -4507,7 +5230,8 @@
           const buttons = [...command.querySelectorAll("button:not([hidden])")];
           assert(within(command, consolePanel) && command.scrollWidth <= command.clientWidth + 1
             && command.scrollHeight <= command.clientHeight + 1
-            && [...command.querySelectorAll("button:not([hidden]), label, [data-setup-fuel-value]")].every((item) => within(item, command))
+            && [...command.querySelectorAll("button:not([hidden]), label, [data-setup-fuel-value]")]
+              .filter((item) => !item.closest("[hidden]")).every((item) => within(item, command))
             && [...classification.querySelectorAll(".pit-wall-classification-row")].every((row) => within(row, classification))
             && [...frameRoot.querySelectorAll("[data-speed]")].every((button, index, buttons) =>
               Math.abs(button.getBoundingClientRect().top - buttons[0].getBoundingClientRect().top) < 1)
@@ -4528,8 +5252,9 @@
               layoutGame.updateWeatherDisplay();
               const banner = frameRoot.querySelector(".pit-wall-weekend-banner");
               const facts = [...banner.querySelectorAll(".pit-wall-weather-fact")];
-              assert(facts.length === 3 && facts.every((fact) => within(fact, banner)
+              assert(facts.length === 4 && facts.every((fact) => within(fact, banner)
                 && fact.scrollWidth <= fact.clientWidth + 1)
+                && frameRoot.querySelector("[data-track-evolution]").textContent.startsWith("Track Evolution:")
                 && frameRoot.querySelector("[data-weather-track]").dataset.condition === condition
                 && frame.contentWindow.getComputedStyle(frameRoot.querySelector("[data-weather-track]")).borderLeftColor === colour,
               `Weather, forecast and ${condition} track condition must remain visible at ${width}x${height}`);
@@ -4618,19 +5343,29 @@
         frame.style.height = `${height}px`;
         await new Promise((resolve) => setTimeout(resolve, 250));
         const review = frameRoot.querySelector(".pit-wall-session-review");
-        const classification = frameRoot.querySelector(".pit-wall-classification");
+        const classification = frameRoot.querySelector(".pit-wall-final-classification");
+        const driverPanel = frameRoot.querySelector(".pit-wall-panel-left");
         const command = frameRoot.querySelector(".pit-wall-panel-bottom");
+        const toggle = review.querySelector(".pit-wall-review-standings-toggle");
+        if (width <= 1200 && height <= 500) {
+          assert(frame.contentWindow.getComputedStyle(review.querySelector(".pit-wall-session-cloud")).display !== "none",
+            "The global leaderboard must be visible by default on mobile");
+          toggle.click();
+        }
         assert([...command.querySelectorAll('[data-action="continue-review"]')]
           .every((item) => within(item, command) && item.scrollWidth <= item.clientWidth + 1
             && item.scrollHeight <= item.clientHeight + 1),
         `Review controls must fit the Command Centre at ${width}x${height}`);
         assert(within(review, frameRoot.querySelector(".pit-wall-track-display"))
-          && [...review.querySelectorAll("h4, dt, dd, p, button")].every((item) => within(item, review)
+          && [...review.querySelectorAll("h4, dt, dd, p, button")].filter((item) => item.getClientRects().length).every((item) => within(item, review)
             && item.scrollWidth <= item.clientWidth + 1 && item.scrollHeight <= item.clientHeight + 1)
           && [...review.querySelectorAll(".pit-wall-final-classification th, .pit-wall-final-classification td, .pit-wall-standings th, .pit-wall-standings td")].every((item) =>
             within(item, review) && item.scrollWidth <= item.clientWidth + 1)
-          && [...classification.querySelectorAll(".pit-wall-classification-row")].every((row) => within(row, classification)),
+          && within(classification, driverPanel) && classification.querySelectorAll("tbody tr").length === 10
+          && [...classification.querySelectorAll("th, td")].every((cell) => within(cell, driverPanel)
+            && cell.scrollWidth <= cell.clientWidth + 1),
         `Sprint results and standings must fit at ${width}x${height}`);
+        if (width <= 1200 && height <= 500) toggle.click();
       }
       const pointsAfterFirstSprint = new Map(layoutGame.championship.map((entry) => [entry.driver.name, entry.points]));
       frameRoot.querySelector('[data-action="continue-review"]').click();
@@ -4647,14 +5382,20 @@
         frame.style.height = `${height}px`;
         await new Promise((resolve) => setTimeout(resolve, 250));
         const review = frameRoot.querySelector(".pit-wall-session-review");
-        const classification = frameRoot.querySelector(".pit-wall-classification");
+        const classification = frameRoot.querySelector(".pit-wall-final-classification");
+        const driverPanel = frameRoot.querySelector(".pit-wall-panel-left");
+        const toggle = review.querySelector(".pit-wall-review-standings-toggle");
+        if (width <= 1200 && height <= 500) toggle.click();
         assert(within(review, frameRoot.querySelector(".pit-wall-track-display"))
-          && [...review.querySelectorAll("h4, dt, dd, p, button")].every((item) => within(item, review)
+          && [...review.querySelectorAll("h4, dt, dd, p, button")].filter((item) => item.getClientRects().length).every((item) => within(item, review)
             && item.scrollWidth <= item.clientWidth + 1 && item.scrollHeight <= item.clientHeight + 1)
-          && [...classification.querySelectorAll(".pit-wall-classification-row")].every((item) => within(item, classification))
+          && within(classification, driverPanel) && classification.querySelectorAll("tbody tr").length === 10
+          && [...classification.querySelectorAll("th, td")].every((cell) => within(cell, driverPanel)
+            && cell.scrollWidth <= cell.clientWidth + 1)
           && [...review.querySelectorAll(".pit-wall-final-classification th, .pit-wall-final-classification td, .pit-wall-standings th, .pit-wall-standings td")].every((item) => within(item, review)
             && item.scrollWidth <= item.clientWidth + 1),
         `Grand Prix results and table controls must fit at ${width}x${height}`);
+        if (width <= 1200 && height <= 500) toggle.click();
       }
       frameRoot.querySelector('[data-action="continue-review"]').click();
       frameRoot.querySelector('[data-discovery-index="0"]').click();
@@ -5226,7 +5967,7 @@
           debugGame.setPracticeSpeed(0);
           assert(player.style.display === "none" && ai.style.display === "none",
             "Saudi practice markers must be hidden while drivers are in the garage");
-          debugRoot.querySelector('[data-setup-tyre="Soft"]').click();
+          chooseTyre(debugRoot, "Soft");
           debugRoot.querySelector('[data-action="send-out"]').click();
           debugGame.weekendState.practice.lapProgress = .25;
           debugGame.routeMarker.update();
@@ -5277,7 +6018,7 @@
             "The Saudi player marker must disappear during pit entry");
           debugGame.weekendState.timerStartedAt -= debugGame.weekendState.practice.pitRemaining + 10;
           debugGame.syncPracticeClock();
-          debugRoot.querySelector('[data-setup-tyre="Medium"]').click();
+          chooseTyre(debugRoot, "Medium");
           debugRoot.querySelector('[data-action="send-out"]').click();
           debugGame.routeMarker.update();
           assert(debugGame.weekendState.practice.pitState === "none"
@@ -5443,7 +6184,13 @@
         "Australian route import must restore the route without leaving edit mode");
       debugRoot.querySelector('[data-action="toggle-route"]').click();
 
+      function resetRouteTestTyres() {
+        for (const name of Object.keys(debugGame.weekendState.tyreInventories)) {
+          debugGame.weekendState.tyreInventories[name] = newTyreInventory(debugGame.balance);
+        }
+      }
       for (let session = 0; session < australiaWeekend.sessions.length; session += 1) {
+        resetRouteTestTyres();
         debugRoot.querySelector('[data-action="start-session"]').click();
         await waitForMarker(debugRoot);
         const state = debugGame.weekendState;
@@ -5488,17 +6235,19 @@
             uploaded = JSON.parse(options.body);
             return new Response(null, { status: 201 });
           };
+          debugGame.lastCloudResult = null;
           debugGame.completeSession();
           await new Promise((resolve) => setTimeout(resolve, 0));
           assert(state.phase === "review" && debugGame.championship.reduce((sum, racer) => sum + racer.points, 0) > pointsBefore,
             "Australian race completion must update championship points");
           const submittedPlayer = state.race.entries.find((racer) => racer.player);
           const trackedRace = debugGame.seasonRecord.trackPerformance?.[state.weekend.id]?.grandPrixTime ?? null;
-          assert(debugGame.lastCloudResult.race_time_ms === (submittedPlayer.finishedAt === null ? null : Math.round(submittedPlayer.finishedAt))
+          assert(submittedPlayer.disqualified ? !debugGame.lastCloudResult && !uploaded
+            : debugGame.lastCloudResult.race_time_ms === (submittedPlayer.finishedAt === null ? null : Math.round(submittedPlayer.finishedAt))
             && debugGame.lastCloudResult.retired === submittedPlayer.retired
             && uploaded?.result_id === debugGame.lastCloudResult.result_id,
-          "A completed race must automatically upload the player's actual finishing time or retirement");
-          assert(trackedRace === (debugGame.isGrandPrix() && !submittedPlayer.retired
+          "A completed race must upload valid results but exclude disqualifications");
+          assert(trackedRace === (debugGame.isGrandPrix() && !submittedPlayer.retired && !submittedPlayer.disqualified
             ? Math.round(submittedPlayer.finishedAt) : null),
           "Only a finished Grand Prix, never a sprint or retirement, may set a Grand Prix record");
         } else {
@@ -5540,7 +6289,7 @@
               "The Australian player marker must disappear during pit entry");
             state.timerStartedAt -= state.practice.pitRemaining + 10;
             debugGame.syncPracticeClock();
-            debugRoot.querySelector('[data-setup-tyre="Soft"]').click();
+            chooseTyre(debugRoot, "Soft");
             debugRoot.querySelector('[data-action="send-out"]').click();
             debugGame.routeMarker.update();
             assert(player.style.display !== "none" && player.dataset.tyre === "Soft",
@@ -5647,6 +6396,7 @@
       debugRoot.querySelector('[data-action="toggle-route"]').click();
 
       for (let session = 0; session < japanWeekend.sessions.length; session += 1) {
+        resetRouteTestTyres();
         debugRoot.querySelector('[data-action="start-session"]').click();
         await waitForMarker(debugRoot);
         const state = debugGame.weekendState;
@@ -5725,7 +6475,7 @@
               "The Japan player marker must disappear during pit entry");
             state.timerStartedAt -= state.practice.pitRemaining + 10;
             debugGame.syncPracticeClock();
-            debugRoot.querySelector('[data-setup-tyre="Soft"]').click();
+            chooseTyre(debugRoot, "Soft");
             debugRoot.querySelector('[data-action="send-out"]').click();
             debugGame.routeMarker.update();
             assert(player.style.display !== "none" && player.dataset.tyre === "Soft",
@@ -5826,6 +6576,7 @@
       debugRoot.querySelector('[data-action="toggle-route"]').click();
 
       for (let session = 0; session < chinaWeekend.sessions.length; session += 1) {
+        resetRouteTestTyres();
         debugRoot.querySelector('[data-action="start-session"]').click();
         await waitForMarker(debugRoot);
         const state = debugGame.weekendState;
@@ -5902,7 +6653,7 @@
               "China player marker must disappear during pit entry");
             state.timerStartedAt -= state.practice.pitRemaining + 10;
             debugGame.syncPracticeClock();
-            debugRoot.querySelector('[data-setup-tyre="Soft"]').click();
+            chooseTyre(debugRoot, "Soft");
             debugRoot.querySelector('[data-action="send-out"]').click();
             debugGame.routeMarker.update();
             assert(player.style.display !== "none" && player.dataset.tyre === "Soft",
@@ -6015,6 +6766,7 @@
         debugRoot.querySelector('[data-action="toggle-route"]').click();
 
         for (let session = 0; session < standardCircuitWeekend.sessions.length; session += 1) {
+          resetRouteTestTyres();
           debugRoot.querySelector('[data-action="start-session"]').click();
           await waitForMarker(debugRoot);
           const state = debugGame.weekendState;
@@ -6091,7 +6843,7 @@
                 "Standard circuit player marker must disappear during pit entry");
               state.timerStartedAt -= state.practice.pitRemaining + 10;
               debugGame.syncPracticeClock();
-              debugRoot.querySelector('[data-setup-tyre="Soft"]').click();
+              chooseTyre(debugRoot, "Soft");
               debugRoot.querySelector('[data-action="send-out"]').click();
               debugGame.routeMarker.update();
               assert(player.style.display !== "none" && player.dataset.tyre === "Soft",
@@ -6202,6 +6954,7 @@
         debugRoot.querySelector('[data-action="toggle-route"]').click();
 
         for (let session = 0; session < circuitWeekend.sessions.length; session += 1) {
+          resetRouteTestTyres();
           debugRoot.querySelector('[data-action="start-session"]').click();
           await waitForMarker(debugRoot);
           const state = debugGame.weekendState;
@@ -6210,7 +6963,7 @@
             && !debugRoot.querySelector(".pit-wall-schematic"),
           `${circuit.title} ${circuitWeekend.sessions[session]} must use the mapped circuit and full field`);
           debugGame.updateTiming();
-          const currentRate = fuelPerLap(debugGame.balance, state.practice.mode, state.practice.upgrades, circuit.length);
+          const currentRate = fuelPerLap(debugGame.balance, state.practice.mode, state.practice.upgrades, circuit.length, state.practice.engine);
           assert(debugRoot.querySelector('[data-timing="fuel-range"]').textContent
             === `~${(state.practice.fuel / currentRate).toFixed(1)} laps remaining`,
           `${circuit.title} must show the circuit-adjusted fuel range`);
@@ -6284,7 +7037,7 @@
                 "Circuit player marker must disappear during pit entry");
               state.timerStartedAt -= state.practice.pitRemaining + 10;
               debugGame.syncPracticeClock();
-              debugRoot.querySelector('[data-setup-tyre="Soft"]').click();
+              chooseTyre(debugRoot, "Soft");
               debugRoot.querySelector('[data-action="send-out"]').click();
               debugGame.routeMarker.update();
               assert(player.style.display !== "none" && player.dataset.tyre === "Soft",

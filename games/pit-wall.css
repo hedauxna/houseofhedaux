@@ -237,6 +237,8 @@
     .pit-wall-inspection dl div { display: flex; justify-content: space-between; gap: 4px; }
     .pit-wall-inspection dd { margin: 0; font-variant-numeric: tabular-nums; }
     .pit-wall-inspection p { margin: 3px 0 8px; }
+    .pit-wall-engines-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    .pit-wall-engines-table th, .pit-wall-engines-table td { padding: 4px; text-align: left; border-bottom: 1px solid rgba(215, 189, 133, .2); }
     .pit-wall-settings label { display: block; margin-top: 12px; }
     .pit-wall-settings input, .pit-wall-settings select { width: min(100%, 300px); padding: 6px; color: #031a34; }
     .pit-wall-settings dl { max-width: 350px; }
@@ -1443,14 +1445,42 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    .pit-wall-layout:has(.is-race-review) .pit-wall-panel-left .pit-wall-classification {
-      display: none;
+    .pit-wall-session-review.is-cloud-review {
+      grid-template-rows: auto minmax(0, 1fr);
+      align-content: stretch;
     }
+
+    .pit-wall-session-cloud {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      color: var(--paper);
+      font: clamp(8px, .8vw, 11px)/1.15 var(--sans);
+    }
+    .is-cloud-review > .pit-wall-session-cloud { grid-column: 1 / -1; }
+    .pit-wall-session-cloud h4 { margin: 0 0 3px; font: 600 1.15em/1.1 var(--sans); }
+    .pit-wall-session-cloud p { margin: 2px 0; }
+    .pit-wall-session-cloud-scroll { min-height: 0; overflow-y: auto; }
+    .pit-wall-session-cloud table { width: 100%; border-collapse: collapse; }
+    .pit-wall-session-cloud th, .pit-wall-session-cloud td { padding: 2px 4px; text-align: left; }
+    .pit-wall-session-cloud tr.is-player { box-shadow: inset 3px 0 #f5d349; background: rgba(245, 211, 73, .2); }
+    .pit-wall-tyre-inventory { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; font: 9px/1 var(--sans); }
+    .pit-wall-tyre-inventory[hidden] { display: none; }
+    .pit-wall-tyre-inventory > span { display: inline-flex; gap: 2px; align-items: center; }
+    .pit-wall-tyre-set { width: .8em; height: .8em; border: 1px solid currentColor; border-radius: 2px; }
+    .pit-wall-tyre-set[data-tyre="Soft"] { background: #e33838; }
+    .pit-wall-tyre-set[data-tyre="Medium"] { background: #e7c63b; }
+    .pit-wall-tyre-set[data-tyre="Hard"] { background: #f0f0f0; }
+    .pit-wall-tyre-set[data-tyre="Intermediate"] { background: #39a858; }
+    .pit-wall-tyre-set[data-tyre="Wet"] { background: #4287db; }
+    .pit-wall-tyre-set.is-used { background: #62676c; opacity: .6; }
 
     .pit-wall-session-review.is-race-review > button {
       grid-column: 1;
       grid-row: 2;
     }
+    .pit-wall-review-standings-toggle { display: none; }
 
     .pit-wall-standings,
     .pit-wall-final-classification {
@@ -1518,6 +1548,11 @@
     .pit-wall-standings td:last-child,
     .pit-wall-final-classification th:nth-last-child(-n+3),
     .pit-wall-final-classification td:nth-last-child(-n+3) { text-align: right; white-space: nowrap; }
+    .pit-wall-panel-left .pit-wall-final-classification th:nth-child(2),
+    .pit-wall-panel-left .pit-wall-final-classification td:nth-child(2) { text-align: left; white-space: normal; }
+    .pit-wall-panel-left .pit-wall-final-classification { width: 100%; font-size: clamp(6px, 1.65vh, 10px); }
+    .pit-wall-panel-left .pit-wall-final-classification th,
+    .pit-wall-panel-left .pit-wall-final-classification td { padding: 0 1px; }
     .pit-wall-standings tr.is-player,
     .pit-wall-final-classification tr.is-player {
       background: rgba(215, 189, 133, .3);
@@ -1557,11 +1592,11 @@
       grid-template-columns: repeat(3, minmax(0, 1fr));
       align-self: center;
       width: 100%;
-      max-width: 760px;
+      max-width: 1000px;
       min-height: 0;
-      max-height: 320px;
+      max-height: 440px;
       gap: 10px;
-      margin: auto 0;
+      margin: auto;
       padding-top: 8px;
     }
 
@@ -1581,10 +1616,14 @@
       overflow-wrap: anywhere;
       box-shadow: inset 0 0 0 2px rgba(255,255,255,.07), 0 4px 12px rgba(0,0,0,.25);
       transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+      animation: pit-wall-discovery-deal .45s cubic-bezier(.2,.8,.2,1) backwards;
     }
-    .pit-wall-discovery-card > * { animation: pit-wall-card-reveal .3s ease-out both; }
-    .pit-wall-discovery-card:nth-child(2) > * { animation-delay: .05s; }
-    .pit-wall-discovery-card:nth-child(3) > * { animation-delay: .1s; }
+    .pit-wall-discovery-card:nth-child(2) { animation-delay: .08s; }
+    .pit-wall-discovery-card:nth-child(3) { animation-delay: .16s; }
+    @keyframes pit-wall-discovery-deal {
+      from { opacity: 0; transform: translateY(24px) rotate(-3deg) scale(.93); }
+      to { opacity: 1; transform: translateY(0) rotate(0) scale(1); }
+    }
     @keyframes pit-wall-card-reveal {
       from { transform: perspective(700px) rotateY(-80deg); }
       to { transform: perspective(700px) rotateY(0); }
@@ -1595,7 +1634,7 @@
     .pit-wall-discovery-card.gold { box-shadow: inset 0 0 0 2px rgba(255,255,255,.14), 0 0 14px rgba(215,189,133,.25); }
     @media (prefers-reduced-motion: reduce) {
       .pit-wall-discovery-card, .pit-wall-driver-card { transition: none; }
-      .pit-wall-discovery-card > *, .pit-wall-driver-card > .pit-wall-card-choice,
+      .pit-wall-discovery-card, .pit-wall-driver-card > .pit-wall-card-choice,
       .pit-wall-driver-card > .pit-wall-card-footer, .pit-wall-draft { animation: none; }
       .pit-wall-discovery-card:hover, .pit-wall-discovery-card:focus-visible,
       .pit-wall-driver-card:hover, .pit-wall-driver-card:focus-within { transform: none; }
@@ -1653,6 +1692,21 @@
     .pit-wall-discovery-card.purple .pit-wall-discovery-rarity { color: #d3a9ed; }
     .pit-wall-discovery-card.gold .pit-wall-discovery-type,
     .pit-wall-discovery-card.gold .pit-wall-discovery-rarity { color: #efcf83; }
+
+    @media (min-width: 1201px), (orientation: landscape) {
+      .pit-wall-session-panel.is-discovery {
+        position: fixed;
+        z-index: 20;
+        inset: 12px 2vw 100px;
+        margin: 0;
+        padding: clamp(10px, 2vw, 24px);
+        border: 1px solid rgba(215, 189, 133, .65);
+        border-radius: 12px;
+        background: linear-gradient(150deg, #102d49, #031428);
+        box-shadow: 0 18px 60px rgba(0,0,0,.75);
+        overflow: auto;
+      }
+    }
 
     .pit-wall-discovery-action {
       padding: 3px 6px;
@@ -2074,6 +2128,32 @@
       align-items: center;
       gap: 4px;
     }
+    .pit-wall-command-group:has([data-setup-tyre]) { position: relative; }
+    .pit-wall-setup-tyres { flex-wrap: nowrap; }
+    .pit-wall-setup-tyres [data-setup-tyre] { border-bottom: 2px solid var(--tyre-colour); }
+    .pit-wall-setup-tyres [data-setup-tyre][aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--tyre-colour); }
+    .pit-wall-panel-bottom:has(.pit-wall-tyre-selection:not([hidden])),
+    .pit-wall-command-body > .pit-wall-panel-content:has(.pit-wall-tyre-selection:not([hidden])) { overflow: visible; }
+    .pit-wall-panel-bottom:has(.pit-wall-tyre-selection:not([hidden])) { position: relative; z-index: 10; }
+    .pit-wall-tyre-selection {
+      position: absolute;
+      bottom: calc(100% + 6px);
+      left: 0;
+      padding: 6px;
+      border: 1px solid var(--gold);
+      border-radius: 4px;
+      background: #061b32;
+      box-shadow: 0 6px 16px rgba(0,0,0,.5);
+      font: 10px/1.2 var(--sans);
+    }
+    .pit-wall-tyre-selection[hidden] { display: none; }
+    .pit-wall-tyre-selection label { display: grid; gap: 3px; color: var(--gold); }
+    .pit-wall-tyre-selection select { min-width: 145px; padding: 2px; color: var(--paper); background: #061b32; }
+    .pit-wall-tyre-selection [data-condition="green"] { color: #70e395; }
+    .pit-wall-tyre-selection [data-condition="yellow"] { color: #f5d349; }
+    .pit-wall-tyre-selection [data-condition="orange"] { color: #ffad52; }
+    .pit-wall-tyre-selection [data-condition="red"] { color: #ff7474; }
+    .pit-wall-tyre-selection [data-condition="unavailable"] { color: #ddd; }
 
     .pit-wall-command-operations {
       display: flex;
@@ -2684,6 +2764,10 @@
       .pit-wall-session-panel.is-complete {
         padding: clamp(3px, 1vh, 7px);
       }
+      .pit-wall-session-panel.is-discovery {
+        inset: 6px 6px 74px;
+        padding: 8px;
+      }
 
       .pit-wall-session-complete { gap: 2px 6px; align-items: center; }
       .pit-wall-session-complete .pit-wall-menu-button { padding: 2px 5px; font-size: 9px; }
@@ -2781,18 +2865,18 @@
       }
 
       .pit-wall-discovery-card {
-        gap: clamp(2px, .8vh, 4px);
-        padding: clamp(3px, 1vh, 7px);
-        font: clamp(8px, 2.4vh, 11px)/1.15 var(--sans);
+        gap: clamp(4px, 1.5vh, 8px);
+        padding: clamp(7px, 2vh, 14px);
+        font: clamp(9px, 2.8vh, 12px)/1.25 var(--sans);
       }
 
       .pit-wall-discovery-name {
-        font: 600 clamp(10px, 3vh, 13px)/1.1 var(--serif);
+        font: 600 clamp(13px, 4vh, 18px)/1.1 var(--serif);
       }
 
       .pit-wall-discovery-type,
       .pit-wall-discovery-rarity {
-        font: 600 clamp(7px, 2.1vh, 9px)/1.1 var(--sans);
+        font: 600 clamp(8px, 2.5vh, 10px)/1.1 var(--sans);
         letter-spacing: 0;
       }
 
@@ -2960,6 +3044,7 @@
     @media (max-width: 700px) and (orientation: landscape) {
       .pit-wall-tyre-full { display: none; }
       .pit-wall-tyre-short { display: inline; }
+      .pit-wall-setup-tyres [data-setup-tyre] { font-size: 7px; padding: 1px; }
       .pit-wall-command-controls .pit-wall-setup-fuel { gap: 1px; }
       .pit-wall-command-controls .pit-wall-setup-fuel input { width: 34px; }
     }
@@ -3069,19 +3154,28 @@
         grid-column: 1;
         grid-row: auto;
       }
+      .pit-wall-session-review.is-cloud-review {
+        grid-template-rows: auto minmax(0, 1fr);
+        align-content: stretch;
+      }
     }
 
     @media (max-width: 1200px) and (max-height: 500px) and (orientation: landscape) {
-      .pit-wall-layout:has(.is-race-review) > .pit-wall-panel-left,
       .pit-wall-layout:has(.is-race-review) > .pit-wall-panel-right,
       .pit-wall-weekend:has(.is-race-review) > .pit-wall-weekend-banner,
       .pit-wall-weekend:has(.pit-wall-session-complete) > .pit-wall-weekend-banner {
         display: none;
       }
 
-      .pit-wall-layout:has(.is-race-review) > .pit-wall-panel-centre {
-        grid-column: 1 / -1;
+      .pit-wall-console .pit-wall-layout:has(.is-race-review) {
+        grid-template-columns: minmax(0, 37%) minmax(0, 1fr);
       }
+      .pit-wall-session-review.is-race-review > .pit-wall-session-cloud,
+      .pit-wall-session-review.is-race-review > .pit-wall-standings { grid-column: 1 / -1; grid-row: 1; }
+      .pit-wall-session-review.is-race-review > .pit-wall-standings { display: none; }
+      .pit-wall-session-review.is-race-review.is-showing-standings > .pit-wall-standings { display: block; }
+      .pit-wall-session-review.is-race-review.is-showing-standings > .pit-wall-session-cloud { display: none; }
+      .pit-wall-review-standings-toggle { display: block; }
     }
 
     @media (max-width: 1200px) and (max-height: 350px) and (orientation: landscape) {

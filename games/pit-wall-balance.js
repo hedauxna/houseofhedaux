@@ -5,6 +5,17 @@ export const DISCOVERY_PACE_FIELDS = {
 };
 
 export const DEFAULT_BALANCE = {
+  tyreAllocation: { Soft: 8, Medium: 3, Hard: 2, Intermediate: 4, Wet: 3 },
+  engineAllocation: {
+    count: 4, lifeKm: 4500, modeWear: { Manage: .7, Balanced: 1, Push: 1.4 },
+    wetWearIncrease: .2, freshReliability: 100, wornReliability: 60,
+    maxPacePenaltyMs: 600, maxFuelPenalty: .1, maxFailurePenalty: 2,
+    performanceLossCondition: 70, warningCondition: 30,
+  },
+  trackEvolution: {
+    rubberPerKm: .035, qualifyingMultiplier: 1.5, washPerMinute: 8, maxPaceGainMs: 750,
+    rubberInThreshold: 25, wellRubberedThreshold: 75, washMoistureThreshold: 35, dryLineMoistureThreshold: 10,
+  },
   driverAttributes: {
     "Aria Vale": { Aggression: 65, Setup: 84, Development: 80, Mental: 72, Consistency: 76, Adaptability: 68, Fitness: 75 },
     "Marcus Bell": { Aggression: 78, Setup: 63, Development: 66, Mental: 80, Consistency: 70, Adaptability: 82, Fitness: 83 },
@@ -181,6 +192,9 @@ export const DEFAULT_BALANCE = {
   sprintRace: {
     gridGapMs: 500,
     aiPitChance: .4,
+    aiPitWear: 60,
+    aiStartMinCondition: 50,
+    aiStartConditionWindow: 20,
     aiFuelMinFactor: .95,
     aiFuelMaxFactor: 1.2,
     aiPitEarliestFraction: .35,
