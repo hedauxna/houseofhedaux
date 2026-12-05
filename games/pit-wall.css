@@ -237,8 +237,18 @@
     .pit-wall-inspection dl div { display: flex; justify-content: space-between; gap: 4px; }
     .pit-wall-inspection dd { margin: 0; font-variant-numeric: tabular-nums; }
     .pit-wall-inspection p { margin: 3px 0 8px; }
-    .pit-wall-engines-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-    .pit-wall-engines-table th, .pit-wall-engines-table td { padding: 4px; text-align: left; border-bottom: 1px solid rgba(215, 189, 133, .2); }
+    .pit-wall-engine-allocation { width: 100%; margin-top: 5px; font: 10px/1.2 var(--sans); }
+    .pit-wall-engine-allocation header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 1px 4px; }
+    .pit-wall-engine-allocation h4 { margin: 0 0 3px; color: var(--gold); font: 600 11px/1.1 var(--sans); }
+    .pit-wall-engine-allocation [data-driver-tyres] { color: var(--muted); font-size: .9em; white-space: nowrap; }
+    .pit-wall-engine-allocation table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    .pit-wall-engine-allocation th, .pit-wall-engine-allocation td { padding: 2px; text-align: left; white-space: nowrap; }
+    .pit-wall-engine-allocation thead { color: var(--gold); }
+    .pit-wall-engine-allocation tr.is-active { background: rgba(126, 211, 33, .18); box-shadow: inset 3px 0 #7ed321; }
+    .pit-wall-engine-allocation [data-engine-status] { color: var(--muted); }
+    .pit-wall-engine-allocation .is-active [data-engine-status] { color: #a4e686; font-weight: 700; }
+    .pit-wall-engine-allocation button { margin-left: 3px; padding: 1px 3px; }
+    .pit-wall-engine-allocation abbr { text-decoration: none; }
     .pit-wall-settings label { display: block; margin-top: 12px; }
     .pit-wall-settings input, .pit-wall-settings select { width: min(100%, 300px); padding: 6px; color: #031a34; }
     .pit-wall-settings dl { max-width: 350px; }
@@ -632,9 +642,12 @@
 
     .pit-wall-driver-profile {
       width: 100%;
-      max-width: 200px;
+      max-width: none;
       align-self: flex-start;
     }
+    .pit-wall-driver-profile-weekend { display: flex; flex-direction: column; max-height: 100%; }
+    .pit-wall-profile-summary { min-height: 0; overflow-y: auto; }
+    .pit-wall-engine-allocation { flex: 0 0 auto; }
 
     .pit-wall-panel-left .pit-wall-panel-content:has(.pit-wall-classification) {
       display: flex;
@@ -2140,7 +2153,7 @@
     .pit-wall-panel-bottom:has(.pit-wall-tyre-selection:not([hidden])) { position: relative; z-index: 10; }
     .pit-wall-tyre-selection {
       position: absolute;
-      bottom: calc(100% + 6px);
+      top: calc(100% + 6px);
       left: 0;
       padding: 6px;
       border: 1px solid var(--gold);
@@ -2290,7 +2303,6 @@
       .pit-wall-panel-bottom {
         grid-column: 1 / -1;
         grid-row: auto;
-        order: 4;
       }
 
       /* Compact panel styling for landscape */
@@ -3059,6 +3071,13 @@
     }
 
     @media (max-width: 1200px) and (orientation: landscape) {
+      .pit-wall-layout:has(.pit-wall-engine-allocation):not(:has(.pit-wall-classification)) {
+        grid-template-columns: minmax(0, 35%) minmax(0, 1fr) minmax(0, 16%);
+      }
+      .pit-wall-engine-allocation { margin-top: 2px; font-size: clamp(7px, 2vh, 9px); line-height: 1; }
+      .pit-wall-engine-allocation h4 { font-size: clamp(8px, 2.2vh, 10px); margin-bottom: 1px; }
+      .pit-wall-engine-allocation th, .pit-wall-engine-allocation td { padding: 1px; }
+      .pit-wall-engine-allocation button { padding: 0 2px; margin-left: 1px; font-size: inherit; }
       .pit-wall-layout > .pit-wall-panel-left,
       .pit-wall-layout > .pit-wall-panel-centre { border-right: 0; }
       .pit-wall-console .pit-wall-layout:has(.pit-wall-classification):not(:has(.is-race-review)) {
@@ -3164,6 +3183,17 @@
     }
 
     @media (max-width: 1200px) and (max-height: 500px) and (orientation: landscape) {
+      .pit-wall-panel-left:has(.pit-wall-driver-details) .pit-wall-classification [role="table"],
+      .pit-wall-panel-left:has(.pit-wall-driver-details.is-active) .pit-wall-classification [role="table"] {
+        font-size: clamp(7.5px, 2.3vh, 10px);
+      }
+      .pit-wall-panel-left:has(.pit-wall-driver-details) .pit-wall-classification-marker,
+      .pit-wall-panel-left:has(.pit-wall-driver-details.is-active) .pit-wall-classification-marker {
+        width: 1em;
+        height: 1em;
+        font-size: 1em;
+      }
+      .pit-wall-driver-details { min-height: 12px; max-height: 28px; }
       .pit-wall-layout:has(.is-race-review) > .pit-wall-panel-right,
       .pit-wall-weekend:has(.is-race-review) > .pit-wall-weekend-banner,
       .pit-wall-weekend:has(.pit-wall-session-complete) > .pit-wall-weekend-banner {
@@ -3182,7 +3212,22 @@
     }
 
     @media (max-width: 1200px) and (max-height: 350px) and (orientation: landscape) {
-      .pit-wall-driver-profile:not(.pit-wall-driver-profile-weekend) > .pit-wall-driver-portrait {
+      .pit-wall-console:has(.pit-wall-operational-controls) .pit-wall-panel.pit-wall-panel-bottom {
+        height: 58px;
+        flex-basis: 58px;
+      }
+      .pit-wall-panel-left .pit-wall-panel-content:has(.pit-wall-classification) { gap: 2px; }
+      .pit-wall-panel-left:has(.pit-wall-driver-details) .pit-wall-classification [role="table"],
+      .pit-wall-panel-left:has(.pit-wall-driver-details.is-active) .pit-wall-classification [role="table"] {
+        font-size: 7.5px;
+      }
+      .pit-wall-panel-left:has(.pit-wall-driver-details) .pit-wall-classification-marker,
+      .pit-wall-panel-left:has(.pit-wall-driver-details.is-active) .pit-wall-classification-marker {
+        width: 1em;
+        height: 1em;
+        font-size: 1em;
+      }
+      .pit-wall-driver-profile:not(.pit-wall-driver-profile-weekend) .pit-wall-driver-portrait {
         float: right;
         width: 20px;
         height: 20px;

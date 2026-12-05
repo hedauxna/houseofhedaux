@@ -1598,8 +1598,10 @@
       settings.close();
       const commandBody = root.querySelector("#pit-wall-command-content");
       assert(!root.querySelector('[data-action="toggle-command"]') && !commandBody.inert
-        && getComputedStyle(commandBody.firstElementChild).visibility === "visible",
-      "Command Centre must remain visible without a collapse control");
+        && getComputedStyle(commandBody.firstElementChild).visibility === "visible"
+        && root.querySelector(".pit-wall-header").nextElementSibling === commandBody.closest(".pit-wall-panel-bottom")
+        && commandBody.closest(".pit-wall-panel-bottom").nextElementSibling.classList.contains("pit-wall-layout"),
+      "Command Centre must remain visible between the header and main panels");
       root.querySelector('[data-action="new-game"]').click();
       const playerSetup = root.querySelector(".pit-wall-player-setup");
       assert(playerSetup && !root.querySelector("[data-driver-index]")
@@ -2019,27 +2021,33 @@
             seen.add(session);
             const allocation = engineGame.driverProfile(engineGame.driver).allocation;
             const next = allocation.engines.find((engine) => engine.id !== allocation.selectedId);
-            element.querySelector('[data-action="engine-management"]').click();
-            let dialog = element.querySelector(".pit-wall-engines");
-            assert(dialog.open && dialog.querySelectorAll("tbody tr").length === allocation.engines.length,
+            let panel = element.querySelector(".pit-wall-engine-allocation");
+            assert(panel && panel.querySelectorAll("tbody tr").length === allocation.engines.length
+              && panel.querySelector("[data-driver-tyres]").textContent.includes("S 8/8")
+              && !element.querySelector('[data-action="engine-management"]'),
               `${session} must show the entire engine allocation before starting`);
-            dialog.querySelector(`[data-engine-id="${next.id}"]`).click();
-            dialog = element.querySelector(".pit-wall-engines");
+            panel.querySelector(`[data-engine-id="${next.id}"]`).click();
             assert(allocation.selectedId === next.id && engineGame.engines[engineGame.driver.name] === next
-              && dialog.textContent.includes("Active"),
+              && panel.querySelector(`[data-engine-row="${next.id}"]`).classList.contains("is-active")
+              && document.activeElement === panel.querySelector(`[data-engine-row="${next.id}"]`),
             `${session} must allow fitting an engine before starting`);
-            const staleFit = dialog.querySelector("[data-engine-id]");
-            dialog.querySelector("[data-close-engines]").click();
+            const staleFit = panel.querySelector(`[data-engine-id="${next.id === allocation.engines[0].id ? allocation.engines[1].id : allocation.engines[0].id}"]`);
             engineGame.startSession();
             assert(state.phase === "running" && state.practice.engine === next,
               `${session} must start with the selected engine`);
             staleFit.click();
-            element.querySelector('[data-action="engine-management"]').click();
-            dialog = element.querySelector(".pit-wall-engines");
-            assert(allocation.selectedId === next.id && !dialog.querySelector("[data-engine-id]")
-              && dialog.textContent.includes("before a session"),
+            panel = element.querySelector(".pit-wall-engine-allocation");
+            assert(allocation.selectedId === next.id && [...panel.querySelectorAll("[data-engine-id]")]
+              .every((button) => button.disabled),
             `${session} must block engine changes while running, including a stale Fit control`);
-            dialog.querySelector("[data-close-engines]").click();
+            next.condition = 71.5;
+            next.distance = 812.5;
+            engineGame.updateTiming();
+            const row = panel.querySelector(`[data-engine-row="${next.id}"]`);
+            assert(row.querySelector("[data-engine-condition]").textContent === "71.5%"
+              && row.querySelector("[data-engine-distance]").textContent === "812.5 km"
+              && row.querySelector("[data-engine-reliability]").textContent.includes("%"),
+            "The visible engine allocation must update as wear and distance change");
             state.markerRequest = null;
             engineGame.clearSessionTimer();
             engineGame.clearRouteMarker();
@@ -4430,6 +4438,11 @@
           const profile = frameRoot.querySelector(".pit-wall-driver-profile");
           const profilePanel = frameRoot.querySelector(".pit-wall-panel-left .pit-wall-panel-content");
           const entries = [...profile.querySelectorAll(".pit-wall-upgrade-list li")];
+          const allocationPanel = profile.querySelector(".pit-wall-engine-allocation");
+          assert(within(allocationPanel, profilePanel)
+            && [...allocationPanel.querySelectorAll("th, td, button:not([hidden])")].every((item) =>
+              within(item, allocationPanel) && item.scrollWidth <= item.clientWidth + 1),
+          `Engine allocation must remain fully visible in the ready Driver panel at ${width}x${height}`);
           assert(within(profile, profilePanel) && profilePanel.scrollHeight <= profilePanel.clientHeight + 1
             && entries.length === allUpgradeNames.length + weekendExamples.length
             && entries.every((entry) => within(entry, profilePanel)
@@ -4488,6 +4501,18 @@
         layoutGame.renderSession();
         frameRoot.querySelector('[data-action="start-session"]').click();
         if (layoutGame.hasSessionRoute()) await waitForMarker(frameRoot);
+        assert(frameRoot.querySelector(".pit-wall-header").getBoundingClientRect().bottom
+          <= frameRoot.querySelector(".pit-wall-panel-bottom").getBoundingClientRect().top + 1
+          && frameRoot.querySelector(".pit-wall-panel-bottom").getBoundingClientRect().bottom
+            <= frameRoot.querySelector(".pit-wall-layout").getBoundingClientRect().top + 1,
+        `Command Centre must appear between the header and panels at ${width}x${height}`);
+        frameRoot.querySelector('[data-setup-tyre="Soft"]').click();
+        const tyreSelection = frameRoot.querySelector(".pit-wall-tyre-selection");
+        assert(!tyreSelection.hidden && within(tyreSelection, frame.contentDocument.documentElement)
+          && tyreSelection.getBoundingClientRect().top
+            >= frameRoot.querySelector(".pit-wall-panel-bottom").getBoundingClientRect().top,
+        `Tyre selection must open below the repositioned Command Centre at ${width}x${height}`);
+        frameRoot.querySelector('[data-setup-tyre="Soft"]').click();
         for (const tyre of Object.keys(tyreColours)) {
           chooseTyre(frameRoot, tyre);
           assert(layoutGame.weekendState.setup.tyre === tyre, `${tyre} must be selectable in setup`);
@@ -4723,9 +4748,11 @@
           && within(driverDetailsPanel, frameRoot.querySelector(".pit-wall-panel-left")),
         `Populated classification must remain visible with expanded Driver Details at ${width}x${height}`);
         const driverContent = frameRoot.querySelector(".pit-wall-panel-left .pit-wall-panel-content");
-        assert(Math.abs(driverDetailsPanel.getBoundingClientRect().bottom
-          - (driverContent.getBoundingClientRect().bottom - 4)) < 1,
-        `Driver Details must be anchored to the bottom at ${width}x${height}`);
+        const enginePanel = frameRoot.querySelector(".pit-wall-engine-allocation");
+        assert(within(enginePanel, driverContent)
+          && [...enginePanel.querySelectorAll("th, td, button:not([hidden])")].every((item) =>
+            within(item, enginePanel) && item.scrollWidth <= item.clientWidth + 1),
+        `All engine information and Fit controls must fit in the Driver panel at ${width}x${height}`);
         assert(driverDetailsPanel.textContent.includes("Driver")
           && driverDetailsPanel.textContent.includes("Team")
           && driverDetailsPanel.textContent.includes("Strengths")
@@ -4738,6 +4765,8 @@
         const reviewPanel = frameRoot.querySelector(".pit-wall-session-review");
         const reviewAction = frameRoot.querySelector('[data-action="continue-review"]');
         const commandContent = frameRoot.querySelector(".pit-wall-command-body > .pit-wall-panel-content");
+        assert(within(frameRoot.querySelector(".pit-wall-engine-allocation"), driverContent),
+          `Engine allocation must remain visible during session review at ${width}x${height}`);
         assert(frameRoot.querySelector(".pit-wall-classification h4").textContent === "Final Practice Classification"
           && frameRoot.querySelectorAll(".pit-wall-classification-row").length === 10
           && frameRoot.querySelector(".pit-wall-classification-row.is-player .pit-wall-tyre-label").dataset.tyre
@@ -5114,11 +5143,13 @@
       const desktopUpgrades = desktopDetails.querySelector(".pit-wall-upgrade-list");
       desktopUpgrades.remove();
       const desktopDriverContent = frameRoot.querySelector(".pit-wall-panel-left .pit-wall-panel-content");
-      assert(Math.abs(desktopDetails.getBoundingClientRect().bottom
+      const desktopEngines = frameRoot.querySelector(".pit-wall-engine-allocation");
+      assert(Math.abs(desktopEngines.getBoundingClientRect().bottom
         - (desktopDriverContent.getBoundingClientRect().bottom - 4)) < 1
+        && desktopDetails.getBoundingClientRect().bottom <= desktopEngines.getBoundingClientRect().top
         && desktopDetails.getBoundingClientRect().top
           > frameRoot.querySelector(".pit-wall-classification").getBoundingClientRect().bottom + 20,
-      "Driver Details must stay at the bottom when desktop space remains beneath classification");
+      "Driver Details and engine allocation must remain below desktop classification");
       desktopDetails.querySelector(".pit-wall-driver-details-content").append(desktopUpgrades);
       for (const level of [100, 75, 50, 25, 0]) {
         layoutGame.weekendState.practice.tyreWear = 100 - level;
@@ -5392,7 +5423,7 @@
             && row.querySelector(".pit-wall-classification-marker").textContent === ""
             && row.querySelector(".pit-wall-classification-driver").textContent
               === row.dataset.inspectDriver.split(" ").at(-1).slice(0, 3).toUpperCase())
-          && parseFloat(frame.contentWindow.getComputedStyle(rows[0]).fontSize) >= (width < 1200 ? 10 : 8.5)
+          && parseFloat(frame.contentWindow.getComputedStyle(rows[0]).fontSize) >= (height <= 350 ? 7.5 : 8.5)
           && classification.querySelectorAll(".pit-wall-classification-best.is-fastest").length === 1
           && frame.contentWindow.getComputedStyle(fastest).color === "rgb(215, 162, 255)"
           && rows.every((row) => row.children.length === 8 && within(row, classification)

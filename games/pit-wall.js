@@ -678,12 +678,30 @@ class PitWallConsole {
               <span class="pit-wall-info-label">Session Status</span>
               <span class="pit-wall-info-value">Ready</span>
             </div>
-            <button type="button" class="pit-wall-discovery-action" data-action="engine-management" hidden>Engines</button>
             ${this.routeDebugEnabled ? '<button type="button" class="pit-wall-discovery-action" data-action="balance-toggle" aria-expanded="false" aria-controls="pit-wall-balance-panel">Balance</button>' : ""}
             <button type="button" class="pit-wall-discovery-action" data-action="settings">Settings</button>
           </div>
           <span class="pit-wall-save-feedback" role="status" aria-live="polite"></span>
         </header>
+
+        <section class="pit-wall-panel pit-wall-panel-bottom" aria-label="Command Centre">
+          <div class="pit-wall-panel-header">
+            <h3>Command Centre</h3>
+            <div class="pit-wall-tyre-inventory" aria-label="Weekend tyre allocation" hidden></div>
+            <div class="pit-wall-command-status"></div>
+          </div>
+          <div class="pit-wall-command-body" id="pit-wall-command-content">
+            <div class="pit-wall-panel-content">
+              <div class="pit-wall-command-controls"><div class="pit-wall-command-actions">
+                <button type="button" class="pit-wall-discovery-action" data-action="continue-game">Continue</button>
+                <button type="button" class="pit-wall-discovery-action" data-action="new-game">New Game</button>
+                <button type="button" class="pit-wall-discovery-action" data-action="community">Community</button>
+              </div>
+              </div>
+            </div>
+          </div>
+          <div class="pit-wall-route-tools" hidden></div>
+        </section>
 
         <!-- Main Layout -->
         <div class="pit-wall-layout">
@@ -728,28 +746,8 @@ class PitWallConsole {
           </aside>
         </div>
 
-        <!-- Bottom Panel: Command Centre -->
-        <footer class="pit-wall-panel pit-wall-panel-bottom">
-          <div class="pit-wall-panel-header">
-            <h3>Command Centre</h3>
-            <div class="pit-wall-tyre-inventory" aria-label="Weekend tyre allocation" hidden></div>
-            <div class="pit-wall-command-status"></div>
-          </div>
-          <div class="pit-wall-command-body" id="pit-wall-command-content">
-            <div class="pit-wall-panel-content">
-              <div class="pit-wall-command-controls"><div class="pit-wall-command-actions">
-                <button type="button" class="pit-wall-discovery-action" data-action="continue-game">Continue</button>
-                <button type="button" class="pit-wall-discovery-action" data-action="new-game">New Game</button>
-                <button type="button" class="pit-wall-discovery-action" data-action="community">Community</button>
-              </div>
-              </div>
-            </div>
-          </div>
-          <div class="pit-wall-route-tools" hidden></div>
-        </footer>
         ${this.routeDebugEnabled ? '<section id="pit-wall-balance-panel" class="pit-wall-balance-panel" aria-label="Developer balance panel" hidden></section>' : ""}
         <dialog class="pit-wall-inspection" aria-labelledby="pit-wall-inspection-title"></dialog>
-        <dialog class="pit-wall-inspection pit-wall-engines" aria-labelledby="pit-wall-engines-title"></dialog>
         <dialog class="pit-wall-inspection pit-wall-player-dialog" aria-labelledby="pit-wall-player-dialog-title"></dialog>
         <dialog class="pit-wall-inspection pit-wall-settings" aria-labelledby="pit-wall-settings-title">
           <form class="pit-wall-profile-settings">
@@ -912,7 +910,6 @@ class PitWallConsole {
       this.showSaveError("Could not read career save", error);
     }
     this.renderPlayerHeader();
-    this.rootElement.querySelector('[data-action="engine-management"]').addEventListener("click", () => this.showEngineManagement());
     this.rootElement.querySelector('[data-action="player-profile"]').addEventListener("click", () => this.showPlayerProfile());
     const settings = this.rootElement.querySelector(".pit-wall-settings");
     const nameInput = settings.querySelector('[name="playerName"]');
@@ -1763,7 +1760,6 @@ class PitWallConsole {
     this.engineeringEvents = [];
     this.renderEventFeed();
     this.weekendState = null;
-    this.rootElement.querySelector('[data-action="engine-management"]').hidden = true;
     this.rootElement.querySelector(".pit-wall-route-tools").innerHTML = "";
     this.rootElement.querySelector(".pit-wall-route-tools").hidden = true;
     this.rootElement.querySelector(".pit-wall-championship").hidden = true;
@@ -1797,6 +1793,7 @@ class PitWallConsole {
     const labels = { green: "Weekend discovery", blue: "Permanent upgrade", purple: "Rare breakthrough", gold: "Legendary discovery" };
     const profile = `
       <div class="pit-wall-driver-profile${this.weekendState ? " pit-wall-driver-profile-weekend" : ""}">
+        <div class="pit-wall-profile-summary">
         ${portrait(this.driver)}
         <p class="pit-wall-driver-profile-label">Selected Driver</p>
         <p class="pit-wall-driver-name">${this.driver.name}</p>
@@ -1828,6 +1825,8 @@ class PitWallConsole {
             ` : '<span class="pit-wall-upgrade-empty">None yet</span>'}
           </section>
         ` : ""}
+        </div>
+        ${this.weekendState ? this.enginePanelMarkup() : ""}
       </div>
     `;
     if (showClassification) {
@@ -1856,9 +1855,24 @@ class PitWallConsole {
     `<li class="${upgrade.rarity}" aria-label="${labels[upgrade.rarity]}: ${upgrade.name} ${upgrade.stat ? upgrade.effect : this.effectiveDiscovery(upgrade).effect || ""}${upgrade.stackable ? `, level ${upgrade.level}` : ""}">${upgrade.name} ${upgrade.stat ? upgrade.effect : this.effectiveDiscovery(upgrade).effect || ""}${upgrade.stackable ? ` (Lv ${upgrade.level})` : ""}</li>`).join("")}</ul>`
     : '<span class="pit-wall-upgrade-empty">None yet</span>'}
           </div>
-        </section>`;
+        </section>
+        ${this.enginePanelMarkup()}`;
     } else {
       driverPanel.innerHTML = profile;
+    }
+    const engines = driverPanel.querySelector(".pit-wall-engine-allocation");
+    if (engines) {
+      engines.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-engine-id]");
+        if (!button || this.weekendState.phase !== "ready") return;
+        const allocation = this.engineAllocations[this.driver.name];
+        this.engines[this.driver.name] = selectEngine(allocation, button.dataset.engineId);
+        this.saveCareer();
+        this.updateTiming();
+        this.updateCommand();
+        engines.querySelector(`[data-engine-row="${button.dataset.engineId}"]`).focus();
+      });
+      this.updateEnginePanel();
     }
     if (showClassification) {
       driverPanel.querySelector(".pit-wall-details-toggle").addEventListener("click", (event) => {
@@ -2078,7 +2092,6 @@ class PitWallConsole {
   renderWeekend(weekend) {
     this.clearSessionTimer();
     this.clearRouteMarker();
-    this.rootElement.querySelector('[data-action="engine-management"]').hidden = false;
     this.weekendDiscoveries = [];
     this.weekendState = {
       weekend,
@@ -2204,6 +2217,7 @@ class PitWallConsole {
 
   updateTiming() {
     this.updateTyreInventory();
+    this.updateEnginePanel();
     const timing = this.rootElement.querySelector(".pit-wall-telemetry");
     if (!timing) return;
     const practice = this.weekendState.practice;
@@ -2605,12 +2619,21 @@ class PitWallConsole {
 
   updateTyreInventory() {
     const display = this.rootElement.querySelector(".pit-wall-tyre-inventory");
+    const driverTyres = this.rootElement.querySelector("[data-driver-tyres]");
     const state = this.weekendState;
     display.hidden = !state;
     if (!state) return;
     display.title = "Fresh and used tyre sets. A dry Grand Prix requires two compounds; intermediate or wet tyres waive the rule.";
     const inventory = state.tyreInventories[this.driver.name];
     const signature = JSON.stringify(inventory.map((set) => [set.id, Math.round(set.condition), set.history.length]));
+    if (driverTyres && driverTyres.dataset.signature !== signature) {
+      driverTyres.dataset.signature = signature;
+      driverTyres.textContent = `Tyres: ${[...DRY_TYRES, ...WET_TYRES].map((tyre) => {
+        const sets = inventory.filter((set) => set.compound === tyre);
+        return `${tyre[0]} ${sets.filter((set) => !set.history.length).length}/${sets.length}`;
+      }).join(" · ")}`;
+      driverTyres.title = "Fresh sets / total sets by compound";
+    }
     if (display.dataset.signature === signature) return;
     display.dataset.signature = signature;
     display.innerHTML = [...DRY_TYRES, ...WET_TYRES].map((tyre) => {
@@ -2779,6 +2802,7 @@ class PitWallConsole {
     this.rootElement.querySelector(".pit-wall-driver-details")?.classList.toggle("is-active", state.phase === "running");
     this.renderTiming();
     this.renderCommand();
+    this.updateEnginePanel();
     this.updateClassification();
     tracker.innerHTML = state.weekend.sessions.map((session, index) => {
       const completed = state.sessionResults[index] !== "pending";
@@ -3551,30 +3575,42 @@ class PitWallConsole {
     return Object.fromEntries(DRIVERS.map((driver) => [driver.name, this.driverProfile(driver)]));
   }
 
-  showEngineManagement() {
-    if (!this.driver || !this.weekendState) return;
-    const dialog = this.rootElement.querySelector(".pit-wall-engines");
-    this.driverProfile(this.driver);
+  enginePanelMarkup() {
+    const allocation = this.driverProfile(this.driver).allocation;
+    return `<section class="pit-wall-engine-allocation" aria-label="Engine Allocation">
+      <header><h4>Engine Allocation</h4><span data-driver-tyres></span></header>
+      <table><thead><tr><th>Engine</th><th><abbr title="Condition">Cond.</abbr></th><th><abbr title="Reliability">Rel.</abbr></th><th>Distance</th><th>Status</th></tr></thead>
+      <tbody>${allocation.engines.map((engine) => `<tr data-engine-row="${engine.id}" tabindex="-1">
+        <th scope="row">Engine ${engine.number}</th><td data-engine-condition></td><td data-engine-reliability></td>
+        <td data-engine-distance></td><td><span data-engine-status></span>
+        <button type="button" class="pit-wall-discovery-action" data-engine-id="${engine.id}" aria-label="Fit Engine ${engine.number}">Fit</button></td>
+      </tr>`).join("")}</tbody></table>
+    </section>`;
+  }
+
+  updateEnginePanel() {
+    const panel = this.rootElement.querySelector(".pit-wall-engine-allocation");
+    if (!panel || !this.driver || !this.weekendState) return;
     const allocation = this.engineAllocations[this.driver.name];
-    const editable = this.weekendState.phase === "ready";
-    dialog.innerHTML = `<header><h4 id="pit-wall-engines-title">Engine Management</h4>
-      <button type="button" class="pit-wall-discovery-action" data-close-engines>Close</button></header>
-      <p>${editable ? "Choose an engine for the next session." : "Engines can be changed before a session."}</p>
-      <table class="pit-wall-engines-table"><thead><tr><th>Engine</th><th>Condition</th><th>Reliability</th><th>Distance</th><th>Status</th></tr></thead>
-      <tbody>${allocation.engines.map((engine) => `<tr><td>Engine ${engine.number}</td>
-        <td>${engine.condition.toFixed(1)}%</td><td>${engineReliability(engine, this.balance).toFixed(1)}%</td>
-        <td>${engine.distance.toFixed(1)} km</td><td>${engine.id === allocation.selectedId ? "Active" : "Available"}
-        ${editable && engine.id !== allocation.selectedId ? `<button type="button" class="pit-wall-discovery-action" data-engine-id="${engine.id}">Fit</button>` : ""}</td></tr>`).join("")}</tbody></table>`;
-    dialog.querySelector("[data-close-engines]").addEventListener("click", () => dialog.close());
-    dialog.querySelectorAll("[data-engine-id]").forEach((button) => button.addEventListener("click", () => {
-      if (this.weekendState.phase !== "ready") return;
-      this.engines[this.driver.name] = selectEngine(allocation, button.dataset.engineId);
-      this.saveCareer();
-      this.updateTiming();
-      this.updateCommand();
-      this.showEngineManagement();
-    }));
-    if (!dialog.open) dialog.showModal();
+    for (const engine of allocation.engines) {
+      const row = panel.querySelector(`[data-engine-row="${engine.id}"]`);
+      if (!row) continue;
+      const active = engine.id === allocation.selectedId;
+      row.classList.toggle("is-active", active);
+      for (const [selector, value] of [
+        ["[data-engine-condition]", `${engine.condition.toFixed(1)}%`],
+        ["[data-engine-reliability]", `${engineReliability(engine, this.balance).toFixed(1)}%`],
+        ["[data-engine-distance]", `${engine.distance.toFixed(1)} km`],
+        ["[data-engine-status]", active ? "Active" : "Available"],
+      ]) {
+        const field = row.querySelector(selector);
+        if (field.textContent !== value) field.textContent = value;
+      }
+      const button = row.querySelector("[data-engine-id]");
+      button.hidden = active;
+      button.disabled = this.weekendState.phase !== "ready";
+      button.title = button.disabled ? "Engines can be changed before a session." : "";
+    }
   }
 
   developOpponents(entries, category) {
