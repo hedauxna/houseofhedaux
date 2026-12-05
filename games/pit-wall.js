@@ -44,6 +44,7 @@ const TEAMS = [
 const SPRINT_SESSIONS = ["Practice 1", "Sprint Qualifying", "Sprint Race", "Qualifying", "Grand Prix"];
 const STANDARD_SESSIONS = ["Practice 1", "Practice 2", "Practice 3", "Qualifying", "Grand Prix"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WEATHER_ICONS = { Sunny: "☀", Cloudy: "☁", Drizzle: "🌦", Rain: "🌧", "Heavy Rain": "⛈" };
 
 function weekendWeatherEvent(weekend) {
   const months = weekend.dates.match(new RegExp(MONTHS.join("|"), "g"));
@@ -1864,7 +1865,7 @@ class PitWallConsole {
     if (engines) {
       engines.addEventListener("click", (event) => {
         const button = event.target.closest("[data-engine-id]");
-        if (!button || this.weekendState.phase !== "ready") return;
+        if (!button || !this.canChangeEngine()) return;
         const allocation = this.engineAllocations[this.driver.name];
         this.engines[this.driver.name] = selectEngine(allocation, button.dataset.engineId);
         this.saveCareer();
@@ -2403,7 +2404,7 @@ class PitWallConsole {
           </div>` : ""}
           <div class="pit-wall-command-actions">
           ${running ? `
-          <button type="button" class="pit-wall-discovery-action" data-action="call-pit" disabled hidden>Call To Pit</button>
+          <button type="button" class="pit-wall-discovery-action" data-action="call-pit" disabled>Call To Pit</button>
           <button type="button" class="pit-wall-discovery-action" data-action="send-out" disabled${race ? " hidden" : ""}>Send Out</button>
           <button type="button" class="pit-wall-discovery-action" data-action="complete-session"${this.hasSessionRoute() && !this.routeMarker ? " disabled" : ""}>Complete Session</button>` : '<button type="button" class="pit-wall-discovery-action" data-action="start-session">Start Race</button>'}
           </div>
@@ -2592,8 +2593,8 @@ class PitWallConsole {
     if (ended && runningStatus) runningStatus.textContent = "Session Ended";
     const onTrack = !ended && ["none", "called"].includes(practice.pitState)
       && (!race || (state.race.started && !racer.retired && racer.finishedAt === null));
-    call.hidden = !onTrack || practice.speed === 0 || state.debugPaused;
-    call.disabled = !["none", "called"].includes(practice.pitState) || (race && (!state.race.started
+    call.disabled = !onTrack || practice.speed === 0 || state.debugPaused
+      || !["none", "called"].includes(practice.pitState) || (race && (!state.race.started
       || racer.retired || racer.finishedAt !== null
       || (practice.pitState !== "called" && !tyreAvailable(state.tyreInventories[this.driver.name], this.balance, state.setup.tyre))));
     call.textContent = practice.pitState === "called" ? "Cancel Pit Call" : "Call To Pit";
@@ -2619,21 +2620,12 @@ class PitWallConsole {
 
   updateTyreInventory() {
     const display = this.rootElement.querySelector(".pit-wall-tyre-inventory");
-    const driverTyres = this.rootElement.querySelector("[data-driver-tyres]");
     const state = this.weekendState;
     display.hidden = !state;
     if (!state) return;
     display.title = "Fresh and used tyre sets. A dry Grand Prix requires two compounds; intermediate or wet tyres waive the rule.";
     const inventory = state.tyreInventories[this.driver.name];
     const signature = JSON.stringify(inventory.map((set) => [set.id, Math.round(set.condition), set.history.length]));
-    if (driverTyres && driverTyres.dataset.signature !== signature) {
-      driverTyres.dataset.signature = signature;
-      driverTyres.textContent = `Tyres: ${[...DRY_TYRES, ...WET_TYRES].map((tyre) => {
-        const sets = inventory.filter((set) => set.compound === tyre);
-        return `${tyre[0]} ${sets.filter((set) => !set.history.length).length}/${sets.length}`;
-      }).join(" · ")}`;
-      driverTyres.title = "Fresh sets / total sets by compound";
-    }
     if (display.dataset.signature === signature) return;
     display.dataset.signature = signature;
     display.innerHTML = [...DRY_TYRES, ...WET_TYRES].map((tyre) => {
@@ -2743,8 +2735,10 @@ class PitWallConsole {
     const forecast = this.rootElement.querySelector("[data-weather-forecast]");
     const track = this.rootElement.querySelector("[data-weather-track]");
     if (!current || !forecast || !track) return;
-    current.textContent = `Weather: ${weather.weather}`;
-    forecast.textContent = `Forecast: ${weatherForecast(weather)}`;
+    const forecastText = weatherForecast(weather);
+    const forecastWeather = Object.keys(WEATHER_ICONS).find((condition) => forecastText.startsWith(condition));
+    current.textContent = `Weather: ${WEATHER_ICONS[weather.weather]} ${weather.weather}`;
+    forecast.textContent = `Forecast: ${forecastWeather ? `${WEATHER_ICONS[forecastWeather]} ` : ""}${forecastText}`;
     track.textContent = `Track: ${trackCondition(weather.moisture)}`;
     const evolution = this.rootElement.querySelector("[data-track-evolution]");
     if (evolution) evolution.textContent = `Track Evolution: ${Math.round(this.weekendState.trackEvolution.rubber)}%`;
@@ -3575,10 +3569,16 @@ class PitWallConsole {
     return Object.fromEntries(DRIVERS.map((driver) => [driver.name, this.driverProfile(driver)]));
   }
 
+  canChangeEngine() {
+    const state = this.weekendState;
+    return Boolean(state && (state.phase === "complete"
+      || (state.phase === "ready" && state.sessionIndex === 0)));
+  }
+
   enginePanelMarkup() {
     const allocation = this.driverProfile(this.driver).allocation;
     return `<section class="pit-wall-engine-allocation" aria-label="Engine Allocation">
-      <header><h4>Engine Allocation</h4><span data-driver-tyres></span></header>
+      <header><h4>Engine Allocation</h4></header>
       <table><thead><tr><th>Engine</th><th><abbr title="Condition">Cond.</abbr></th><th><abbr title="Reliability">Rel.</abbr></th><th>Distance</th><th>Status</th></tr></thead>
       <tbody>${allocation.engines.map((engine) => `<tr data-engine-row="${engine.id}" tabindex="-1">
         <th scope="row">Engine ${engine.number}</th><td data-engine-condition></td><td data-engine-reliability></td>
@@ -3607,9 +3607,10 @@ class PitWallConsole {
         if (field.textContent !== value) field.textContent = value;
       }
       const button = row.querySelector("[data-engine-id]");
-      button.hidden = active;
-      button.disabled = this.weekendState.phase !== "ready";
-      button.title = button.disabled ? "Engines can be changed before a session." : "";
+      const canChange = this.canChangeEngine();
+      button.hidden = active || !canChange;
+      button.disabled = !canChange;
+      button.title = button.disabled ? "Engines can be changed before a weekend or after it is complete." : "";
     }
   }
 
@@ -3730,7 +3731,7 @@ class PitWallConsole {
     const events = this.engineeringEvents || [];
     feed.hidden = !events.length;
     const list = feed.querySelector("ol");
-    list.replaceChildren(...events.slice(0, 10).map((event) => {
+    list.replaceChildren(...events.map((event) => {
       const row = list.ownerDocument.createElement("li");
       row.textContent = event.text;
       row.title = event.text;

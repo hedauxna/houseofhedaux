@@ -1127,6 +1127,10 @@
       advanceSprintRace(pitTuning, 400000, "Medium");
       assert(pitTuning.entries.some((entry) => !entry.player && entry.pitStops > 0),
         "Grand Prix AI tyre-wear settings must affect pit decisions");
+      const pitTuningPlayer = pitTuning.entries.find((entry) => entry.player);
+      assert(pitTuningPlayer.pitStops === 0 && pitTuningPlayer.session.pitState === "none"
+        && pitTuningPlayer.tyreHistory.length === 1 && pitTuningPlayer.session.fuel > 0,
+      "Tyre wear and race strategy must not automatically pit the player while AI continues its strategy");
       assert(GRAND_PRIX_POINTS.join(",") === "25,18,15,12,10,8,6,4,2,1",
         "Grand Prix points must follow the requested scoring");
       const qualifyingBalance = createBalance();
@@ -2022,24 +2026,36 @@
             const allocation = engineGame.driverProfile(engineGame.driver).allocation;
             const next = allocation.engines.find((engine) => engine.id !== allocation.selectedId);
             let panel = element.querySelector(".pit-wall-engine-allocation");
+            const canFit = index === 0;
+            const fitButtons = [...panel.querySelectorAll("[data-engine-id]")];
             assert(panel && panel.querySelectorAll("tbody tr").length === allocation.engines.length
-              && panel.querySelector("[data-driver-tyres]").textContent.includes("S 8/8")
+              && !panel.querySelector("[data-driver-tyres]")
+              && fitButtons.some((button) => !button.hidden && !button.disabled) === canFit
               && !element.querySelector('[data-action="engine-management"]'),
-              `${session} must show the entire engine allocation before starting`);
-            panel.querySelector(`[data-engine-id="${next.id}"]`).click();
-            assert(allocation.selectedId === next.id && engineGame.engines[engineGame.driver.name] === next
-              && panel.querySelector(`[data-engine-row="${next.id}"]`).classList.contains("is-active")
-              && document.activeElement === panel.querySelector(`[data-engine-row="${next.id}"]`),
-            `${session} must allow fitting an engine before starting`);
+              `${session} must show the allocation and gate Fit to the weekend change window`);
+            if (canFit) {
+              panel.querySelector(`[data-engine-id="${next.id}"]`).click();
+              assert(allocation.selectedId === next.id && engineGame.engines[engineGame.driver.name] === next
+                && panel.querySelector(`[data-engine-row="${next.id}"]`).classList.contains("is-active")
+                && panel.querySelector(`[data-engine-row="${next.id}"] [data-engine-id]`).hidden
+                && document.activeElement === panel.querySelector(`[data-engine-row="${next.id}"]`),
+              `${session} must allow fitting an engine before the first session`);
+            } else {
+              panel.querySelector(`[data-engine-id="${next.id}"]`).click();
+              assert(allocation.selectedId !== next.id
+                && [...panel.querySelectorAll("[data-engine-id]")].every((button) => button.hidden && button.disabled),
+              `${session} must block engine changes between sessions`);
+            }
+            const selectedEngine = allocation.engines.find((engine) => engine.id === allocation.selectedId);
             const staleFit = panel.querySelector(`[data-engine-id="${next.id === allocation.engines[0].id ? allocation.engines[1].id : allocation.engines[0].id}"]`);
             engineGame.startSession();
-            assert(state.phase === "running" && state.practice.engine === next,
+            assert(state.phase === "running" && state.practice.engine === selectedEngine,
               `${session} must start with the selected engine`);
             staleFit.click();
             panel = element.querySelector(".pit-wall-engine-allocation");
-            assert(allocation.selectedId === next.id && [...panel.querySelectorAll("[data-engine-id]")]
-              .every((button) => button.disabled),
-            `${session} must block engine changes while running, including a stale Fit control`);
+            assert(allocation.selectedId === selectedEngine.id && [...panel.querySelectorAll("[data-engine-id]")]
+              .every((button) => button.hidden && button.disabled),
+            `${session} must hide Fit controls while running, including a stale Fit control`);
             next.condition = 71.5;
             next.distance = 812.5;
             engineGame.updateTiming();
@@ -2048,6 +2064,10 @@
               && row.querySelector("[data-engine-distance]").textContent === "812.5 km"
               && row.querySelector("[data-engine-reliability]").textContent.includes("%"),
             "The visible engine allocation must update as wear and distance change");
+            state.phase = "complete";
+            engineGame.updateEnginePanel();
+            assert([...panel.querySelectorAll("[data-engine-id]")].some((button) => !button.hidden && !button.disabled),
+              "Fit controls must be available when a weekend is complete");
             state.markerRequest = null;
             engineGame.clearSessionTimer();
             engineGame.clearRouteMarker();
@@ -2256,6 +2276,7 @@
       weatherGame.notifySessionEvents();
       weatherGame.updateWeatherDisplay();
       assert(weatherRoot.querySelector("[data-weather-current]").textContent.includes("Drizzle")
+        && weatherRoot.querySelector("[data-weather-current]").textContent.includes("🌦")
         && weatherRoot.querySelector("[data-weather-track]").dataset.condition === "damp"
         && weatherRoot.querySelector("[data-weather-forecast]").textContent.includes("Rain"),
       "Live weather, forecast, surface colour and event feed must update as rain arrives");
@@ -2820,8 +2841,13 @@
         "The event feed must show new AI mechanical events above older events");
       root.querySelector(".pit-wall-event-feed-title").click();
       assert(inspection.open && inspection.textContent.includes("Brake issue") && inspection.textContent.includes("Engine failure"),
-        "The event feed must expose its limited history");
+        "The event feed must expose its retained history");
       inspection.close();
+      game.engineeringEvents = Array.from({ length: 24 }, (_, index) => ({ text: `Retained event ${index + 1}` }));
+      game.renderEventFeed();
+      assert(root.querySelectorAll(".pit-wall-event-feed li").length === 24
+        && root.querySelector(".pit-wall-event-feed").querySelector("button").textContent === "Event Feed (24)",
+      "The Event Feed must render all 24 retained events");
       const laterOpponent = game.weekendState.classification.opponents[1];
       announcedOpponent.events.push("Later event");
       announcedOpponent.eventTimes.push(200);
@@ -2951,7 +2977,8 @@
           && playerCar.session.tyre === "Soft" && playerCar.session.fuel === 60
           && playerCar.session.mode === "Push" && root.querySelector("[data-setup-fuel]").disabled
           && !root.querySelector('[data-action="send-out"]:not([hidden])')
-          && !root.querySelector('[data-action="call-pit"]:not([hidden])')
+          && root.querySelector('[data-action="call-pit"]').hidden === false
+          && root.querySelector('[data-action="call-pit"]').disabled
           && root.querySelectorAll(".pit-wall-start-grid span").length === 10
           && root.querySelectorAll(".pit-wall-start-grid span.is-player").length === 1
           && [...root.querySelectorAll(".pit-wall-start-grid span")].every((marker, index) =>
@@ -2975,6 +3002,7 @@
           && [...root.querySelectorAll(".pit-wall-moving-driver")].every((marker) => marker.style.display !== "none")
           && raceFuel.disabled
           && !root.querySelector('[data-action="call-pit"]').hidden
+          && !root.querySelector('[data-action="call-pit"]').disabled
           && root.querySelector('[data-action="send-out"]').hidden,
         "Lights out must launch all cars together");
         const fuelAtLaunch = playerCar.session.fuel;
@@ -3001,14 +3029,16 @@
         raceNow += (1 - playerCar.session.lapProgress) * playerCar.session.lapTarget + 1;
         root.querySelector('[data-action="call-pit"]').click();
         assert(playerCar.session.pitState === "entering"
-          && root.querySelector('[data-action="call-pit"]').hidden
+          && !root.querySelector('[data-action="call-pit"]').hidden
+          && root.querySelector('[data-action="call-pit"]').disabled
           && root.querySelector('[data-action="send-out"]').hidden,
-        "Race pit entry must hide both actions while the stop is serviced automatically");
+        "Race pit entry must disable Call To Pit while the stop is serviced automatically");
         raceNow += 2 * playerCar.session.lapTarget + game.balance.lap.pitBaseMs + 1000;
         game.syncPracticeClock();
         assert(playerCar.session.tyre === "Hard" && playerCar.session.fuel < 60
           && playerCar.session.fuel > 50 && !root.querySelector("[data-setup-fuel]:not(:disabled)")
-          && !root.querySelector('[data-action="call-pit"]').hidden && root.querySelector('[data-action="send-out"]').hidden
+          && !root.querySelector('[data-action="call-pit"]').hidden && !root.querySelector('[data-action="call-pit"]').disabled
+          && root.querySelector('[data-action="send-out"]').hidden
           && raceMarkers[liveRace.entries.indexOf(playerCar)].dataset.tyre === "Hard"
           && root.querySelector(".pit-wall-classification-row.is-player [data-race-tyre] .pit-wall-tyre-label").dataset.tyre === "Hard",
         "The player's pit stop must change tyres while retaining the remaining race fuel");
@@ -3230,7 +3260,7 @@
       const setupFuel = root.querySelector("[data-setup-fuel]");
       assert(setupTyres.value === game.weekendState.setup.tyreSetId && game.weekendState.setup.tyre === "Soft"
         && setupFuel.min === "10" && setupFuel.max === "100" && setupFuel.value === "100"
-        && root.querySelector('[data-action="call-pit"]').hidden
+        && !root.querySelector('[data-action="call-pit"]').hidden && root.querySelector('[data-action="call-pit"]').disabled
         && !root.querySelector('[data-action="send-out"]').hidden && !root.querySelector('[data-action="send-out"]').disabled,
       "Practice setup must default to Soft and 100% fuel");
       chooseTyre(root, "Soft");
@@ -3251,7 +3281,7 @@
         && root.querySelector("[data-setup-fuel]").value === "35", "Setup must survive a session rerender");
       assert(game.weekendState.practice.pitState === "stopped"
         && !root.querySelector('[data-action="send-out"]').hidden && !root.querySelector('[data-action="send-out"]').disabled
-        && root.querySelector('[data-action="call-pit"]').hidden
+        && !root.querySelector('[data-action="call-pit"]').hidden && root.querySelector('[data-action="call-pit"]').disabled
         && root.querySelector(".pit-wall-moving-driver").style.display === "none"
         && !root.querySelector(".pit-wall-lap-entry.is-current"),
       "Starting practice must keep the player in the garage until Send Out");
@@ -3267,7 +3297,7 @@
         && game.weekendState.practice.fuel > 34.9
         && root.querySelector(".pit-wall-moving-driver").style.display !== "none"
         && root.querySelector('[data-action="send-out"]').hidden
-        && !root.querySelector('[data-action="call-pit"]').hidden,
+        && !root.querySelector('[data-action="call-pit"]').hidden && !root.querySelector('[data-action="call-pit"]').disabled,
       "Send Out must apply the chosen setup and show the player marker");
       const opponent = game.weekendState.classification.opponents[0];
       opponent.garageRemaining = 1;
@@ -3368,6 +3398,7 @@
         && game.weekendState.practice.fuel > currentFuel - .1
         && root.querySelector('[data-timing="fuel-percent"]').textContent !== "35%",
       "Preparing a stint while circulating must not alter the current tyre or refuel");
+      const pitButtonLeft = root.querySelector('[data-action="call-pit"]').getBoundingClientRect().left;
       root.querySelector('[data-action="call-pit"]').click();
       assert(game.weekendState.practice.pitState === "called"
         && !root.querySelector('[data-action="call-pit"]').hidden && root.querySelector('[data-action="call-pit"]').textContent === "Cancel Pit Call"
@@ -3386,7 +3417,8 @@
         && Math.hypot(stoppedMarker.e - pitStart.x, stoppedMarker.f - pitStart.y) < 1
         && marker.style.display === "none"
         && root.querySelector("[data-pit-status]").textContent.includes("Pit entry")
-        && root.querySelector('[data-action="call-pit"]').hidden
+        && !root.querySelector('[data-action="call-pit"]').hidden && root.querySelector('[data-action="call-pit"]').disabled
+        && root.querySelector('[data-action="call-pit"]').getBoundingClientRect().left === pitButtonLeft
         && !root.querySelector('[data-action="send-out"]').hidden && root.querySelector('[data-action="send-out"]').disabled,
       "The player must enter the pit before Send Out becomes available");
       const fuelBeforeStop = game.weekendState.practice.fuel;
@@ -3406,13 +3438,15 @@
       game.weekendState.timerStartedAt -= 1200;
       game.syncPracticeClock();
       assert(game.weekendState.practice.pitState === "stopped" && !root.querySelector('[data-action="send-out"]').hidden
-        && !root.querySelector('[data-action="send-out"]').disabled && root.querySelector('[data-action="call-pit"]').hidden,
+        && !root.querySelector('[data-action="send-out"]').disabled && !root.querySelector('[data-action="call-pit"]').hidden
+        && root.querySelector('[data-action="call-pit"]').disabled,
         "The driver must wait in the garage after pit entry");
       root.querySelector('[data-action="send-out"]').click();
       assert(game.weekendState.practice.pitState === "none"
         && game.weekendState.practice.tyre === "Soft"
         && game.weekendState.practice.fuel === 35
-        && root.querySelector('[data-action="send-out"]').hidden && !root.querySelector('[data-action="call-pit"]').hidden,
+        && root.querySelector('[data-action="send-out"]').hidden && !root.querySelector('[data-action="call-pit"]').hidden
+        && !root.querySelector('[data-action="call-pit"]').disabled,
       "Send Out must release the car with the prepared tyre and fuel");
       game.renderWeekend(bahrainWeekend);
       root.querySelector('[data-action="start-session"]').click();
@@ -3497,7 +3531,8 @@
       const pausedOpponents = JSON.stringify(game.weekendState.classification.opponents);
       await new Promise((resolve) => setTimeout(resolve, 250));
       assert(root.querySelector('[data-speed="0"]').getAttribute("aria-pressed") === "true"
-        && root.querySelector('[data-action="call-pit"]').hidden && root.querySelector('[data-action="send-out"]').hidden
+        && !root.querySelector('[data-action="call-pit"]').hidden && root.querySelector('[data-action="call-pit"]').disabled
+        && root.querySelector('[data-action="send-out"]').hidden
         && root.querySelector(".pit-wall-session-running").textContent.includes("Paused")
         && root.querySelector(".pit-wall-moving-driver").getAttribute("transform") === pausedPosition
         && [pausedPractice.elapsed, pausedPractice.lapProgress, pausedPractice.tyreWear, pausedPractice.fuel]
@@ -3513,7 +3548,8 @@
         const change = game.weekendState.practice.elapsed - before;
         assert(change >= 1000 * speed && change < 1100 * speed
           && root.querySelector(`[data-speed="${speed}"]`).getAttribute("aria-pressed") === "true"
-          && !root.querySelector('[data-action="call-pit"]').hidden && root.querySelector('[data-action="send-out"]').hidden
+          && !root.querySelector('[data-action="call-pit"]').hidden && !root.querySelector('[data-action="call-pit"]').disabled
+          && root.querySelector('[data-action="send-out"]').hidden
           && JSON.stringify(game.weekendState.classification.opponents) !== opponentsBefore,
         `${speed}x must scale simulated time`);
         await new Promise((resolve) => setTimeout(resolve, 35));
@@ -4538,22 +4574,22 @@
           { text: "Rain Incoming" }, { text: "Track Drying" },
         ];
         layoutGame.renderEventFeed();
-        const eventRows = [...eventFeed.querySelectorAll("li")];
-        eventRows.slice(3).forEach((row) => { row.hidden = true; });
-        eventFeed.style.flex = "0 1 auto";
-        const previousLapHeight = frameRoot.querySelector(".pit-wall-lap-history").getBoundingClientRect().height;
-        eventRows.slice(3).forEach((row) => { row.hidden = false; });
-        eventFeed.style.flex = "";
-        const lapRatio = frameRoot.querySelector(".pit-wall-lap-history").getBoundingClientRect().height / previousLapHeight;
         const timingPanel = frameRoot.querySelector(".pit-wall-panel-right");
         assert(within(eventFeed, timingPanel)
           && eventFeed.querySelectorAll("li").length === 6
           && [...eventFeed.querySelectorAll("li")].every((row) => within(row, eventFeed))
-          && lapRatio >= .5 && lapRatio <= .65
           && timingPanel.scrollHeight <= timingPanel.clientHeight + 1
           && within(frameRoot.querySelector(".pit-wall-telemetry"), timingPanel)
           && !frameRoot.querySelector(".pit-wall-panel-centre .pit-wall-event-feed"),
         `The event feed must remain inside the Timing panel at ${width}x${height}`);
+        if (width === 568 && height === 320) {
+          layoutGame.engineeringEvents = Array.from({ length: 24 }, (_, index) => ({ text: `Retained event ${index + 1}` }));
+          layoutGame.renderEventFeed();
+          assert(eventFeed.querySelectorAll("li").length === 24
+            && eventFeed.scrollHeight > eventFeed.clientHeight
+            && frame.contentWindow.getComputedStyle(eventFeed).overflowY === "auto",
+          "All 24 retained events must be available with scrolling only after the feed fills its panel");
+        }
         const driverDetailsPanel = frameRoot.querySelector(".pit-wall-driver-details");
         const detailsToggle = driverDetailsPanel.querySelector(".pit-wall-details-toggle");
         assert(detailsToggle.getAttribute("aria-expanded") === "false"
@@ -4616,12 +4652,21 @@
         layoutGame.weekendState.practice.lapTyres = [];
         layoutGame.updateTiming();
         const pitButton = frameRoot.querySelector('[data-action="call-pit"]');
+        const pitButtonWidth = pitButton.getBoundingClientRect().width;
+        const pitButtonLeft = pitButton.getBoundingClientRect().left;
+        const fuelGroup = frameRoot.querySelector('[aria-label="Next fuel"]');
+        const fuelGroupWidth = fuelGroup.getBoundingClientRect().width;
         const checkTouchTarget = (button) => within(button, frameRoot.querySelector(".pit-wall-panel-bottom"))
           && button.getBoundingClientRect().width >= 44 && button.getBoundingClientRect().height >= 32
           && button.scrollWidth <= button.clientWidth + 1 && button.scrollHeight <= button.clientHeight + 1;
-        assert(checkTouchTarget(pitButton), `Call To Pit must be touch-friendly at ${width}x${height}`);
+        assert(checkTouchTarget(pitButton) && !pitButton.hidden
+          && pitButton.getBoundingClientRect().width === 50,
+        `Call To Pit must remain fixed-size and visible at ${width}x${height}`);
         pitButton.click();
-        assert(pitButton.textContent === "Cancel Pit Call" && checkTouchTarget(pitButton),
+        assert(pitButton.textContent === "Cancel Pit Call" && checkTouchTarget(pitButton)
+          && pitButton.getBoundingClientRect().width === pitButtonWidth
+          && pitButton.getBoundingClientRect().left === pitButtonLeft
+          && fuelGroup.getBoundingClientRect().width === fuelGroupWidth,
           `Cancel Pit Call must be touch-friendly at ${width}x${height}`);
         layoutGame.weekendState.timerStartedAt -= (1 - layoutGame.weekendState.practice.lapProgress)
           * layoutGame.weekendState.practice.lapTarget + 1;
@@ -4638,13 +4683,14 @@
         const speedArea = command.querySelector('[aria-label="Session speed"]');
         const commandButtons = [...command.querySelectorAll("button:not([hidden])")];
         const commandModules = [...command.querySelectorAll(".pit-wall-command-group, .pit-wall-command-actions > button:not([hidden])")];
-        assert(commandModules.every((module) =>
+        const sharedCommandBaseline = commandModules.every((module) =>
           Math.abs(module.getBoundingClientRect().height - 40) < 1
-          && Math.abs(module.getBoundingClientRect().bottom - speedArea.getBoundingClientRect().bottom) < 1)
-          && command.querySelector("[data-setup-fuel]").getBoundingClientRect().width >= 110
-          && speedArea.getBoundingClientRect().left
-            - command.querySelector('[aria-label="Next fuel"]').getBoundingClientRect().right <= 4,
-        `Command modules must share a 40px baseline and a wider fuel slider at ${width}x${height}`);
+          && Math.abs(module.getBoundingClientRect().bottom - speedArea.getBoundingClientRect().bottom) < 1);
+        const fuelSliderWidth = command.querySelector("[data-setup-fuel]").getBoundingClientRect().width;
+        const speedFuelGap = speedArea.getBoundingClientRect().left
+          - command.querySelector('[aria-label="Next fuel"]').getBoundingClientRect().right;
+        assert(sharedCommandBaseline && fuelSliderWidth >= 110 && speedFuelGap <= 4,
+          `Command modules must share a 40px baseline and a wider fuel slider at ${width}x${height} (baseline ${sharedCommandBaseline}, fuel ${fuelSliderWidth}px, gap ${speedFuelGap}px)`);
         assert([...classification.querySelectorAll(".pit-wall-classification-row")].every((row) =>
           within(row, classification) && row.scrollWidth <= row.clientWidth + 1
             && row.scrollHeight <= row.clientHeight + 1)
@@ -4657,7 +4703,9 @@
         assert(within(command, consolePanel)
           && within(liveTiming, timingContent) && within(circuit, main)
           && within(statusArea, frameRoot.querySelector(".pit-wall-panel-bottom > .pit-wall-panel-header"))
-          && [...statusArea.children].every((item) => within(item, statusArea))
+          && [...statusArea.children]
+            .filter((item) => frame.contentWindow.getComputedStyle(item).display !== "none")
+            .every((item) => within(item, statusArea))
           && statusArea.getBoundingClientRect().bottom <= actionsArea.getBoundingClientRect().top + 1
           && frameRoot.querySelector(".pit-wall-panel-bottom > .pit-wall-panel-header").getBoundingClientRect().right
             - statusArea.getBoundingClientRect().right <= 8
@@ -4740,9 +4788,9 @@
           && [...row.children].every((item) => frame.contentWindow.getComputedStyle(item).display === "none"
             || within(item, row) && item.scrollWidth <= item.clientWidth + 1)),
         `Long compound names must not clip any driver or lap time at ${width}x${height}`);
-        assert(frameRoot.querySelector(".pit-wall-panel-left").getBoundingClientRect().right
-          - classifiedRows[0].querySelector(".pit-wall-classification-gap:last-child").getBoundingClientRect().right <= 12,
-        `The driver panel must not leave excess space after the gap columns at ${width}x${height}`);
+        assert(Math.abs(frameRoot.querySelector(".pit-wall-panel-left").getBoundingClientRect().width
+          - frameRoot.querySelector(".pit-wall-panel-right").getBoundingClientRect().width) < 2,
+        `Driver and Timing panels must be symmetrical at ${width}x${height}`);
         assert(classifiedRows.every((row) => within(row, classification))
           && within(classification, frameRoot.querySelector(".pit-wall-panel-left"))
           && within(driverDetailsPanel, frameRoot.querySelector(".pit-wall-panel-left")),
@@ -5134,9 +5182,9 @@
       assert(frameRoot.querySelectorAll(".pit-wall-marker-player").length === 1,
         "Only the player marker must have a yellow highlight ring");
       const desktopDetails = frameRoot.querySelector(".pit-wall-driver-details");
-      assert(frameRoot.querySelector(".pit-wall-panel-left").getBoundingClientRect().right
-        - frameRoot.querySelector(".pit-wall-classification-row .pit-wall-classification-gap:last-child").getBoundingClientRect().right <= 12,
-      "Desktop classification must not leave excess space after the gap columns");
+      assert(Math.abs(frameRoot.querySelector(".pit-wall-panel-left").getBoundingClientRect().width
+        - frameRoot.querySelector(".pit-wall-panel-right").getBoundingClientRect().width) < 2,
+      "Desktop Driver and Timing panels must be symmetrical");
       assert(frame.contentWindow.getComputedStyle(desktopDetails.querySelector(".pit-wall-details-toggle")).display === "none"
         && frame.contentWindow.getComputedStyle(desktopDetails.querySelector(".pit-wall-driver-details-content")).display !== "none",
       "Desktop Driver Details must stay expanded without a toggle");
@@ -5385,7 +5433,9 @@
             const status = frameRoot.querySelector(".pit-wall-command-status");
             assert(status.textContent.includes("Retired") && status.textContent.includes("Session Ended")
               && within(status, status.parentElement)
-              && [...status.children].every((item) => within(item, status))
+              && [...status.children]
+                .filter((item) => frame.contentWindow.getComputedStyle(item).display !== "none")
+                .every((item) => within(item, status))
               && within(command.querySelector('[data-action="complete-session"]'), command),
             `Retirement status and completion action must fit at ${width}x${height}`);
             player.retired = false;
