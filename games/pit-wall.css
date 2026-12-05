@@ -3432,3 +3432,61 @@
         max-height: 100%;
       }
     }
+
+    @media (min-width: 1201px) and (min-height: 501px) {
+      .pit-wall-command-controls:has([data-setup-fuel]) .pit-wall-command-operations {
+        margin-left: auto;
+      }
+
+      .pit-wall-classification h4 { font-size: 14px; }
+      .pit-wall-driver-details {
+        font-size: 14px;
+        line-height: 1.3;
+      }
+      .pit-wall-driver-details h4 { font-size: 14px; }
+      .pit-wall-console .pit-wall-driver-details .pit-wall-upgrade-list {
+        font-size: 13px;
+        line-height: 1.25;
+      }
+      .pit-wall-engine-allocation {
+        font-size: 13px;
+        line-height: 1.25;
+      }
+      .pit-wall-engine-allocation h4 { font-size: 14px; }
+      .pit-wall-console .pit-wall-timing-live .pit-wall-placeholder-label { font-size: 14px; }
+      .pit-wall-telemetry dl {
+        font-size: 14px;
+        line-height: 1.2;
+      }
+      .pit-wall-lap-list {
+        font-size: 14px;
+        line-height: 1.3;
+      }
+      .pit-wall-event-feed { font: clamp(13px, 1vw, 15px)/1.3 var(--sans); }
+    }
+
+    @media (min-width: 1201px) and (max-width: 1599px) and (min-height: 501px) {
+      .pit-wall-console .pit-wall-classification [role="table"] {
+        width: 100%;
+        grid-template-columns: repeat(8, minmax(max-content, 1fr));
+        column-gap: 0;
+        font-size: 11.5px;
+      }
+    }
+
+    @media (min-width: 1600px) and (min-height: 501px) {
+      .pit-wall-console .pit-wall-classification [role="table"] {
+        width: 100%;
+        grid-template-columns: repeat(8, minmax(max-content, 1fr));
+        column-gap: 1px;
+        font-size: clamp(12px, .7vw, 13px);
+      }
+    }
+
+    @media (min-width: 1201px) and (max-width: 1300px) and (min-height: 501px) {
+      .pit-wall-console .pit-wall-engine-allocation { font-size: 12px; line-height: 1.2; }
+      .pit-wall-engine-allocation h4 { font-size: 13px; }
+      .pit-wall-engine-allocation th,
+      .pit-wall-engine-allocation td { padding: 0; }
+      .pit-wall-engine-allocation button { margin-left: 1px; padding: 0 2px; font-size: 11px; }
+    }

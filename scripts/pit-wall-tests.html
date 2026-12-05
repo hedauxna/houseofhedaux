@@ -4617,6 +4617,23 @@
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const summaryFont = parseFloat(frame.contentWindow.getComputedStyle(summary.querySelector("dt")).fontSize);
         const initialHistoryFont = parseFloat(frame.contentWindow.getComputedStyle(history.querySelector(".pit-wall-lap-list")).fontSize);
+        if (width >= 1201 && height >= 501) {
+          const desktopFonts = [
+            summaryFont,
+            initialHistoryFont,
+            parseFloat(frame.contentWindow.getComputedStyle(frameRoot.querySelector(".pit-wall-driver-details")).fontSize),
+            parseFloat(frame.contentWindow.getComputedStyle(frameRoot.querySelector(".pit-wall-driver-details .pit-wall-upgrade-list")).fontSize),
+            parseFloat(frame.contentWindow.getComputedStyle(frameRoot.querySelector(".pit-wall-engine-allocation")).fontSize),
+            parseFloat(frame.contentWindow.getComputedStyle(frameRoot.querySelector(".pit-wall-event-feed")).fontSize),
+            parseFloat(frame.contentWindow.getComputedStyle(frameRoot.querySelector(".pit-wall-classification [role=table]")).fontSize),
+          ];
+          assert(desktopFonts.every(Number.isFinite)
+            && summaryFont >= 14 && initialHistoryFont >= 14
+            && desktopFonts[2] >= 14 && desktopFonts[3] >= 13
+            && desktopFonts[4] >= (width <= 1300 ? 12 : 13)
+            && desktopFonts[5] >= 13 && desktopFonts[6] >= 11.5,
+          `Desktop readability sizes must increase across all requested panels at ${width}x${height}`);
+        }
         assert(within(summary, liveTiming) && within(history, liveTiming)
           && Math.abs(summary.getBoundingClientRect().width - liveTiming.getBoundingClientRect().width) < 1
           && summary.getBoundingClientRect().height < (width === 568 ? 155 : 175)
@@ -4683,6 +4700,12 @@
         const speedArea = command.querySelector('[aria-label="Session speed"]');
         const commandButtons = [...command.querySelectorAll("button:not([hidden])")];
         const commandModules = [...command.querySelectorAll(".pit-wall-command-group, .pit-wall-command-actions > button:not([hidden])")];
+        const completeButton = command.querySelector('[data-action="complete-session"]');
+        if (width >= 1201) {
+          const rightGap = command.getBoundingClientRect().right - completeButton.getBoundingClientRect().right;
+          assert(rightGap >= 0 && rightGap <= 12,
+            `Complete Session must align to the Command Centre's right edge at ${width}x${height}`);
+        }
         const sharedCommandBaseline = commandModules.every((module) =>
           Math.abs(module.getBoundingClientRect().height - 40) < 1
           && Math.abs(module.getBoundingClientRect().bottom - speedArea.getBoundingClientRect().bottom) < 1);
