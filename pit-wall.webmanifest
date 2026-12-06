@@ -6,6 +6,7 @@
   "start_url": "./pit-wall.html",
   "scope": "./",
   "display": "standalone",
+  "orientation": "landscape",
   "background_color": "#06264a",
   "theme_color": "#06264a",
   "icons": [

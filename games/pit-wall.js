@@ -788,7 +788,11 @@ class PitWallConsole {
             <dl class="pit-wall-cloud-diagnostics"><div><dt>Connection Status</dt><dd data-cloud-connection>Not checked</dd></div>
               <div><dt>Submission Status</dt><dd data-cloud-submission>Not submitted</dd></div>
               <div><dt>Total Database Records</dt><dd data-cloud-total>Not checked</dd></div>
-              <div><dt>Latest Submitted Result</dt><dd data-cloud-latest>Not checked</dd></div></dl>` : ""}
+            <div><dt>Latest Submitted Result</dt><dd data-cloud-latest>Not checked</dd></div></dl>
+            <details class="pit-wall-cloud-transaction-log">
+            <summary>Developer Transaction Log</summary>
+            <pre data-cloud-transaction-log>No community requests recorded.</pre>
+            </details>` : ""}
             <button type="button" class="pit-wall-discovery-action" data-action="leaderboard">Open Community</button>
           </section>
         </dialog>
@@ -1019,27 +1023,55 @@ class PitWallConsole {
     return readCloudConfig(this.careerStorage(), this.routeDebugEnabled);
   }
 
+  logCloudTransaction(operation, success, sessionType, payload, databaseResponse) {
+    if (!this.routeDebugEnabled) return;
+    const entry = {
+      timestamp: new Date().toISOString(),
+      "Upload Success": operation === "Upload" ? success : null,
+      "Upload Failure": operation === "Upload" ? !success : null,
+      "Retrieval Success": operation === "Retrieval" ? success : null,
+      "Retrieval Failure": operation === "Retrieval" ? !success : null,
+      "Session Type": sessionType,
+      "Result Payload": payload,
+      "Database Response": databaseResponse,
+    };
+    this.cloudTransactions ||= [];
+    this.cloudTransactions.unshift(entry);
+    this.cloudTransactions.length = Math.min(this.cloudTransactions.length, 10);
+    const output = this.rootElement.querySelector("[data-cloud-transaction-log]");
+    if (output) output.textContent = this.cloudTransactions.map((transaction) =>
+      JSON.stringify(transaction, null, 2)).join("\n\n");
+  }
+
   async flushCloudQueue() {
     if (this.cloudBusy) {
       const submitted = await this.cloudBusy;
       return (await this.flushCloudQueue()) || submitted;
     }
     let submitted = false;
+    let uploading = null;
     const operation = (async () => {
       try {
         const storage = this.careerStorage();
         const config = this.cloudConfig();
         let pending = pendingResults(storage, config);
         while (pending.length) {
+          uploading = pending[0];
           this.cloudStatus = `Submitting (${pending.length} queued)`;
-          await submitResult(config, pending[0], this.cloudFetch);
-          removeQueuedResult(storage, pending[0]);
+          const response = await submitResult(config, uploading, this.cloudFetch);
+          this.logCloudTransaction("Upload", true, uploading.session_type, uploading, response);
+          const submittedResult = uploading;
+          uploading = null;
+          removeQueuedResult(storage, submittedResult);
           submitted = true;
           this.cloudConnection = "Connected";
           this.cloudStatus = "Submitted";
           pending = pendingResults(storage, config);
         }
       } catch (error) {
+        if (uploading) this.logCloudTransaction("Upload", false, uploading.session_type, uploading, {
+          error: error.message, databaseResponse: error.databaseResponse || null,
+        });
         this.cloudConnection = "Unavailable";
         this.cloudStatus = `Pending or unavailable: ${error.message}`;
         this.showSaveError("Community submission pending", error);
@@ -1091,6 +1123,7 @@ class PitWallConsole {
     feedback.textContent = "Loading diagnostics...";
     try {
       const data = await fetchCloudDiagnostics(this.cloudConfig(), this.cloudFetch);
+      this.logCloudTransaction("Retrieval", true, "Diagnostics", null, data);
       this.cloudConnection = "Connected";
       settings.querySelector("[data-cloud-connection]").textContent = this.cloudConnection;
       settings.querySelector("[data-cloud-submission]").textContent = this.cloudStatus;
@@ -1099,6 +1132,9 @@ class PitWallConsole {
         ? `${data.latest.player_name} · ${data.latest.track} · ${data.latest.session_type} · ${data.latest.submitted_at ? new Date(data.latest.submitted_at).toLocaleString() : "Date unavailable"}` : "None";
       feedback.textContent = "Diagnostics updated.";
     } catch (error) {
+      this.logCloudTransaction("Retrieval", false, "Diagnostics", null, {
+        error: error.message, databaseResponse: error.databaseResponse || null,
+      });
       this.cloudConnection = "Unavailable";
       settings.querySelector("[data-cloud-connection]").textContent = this.cloudConnection;
       feedback.textContent = `Could not load diagnostics: ${error.message}`;
@@ -1127,15 +1163,19 @@ class PitWallConsole {
     }
     button.disabled = true;
     feedback.textContent = "Loading challenge...";
+    const filters = {
+      track: weekend.track, generator_version: WEATHER_GENERATOR_VERSION, balance_version: BALANCE_VERSION,
+      track_pack_version: TRACK_PACK_VERSION, weather_seed: null,
+    };
     try {
-      const filters = {
-        track: weekend.track, generator_version: WEATHER_GENERATOR_VERSION, balance_version: BALANCE_VERSION,
-        track_pack_version: TRACK_PACK_VERSION, weather_seed: weekendInYear(weekend, year).weatherEvent.seed,
-      };
+      filters.weather_seed = weekendInYear(weekend, year).weatherEvent.seed;
       const [result, entries] = await Promise.all([
         fetchTrackChallenge(this.cloudConfig(), filters, this.cloudFetch),
         fetchSessionChallenges(this.cloudConfig(), filters, board, this.cloudFetch),
       ]);
+      this.logCloudTransaction("Retrieval", true, board, { board, ...filters }, {
+        challenge: result, recordsRetrieved: entries.length, records: entries.slice(0, 10),
+      });
       if (requestId !== this.challengeRequest) return;
       const playerName = (entry) => entry
         ? `${String.fromCodePoint(...[...entry.nationality].map((letter) => letter.charCodeAt(0) + 127397))} ${entry.player_name}` : "—";
@@ -1152,6 +1192,9 @@ class PitWallConsole {
         ? "Challenge records loaded. Older submissions may not include practice laps."
         : "No matching records yet. Be the first to set a time.";
     } catch (error) {
+      this.logCloudTransaction("Retrieval", false, board, { board, ...filters }, {
+        error: error.message, databaseResponse: error.databaseResponse || null,
+      });
       if (requestId === this.challengeRequest) feedback.textContent = `Could not load challenge: ${error.message}`;
     } finally {
       if (requestId === this.challengeRequest) button.disabled = false;
@@ -1181,10 +1224,16 @@ class PitWallConsole {
       section.querySelector("tbody").replaceChildren();
       try {
         const entries = await fetchSessionChallenges(this.cloudConfig(), filters, board, this.cloudFetch);
+        this.logCloudTransaction("Retrieval", true, board, { board, ...filters }, {
+          recordsRetrieved: entries.length, records: entries.slice(0, 10),
+        });
         if (!dialog.open || this.weekendState !== state || requestId !== this.weekendRecordsRequest) return;
         this.renderCloudRows(section.querySelector("tbody"), entries, board === "Weekend Time");
         status.textContent = entries.length ? "" : "No matching records yet.";
       } catch (error) {
+        this.logCloudTransaction("Retrieval", false, board, { board, ...filters }, {
+          error: error.message, databaseResponse: error.databaseResponse || null,
+        });
         if (dialog.open && this.weekendState === state && requestId === this.weekendRecordsRequest) {
           status.textContent = `Community records unavailable: ${error.message}`;
         }
@@ -2390,7 +2439,7 @@ class PitWallConsole {
         <div class="pit-wall-command-group" role="group" aria-label="${running ? "Next fuel" : "Starting fuel"}">
           <span class="pit-wall-command-group-label">${running ? "Next Fuel" : "Starting Fuel"}</span>
           <label class="pit-wall-setup-fuel">
-            <input type="range" aria-label="${running ? "Next Fuel" : "Starting Fuel"}" min="${this.isQualifying() ? ".1" : "10"}" max="100" step="${this.isQualifying() ? ".1" : "1"}" value="${state.setup.fuel}" data-setup-fuel>
+            <input type="range" aria-label="${running ? "Next Fuel" : "Starting Fuel"}" min="${this.isQualifying() ? ".1" : "10"}" max="100" step=".1" value="${state.setup.fuel}" data-setup-fuel>
             <output data-setup-fuel-value>${state.setup.fuel}%</output>${!running ? '<span data-setup-range></span>' : ""}
           </label>
         </div>
@@ -2755,19 +2804,28 @@ class PitWallConsole {
     const state = this.weekendState;
     const requestId = this.sessionChallengeRequest = (this.sessionChallengeRequest || 0) + 1;
     const status = panel.querySelector("[data-session-cloud-status]");
+    const sessionType = state.weekend.sessions[state.sessionIndex];
+    const board = race ? (this.isSprintRace() ? "Sprint Race" : "Grand Prix")
+      : this.isQualifying() ? (this.isSprintQualifying() ? "Sprint Qualifying" : "Qualifying") : "Practice";
+    const filters = {
+      track: state.weekend.track, generator_version: WEATHER_GENERATOR_VERSION, balance_version: BALANCE_VERSION,
+      track_pack_version: TRACK_PACK_VERSION, weather_seed: null,
+    };
     panel.querySelector("tbody").replaceChildren();
     try {
-      const board = race ? (this.isSprintRace() ? "Sprint Race" : "Grand Prix")
-        : (this.isSprintQualifying() ? "Sprint Qualifying" : "Qualifying");
-      const entries = await fetchSessionChallenges(this.cloudConfig(), {
-        track: state.weekend.track, generator_version: WEATHER_GENERATOR_VERSION, balance_version: BALANCE_VERSION,
-        track_pack_version: TRACK_PACK_VERSION, weather_seed: this.weatherEventContext().seed,
-      }, board, this.cloudFetch);
+      filters.weather_seed = this.weatherEventContext().seed;
+      const entries = await fetchSessionChallenges(this.cloudConfig(), filters, board, this.cloudFetch);
+      this.logCloudTransaction("Retrieval", true, sessionType, { board, ...filters }, {
+        recordsRetrieved: entries.length, records: entries.slice(0, 10),
+      });
       if (!panel.isConnected || this.weekendState !== state || state.phase !== "review"
         || requestId !== this.sessionChallengeRequest) return;
       this.renderCloudRows(panel.querySelector("tbody"), entries, race);
       status.textContent = entries.length ? "" : "No matching community results yet.";
     } catch (error) {
+      this.logCloudTransaction("Retrieval", false, sessionType, { board, ...filters }, {
+        error: error.message, databaseResponse: error.databaseResponse || null,
+      });
       if (panel.isConnected && this.weekendState === state && state.phase === "review"
         && requestId === this.sessionChallengeRequest) {
         status.textContent = `Community results unavailable: ${error.message}`;
@@ -2905,7 +2963,15 @@ class PitWallConsole {
           <div class="pit-wall-review-eligibility">
             ${enoughData ? "Engineering Discovery available." : `Insufficient Data Collected<br>Minimum ${MINIMUM_LAPS} laps required for Engineering Discovery.`}
           </div>
+          <section class="pit-wall-session-cloud" aria-label="Global Practice Fastest Laps">
+            <h4>Global Practice Fastest Laps</h4>
+            <p data-session-cloud-status role="status">Loading community results...</p>
+            <div class="pit-wall-session-cloud-scroll" tabindex="0"><table><thead><tr>
+              <th scope="col">Pos</th><th scope="col">Player</th><th scope="col">Fastest Lap</th>
+            </tr></thead><tbody></tbody></table></div>
+          </section>
         </section>`;
+      this.loadSessionChallenges(panel, false);
       return;
     }
     if (state.phase === "discovery") {

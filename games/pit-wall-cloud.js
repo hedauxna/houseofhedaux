@@ -115,7 +115,10 @@ async function request(config, fetcher, path, options = {}, resource = RESULT_TA
         ...(!checked.key.startsWith("sb_publishable_") ? { Authorization: `Bearer ${checked.key}` } : {}), ...options.headers },
     });
     if (!response.ok) {
-      throw new Error(`Supabase request failed (HTTP ${response.status}). Check the project and table permissions.`);
+      const body = (await response.text()).slice(0, 1000);
+      const error = new Error(`Supabase request failed (HTTP ${response.status}). Check the project and table permissions.`);
+      error.databaseResponse = body;
+      throw error;
     }
     return response;
   } finally {
@@ -125,11 +128,12 @@ async function request(config, fetcher, path, options = {}, resource = RESULT_TA
 
 export async function submitResult(config, result, fetcher = fetch) {
   if (!validCloudResult(result)) throw new Error("The session result is incomplete or invalid.");
-  await request(config, fetcher, "", {
+  const response = await request(config, fetcher, "", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ p_result: result }),
   }, "rpc/pit_wall_submit_record");
+  return { status: response.status, statusText: response.statusText, body: await response.text() };
 }
 
 function leaderboardParams(filters) {

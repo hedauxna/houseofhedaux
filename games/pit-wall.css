@@ -3426,11 +3426,88 @@
       height: 100%;
     }
 
+    .pit-wall-orientation-prompt { display: none; }
+
     @media (max-width: 1200px) and (orientation: landscape) {
       .pit-wall-container {
         height: 100%;
         max-height: 100%;
       }
+    }
+
+    @media (max-width: 1200px) and (orientation: portrait) {
+      html:has(.pit-wall-orientation-prompt) { height: 100%; overflow: hidden; }
+      .pit-wall-app:has(.pit-wall-orientation-prompt) .pit-wall-container { display: none; }
+      .pit-wall-app:has(.pit-wall-orientation-prompt) dialog[open] { display: none !important; }
+      .pit-wall-orientation-prompt {
+        position: fixed;
+        z-index: 1000;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        gap: 12px;
+        padding: 24px;
+        text-align: center;
+        color: var(--paper);
+        background: var(--blue);
+        font: 16px/1.4 var(--sans);
+      }
+      .pit-wall-orientation-prompt strong { color: var(--gold); font: 600 24px/1.2 var(--serif); }
+      .pit-wall-orientation-prompt > span:first-child { font-size: 40px; }
+    }
+
+    .pit-wall-command-controls:has([data-setup-fuel]) > .pit-wall-command-group[aria-label="Driver mode"] {
+      flex: 0 0 auto;
+      width: max-content;
+    }
+    .pit-wall-command-controls:has([data-setup-fuel]) > .pit-wall-command-group[aria-label="Next stint tyre"],
+    .pit-wall-command-controls:has([data-setup-fuel]) > .pit-wall-command-group[aria-label="Starting tyre"] {
+      flex: 0 0 auto;
+      width: max-content;
+    }
+    .pit-wall-command-group-label { order: 0; }
+    .pit-wall-command-group-controls,
+    .pit-wall-command-group > .pit-wall-setup-fuel { order: 1; }
+    .pit-wall-command-group:has([data-setup-fuel]) {
+      flex: 1 1 clamp(200px, 25vw, 340px);
+      width: auto;
+      min-width: 170px;
+    }
+    .pit-wall-command-operations {
+      flex: 0 0 auto;
+      margin-left: auto;
+    }
+    .pit-wall-command-actions { margin-left: auto; }
+    .pit-wall-operational-controls { justify-content: flex-end; }
+    .pit-wall-command-group[aria-label="Session speed"] .pit-wall-command-group-label { order: 0; }
+    .pit-wall-cloud-transaction-log pre {
+      max-height: 300px;
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font: 11px/1.35 ui-monospace, Consolas, monospace;
+    }
+
+    @media (max-width: 1200px) and (orientation: landscape) {
+      .pit-wall-command-controls:has([data-setup-fuel]) > .pit-wall-command-group[aria-label="Driver mode"],
+      .pit-wall-command-controls:has([data-setup-fuel]) > .pit-wall-command-group[aria-label="Next stint tyre"],
+      .pit-wall-command-controls:has([data-setup-fuel]) > .pit-wall-command-group[aria-label="Starting tyre"] {
+        flex: 0 0 auto;
+      }
+      .pit-wall-command-group:has([data-setup-fuel]) {
+        flex: 1 1 180px;
+        width: auto;
+        min-width: 120px;
+      }
+      .pit-wall-command-controls:has([data-setup-fuel]) .pit-wall-command-operations {
+        flex: 0 0 auto;
+        margin-left: auto;
+      }
+    }
+
+    @media (max-width: 600px) and (orientation: landscape) {
+      .pit-wall-command-group:has([data-setup-fuel]) { flex-basis: 100px; min-width: 72px; }
+      .pit-wall-command-controls .pit-wall-setup-fuel input { flex: 1 1 auto; min-width: 48px; width: auto; }
     }
 
     @media (min-width: 1201px) and (min-height: 501px) {

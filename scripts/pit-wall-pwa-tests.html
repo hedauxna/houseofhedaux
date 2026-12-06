@@ -22,9 +22,10 @@
       assert(response.ok, "Manifest must be available");
       const manifest = await response.json();
       assert(manifest.display === "standalone"
+        && manifest.orientation === "landscape"
         && new URL(manifest.start_url, response.url).pathname.endsWith("/pit-wall.html")
         && new URL(manifest.id, response.url).searchParams.get("app") === "pit-wall",
-      "The installed app must open Pit Wall in standalone mode");
+      "The installed app must open Pit Wall in landscape standalone mode");
       for (const size of [192, 512]) {
         const icon = manifest.icons.find((item) => item.sizes === `${size}x${size}`);
         assert(icon && icon.type === "image/png", `Missing ${size}px PNG icon`);
@@ -46,9 +47,22 @@
       const doc = frame.contentDocument;
       assert(doc.title === "Pit Wall" && doc.querySelector(".pit-wall-subtitle").textContent === "by House Of Hedaux"
         && !doc.querySelector("#room-dialog") && !doc.querySelector(".pit-wall-exit")
+        && doc.querySelector(".pit-wall-orientation-prompt")
         && doc.querySelector('meta[name="apple-mobile-web-app-capable"]').content === "yes"
         && doc.querySelector('link[rel="apple-touch-icon"]'),
       "The app URL and iOS metadata must open the Pit Wall interface");
+      frame.style.width = "390px";
+      frame.style.height = "844px";
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert(frame.contentWindow.getComputedStyle(doc.querySelector(".pit-wall-orientation-prompt")).display === "grid"
+        && frame.contentWindow.getComputedStyle(doc.querySelector(".pit-wall-container")).display === "none",
+      "Portrait mobile must show the rotate-device prompt instead of the game");
+      frame.style.width = "844px";
+      frame.style.height = "390px";
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      assert(frame.contentWindow.getComputedStyle(doc.querySelector(".pit-wall-orientation-prompt")).display === "none"
+        && frame.contentWindow.getComputedStyle(doc.querySelector(".pit-wall-container")).display !== "none",
+      "Landscape mobile must show the game and hide the rotate-device prompt");
       assert("serviceWorker" in navigator && window.isSecureContext, "PWA tests require HTTPS or localhost");
       const registration = await Promise.race([
         navigator.serviceWorker.ready,
@@ -56,11 +70,11 @@
       ]);
       assert(registration.active, "Offline service worker must activate");
       await waitFor(async () => {
-        if (!(await caches.keys()).includes("pit-wall-shell-v14")) return false;
-        const cachedFiles = await (await caches.open("pit-wall-shell-v14")).keys();
+        if (!(await caches.keys()).includes("pit-wall-shell-v16")) return false;
+        const cachedFiles = await (await caches.open("pit-wall-shell-v16")).keys();
         return cachedFiles.some((request) => new URL(request.url).pathname.endsWith("/assets/USA_Circuit_Trimmed.png"));
       }, "Updated app cache did not install");
-      const cache = await caches.open("pit-wall-shell-v14");
+      const cache = await caches.open("pit-wall-shell-v16");
       const files = (await cache.keys()).map((request) => new URL(request.url).pathname);
       assert(files.some((path) => path.endsWith("/pit-wall.html"))
         && files.some((path) => path.endsWith("/games/pit-wall.css"))
