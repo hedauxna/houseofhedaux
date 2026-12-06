@@ -4650,17 +4650,17 @@
         const commandControls = frameRoot.querySelector(".pit-wall-command-controls");
         const driverModeGroup = commandControls.querySelector('[aria-label="Driver mode"]');
         const tyreGroup = commandControls.querySelector('[aria-label="Next stint tyre"]');
-        const fuelGroup = commandControls.querySelector('[aria-label="Next fuel"]');
+        const nextFuelGroup = commandControls.querySelector('[aria-label="Next fuel"]');
         const modeButtons = driverModeGroup.querySelector(".pit-wall-command-group-controls");
         const tyreButtons = tyreGroup.querySelector(".pit-wall-command-group-controls");
-        const fuelSlider = fuelGroup.querySelector("[data-setup-fuel]");
+        const fuelSlider = nextFuelGroup.querySelector("[data-setup-fuel]");
         const moduleLabel = (group) => group.querySelector(".pit-wall-command-group-label");
         const groupControls = (group) => group.querySelector(".pit-wall-command-group-controls, .pit-wall-setup-fuel");
         assert(driverModeGroup.getBoundingClientRect().width <= modeButtons.getBoundingClientRect().width + 16
           && tyreGroup.getBoundingClientRect().width <= tyreButtons.getBoundingClientRect().width + 16
           && moduleLabel(driverModeGroup).getBoundingClientRect().bottom <= modeButtons.getBoundingClientRect().top + 1
           && moduleLabel(tyreGroup).getBoundingClientRect().bottom <= tyreButtons.getBoundingClientRect().top + 1
-          && moduleLabel(fuelGroup).getBoundingClientRect().bottom <= groupControls(fuelGroup).getBoundingClientRect().top + 1
+          && moduleLabel(nextFuelGroup).getBoundingClientRect().bottom <= groupControls(nextFuelGroup).getBoundingClientRect().top + 1
           && fuelSlider.step === "0.1"
           && fuelSlider.getBoundingClientRect().width >= (width <= 600 ? 48 : width <= 1200 ? 100 : 220),
         `Command Centre modules must fit their controls, place labels above them and provide a wider precise fuel slider at ${width}x${height}`);
