@@ -121,6 +121,7 @@
             return new Response(null, { status: 204 });
           }
           const query = new URL(url).searchParams;
+          if (Number(query.get("offset")) > 0) return new Response("[]");
           const board = query.get("board").slice(3);
           const track = query.get("track").slice(3);
           const weather = Number(query.get("weather_seed").slice(3));
@@ -237,10 +238,14 @@
         debugGame.routeDebugEnabled = true;
         debugGame.logCloudTransaction("Upload", true, "Practice 1", cloudExample, { status: 204, body: "" });
         debugGame.logCloudTransaction("Retrieval", false, "Practice 1", { board: "Practice" }, { error: "Offline" });
+        debugGame.logCloudTransaction("Retrieval", true, "Practice 1", { board: "Practice" }, {
+          records: [{ result: cloudExample, time: cloudExample.fastest_lap_ms }],
+        });
         const log = debugRoot.querySelector("[data-cloud-transaction-log]").textContent;
         assert(log.includes('"Upload Success": true') && log.includes('"Retrieval Failure": true')
           && log.includes('"Session Type": "Practice 1"') && log.includes('"Result Payload"')
-          && log.includes('"Database Response"'),
+          && log.includes('"Database Response"') && log.includes('"Submitted Value": 90000')
+          && log.includes('"Retrieved Value": [\n    90000') && log.includes('"Leaderboard Query Result"'),
         "Developer logs must show upload/retrieval outcomes, session type, payload and database response");
       }
       saveCloudConfig(cloudStorage, "", "");
@@ -339,8 +344,10 @@
         const transactionLog = document.createElement("pre");
         transactionLog.dataset.cloudTransactionLog = "";
         queueRoot.append(transactionLog);
+        const successfulCloudFetch = reopened.cloudFetch;
         reopened.cloudFetch = async () => new Response('{"error":"database unavailable"}', { status: 503 });
         const challengeForm = queueRoot.querySelector(".pit-wall-leaderboard form");
+        challengeForm.elements.board.value = "Grand Prix";
         await reopened.loadTrackChallenge(challengeForm);
         assert(queueRoot.querySelector(".pit-wall-leaderboard-feedback").textContent.includes("Could not load challenge")
           && transactionLog.textContent.includes('"Retrieval Failure": true')
@@ -348,6 +355,7 @@
           && transactionLog.textContent.includes("database unavailable")
           && !queueRoot.querySelector(".pit-wall-leaderboard-feedback").textContent.includes("database unavailable"),
         "Community retrieval failures must log the database response without exposing it in player feedback");
+        reopened.cloudFetch = successfulCloudFetch;
         const sessionPanel = document.createElement("section");
         sessionPanel.className = "pit-wall-session-panel";
         sessionPanel.innerHTML = '<p data-session-cloud-status></p>';
@@ -2595,10 +2603,10 @@
           && Object.entries(fastGame.engines).filter(([name]) => name !== fastGame.driver.name)
             .reduce((sum, [, engine]) => sum + engine.distance, 0) > aiDistance,
         "Fast-forward must preserve the player and continue AI engine mileage");
-        assert(fastGame.isPractice() && player.lapTimes.length
+        assert(!isRace && player.lapTimes.length
           ? fastGame.lastCloudResult?.fastest_lap_ms === Math.min(...player.lapTimes)
           : !fastGame.lastCloudResult && pendingResults(fastStorage, fastGame.cloudConfig()).length === 0,
-        "Completed practice may submit its timed lap; early-abandoned qualifying or races must not submit");
+        "Completed timed sessions may submit valid laps; an unfinished race must not submit");
         if (isRace) {
           const results = sprintClassification(state.race);
           const playerEntry = results.find((entry) => entry.player);
@@ -2684,19 +2692,26 @@
         element.querySelector('[data-action="send-out"]').click();
         advancePracticeSession(state.practice, 400000);
         advancePracticeClassification(state.classification, 400000);
-        state.practice.elapsed = state.practice.duration;
         let submitted = null;
+        const stored = [];
         game.cloudFetch = async (url, options) => {
-          if (options.method === "POST") submitted = JSON.parse(options.body).p_result;
-          return new Response(null, { status: 201 });
+          if (options.method === "POST") {
+            submitted = JSON.parse(options.body).p_result;
+            stored.push(recordRow(submitted, submitted.session_type, submitted.fastest_lap_ms));
+            return new Response(null, { status: 204 });
+          }
+          const query = new URL(url).searchParams;
+          return new Response(JSON.stringify(Number(query.get("offset")) > 0 ? [] : stored.filter((row) =>
+            query.get("board") === `eq.${row.board}`)));
         };
         game.completeSession();
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await game.cloudBusy;
         assert(validCloudResult(submitted) && submitted.result_id === game.lastCloudResult.result_id
           && submitted.session_type === state.weekend.sessions[sessionIndex]
           && submitted.weekend_best_lap_ms === Math.min(70000, submitted.fastest_lap_ms)
+          && element.querySelector(".pit-wall-session-cloud tbody tr.is-player")?.textContent.includes(submitted.player_name)
           && pendingResults(storage, game.cloudConfig()).length === 0,
-        "Completed qualifying must upload automatically with the best earlier practice lap");
+        "Early-completed qualifying must upload its valid lap and immediately display its stored record");
         game.clearRouteMarker();
         element.remove();
       }
@@ -2711,6 +2726,8 @@
         practiceRoot.querySelector('[data-action="start-session"]').click();
         await waitForMarker(practiceRoot);
         const state = practiceGame.weekendState;
+        practiceGame.balance = createBalance();
+        state.standardBalance = true;
         practiceGame.clearSessionTimer();
         state.practice.elapsed = state.practice.duration;
         state.practice.lapTimes = [70000];
@@ -2722,7 +2739,7 @@
             return new Response(null, { status: 204 });
           }
           const query = new URL(url).searchParams;
-          return new Response(JSON.stringify(query.get("board") === "eq.Practice" && submitted
+          return new Response(JSON.stringify(Number(query.get("offset")) === 0 && query.get("board") === "eq.Practice" && submitted
             ? [recordRow(submitted, "Practice", submitted.fastest_lap_ms)] : []));
         };
         practiceGame.completeSession();
@@ -4621,8 +4638,8 @@
         await Promise.all(discoveryCards.flatMap((card) => card.getAnimations().map((animation) => animation.finished)));
         const tracker = frameRoot.querySelector(".pit-wall-session-tracker");
         assert(within(discoveryPanel, frameRoot.querySelector(".pit-wall-console")) && circuit.closest(".pit-wall-circuit").hidden
-          && discoveryPanel.getBoundingClientRect().width > main.getBoundingClientRect().width
-          && discoveryPanel.getBoundingClientRect().height > main.getBoundingClientRect().height * .5
+          && discoveryPanel.getBoundingClientRect().width <= 750
+          && discoveryPanel.getBoundingClientRect().height <= 370
           && discoveryCards[0].classList.contains("gold") && discoveryCards[0].textContent.includes("Legendary")
           && discoveryCards[1].classList.contains("purple") && discoveryCards[1].textContent.includes("Rare")
           && discoveryCards[2].classList.contains("green") && discoveryCards[2].textContent.includes("Weekend Only")
@@ -4633,7 +4650,7 @@
             && card.scrollHeight <= card.clientHeight + 1 && card.scrollWidth <= card.clientWidth + 1)
           && discoveryCards.every((card) => Math.abs(card.getBoundingClientRect().top
             - discoveryCards[0].getBoundingClientRect().top) < 1),
-        `Discovery cards must expand beyond the Main panel and fit at ${width}x${height}`);
+        `Compact discovery cards must fit without clipping at ${width}x${height}`);
         layoutGame.weekendState.options = [review, research, legacy];
         layoutGame.renderSession();
         const goldCards = [...frameRoot.querySelectorAll(".pit-wall-discovery-card")];
@@ -4661,12 +4678,32 @@
           && moduleLabel(driverModeGroup).getBoundingClientRect().bottom <= modeButtons.getBoundingClientRect().top + 1
           && moduleLabel(tyreGroup).getBoundingClientRect().bottom <= tyreButtons.getBoundingClientRect().top + 1
           && moduleLabel(nextFuelGroup).getBoundingClientRect().bottom <= groupControls(nextFuelGroup).getBoundingClientRect().top + 1
-          && fuelSlider.step === "0.1"
+          && Number(fuelSlider.step) === 0.1
           && fuelSlider.getBoundingClientRect().width >= (width <= 600 ? 48 : width <= 1200 ? 100 : 220),
         `Command Centre modules must fit their controls, place labels above them and provide a wider precise fuel slider at ${width}x${height}`);
         const initialActionGroup = commandControls.querySelector(".pit-wall-command-actions");
         assert(Math.abs(initialActionGroup.getBoundingClientRect().right - commandControls.getBoundingClientRect().right) < 1,
           `Ready-state actions must remain right-aligned at ${width}x${height}`);
+        if (width <= 1200) {
+          const header = frameRoot.querySelector(".pit-wall-panel-bottom .pit-wall-panel-header");
+          const inventory = header.querySelector(".pit-wall-tyre-inventory");
+          const weather = frameRoot.querySelector("[data-weather-current]");
+          const forecast = frameRoot.querySelector("[data-weather-forecast]");
+          const labels = [...commandControls.querySelectorAll(".pit-wall-command-group-label")];
+          assert(inventory.scrollWidth <= inventory.clientWidth + 1
+            && [...inventory.children].every((item) => Math.abs(item.getBoundingClientRect().top
+              - inventory.firstElementChild.getBoundingClientRect().top) < 1)
+            && [...header.children].filter((item) => !item.hidden).every((item) => within(item, header))
+            && Math.abs(weather.getBoundingClientRect().top - forecast.getBoundingClientRect().top) < 1
+            && parseFloat(frame.contentWindow.getComputedStyle(weather.querySelector(".pit-wall-weather-icon")).fontSize) >= 11
+            && inventory.querySelector(".pit-wall-tyre-set").getBoundingClientRect().width >= 7.18
+            && parseFloat(frame.contentWindow.getComputedStyle(header.querySelector(".pit-wall-session-name")).fontSize) === 0
+            && labels.every((label) => Math.abs(label.getBoundingClientRect().top
+              - moduleLabel(nextFuelGroup).getBoundingClientRect().top) < 1)
+            && [...frameRoot.querySelectorAll(".pit-wall-session-step")].every((step) =>
+              step.scrollWidth <= step.clientWidth + 1 && step.scrollHeight <= step.clientHeight + 1),
+          `Mobile landscape header, weather, session labels and control labels must fit on one line at ${width}x${height}`);
+        }
         assert(frameRoot.querySelector(".pit-wall-header").getBoundingClientRect().bottom
           <= frameRoot.querySelector(".pit-wall-panel-bottom").getBoundingClientRect().top + 1
           && frameRoot.querySelector(".pit-wall-panel-bottom").getBoundingClientRect().bottom
@@ -5468,7 +5505,7 @@
               const groupBounds = group.getBoundingClientRect();
               return within(group, command) && within(label, group) && within(controls, group)
                 && label.scrollWidth <= label.clientWidth + 1
-                && controls.getBoundingClientRect().bottom <= labelBounds.top + 1
+                && labelBounds.bottom <= controls.getBoundingClientRect().top + 1
                 && Math.abs((labelBounds.left + labelBounds.right - groupBounds.left - groupBounds.right) / 2) < 1
                 && parseFloat(frame.contentWindow.getComputedStyle(group).borderTopWidth) >= 1;
             })

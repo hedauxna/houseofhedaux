@@ -1631,9 +1631,9 @@
       grid-template-columns: repeat(3, minmax(0, 1fr));
       align-self: center;
       width: 100%;
-      max-width: 1000px;
+      max-width: 750px;
       min-height: 0;
-      max-height: 440px;
+      max-height: 330px;
       gap: 10px;
       margin: auto;
       padding-top: 8px;
@@ -1736,7 +1736,11 @@
       .pit-wall-session-panel.is-discovery {
         position: fixed;
         z-index: 20;
-        inset: 12px 2vw 100px;
+        inset: 12px auto auto 50%;
+        box-sizing: border-box;
+        width: min(750px, calc(100% - 24px));
+        height: min(370px, calc(100% - 100px));
+        transform: translateX(-50%);
         margin: 0;
         padding: clamp(10px, 2vw, 24px);
         border: 1px solid rgba(215, 189, 133, .65);
@@ -2839,7 +2843,9 @@
         padding: clamp(3px, 1vh, 7px);
       }
       .pit-wall-session-panel.is-discovery {
-        inset: 6px 6px 74px;
+        top: 6px;
+        width: min(750px, 80%);
+        height: min(330px, calc(80% - 64px));
         padding: 8px;
       }
 
@@ -3489,6 +3495,60 @@
     }
 
     @media (max-width: 1200px) and (orientation: landscape) {
+      .pit-wall-panel-bottom .pit-wall-panel-header {
+        gap: 3px;
+        white-space: nowrap;
+      }
+      .pit-wall-panel-bottom .pit-wall-panel-header h3 {
+        font-size: clamp(8px, 1.5vw, 11px) !important;
+        letter-spacing: 0;
+      }
+      .pit-wall-tyre-inventory {
+        flex: 0 0 auto;
+        flex-wrap: nowrap;
+        gap: 2px;
+        font-size: 9px;
+        white-space: nowrap;
+      }
+      .pit-wall-tyre-inventory > span { flex-wrap: nowrap; gap: 1px; }
+      .pit-wall-command-status,
+      .pit-wall-command-status .pit-wall-session-name {
+        gap: 2px;
+        font-size: clamp(8px, 1.6vw, 11px);
+        white-space: nowrap;
+      }
+      .pit-wall-command-status .pit-wall-session-name { font-size: 0; }
+      .pit-wall-command-status .pit-wall-session-name::after {
+        content: attr(data-short);
+        font-size: clamp(8px, 1.6vw, 11px);
+      }
+      .pit-wall-weekend-facts {
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 1px 3px;
+        align-items: stretch;
+      }
+      .pit-wall-weekend-facts [data-weather-forecast] { grid-column: auto; }
+      .pit-wall-weekend-facts [data-weather-current],
+      .pit-wall-weekend-facts [data-weather-forecast],
+      .pit-wall-weekend-facts [data-weather-track] {
+        padding: 1px 2px;
+        font-size: clamp(8px, 1.3vw, 11px);
+      }
+      .pit-wall-weekend-facts [data-weather-current],
+      .pit-wall-weekend-facts [data-weather-forecast] { letter-spacing: -.03em; }
+      .pit-wall-weather-icon { font-size: clamp(11px, 2.6vh, 14px); }
+      .pit-wall-session-tracker { margin-top: 1px; }
+      .pit-wall-session-step {
+        padding: 1px;
+        font-size: 0;
+        line-height: 1;
+        white-space: nowrap;
+      }
+      .pit-wall-session-step::after {
+        content: attr(data-short);
+        font-size: clamp(7px, 1.35vw, 10px);
+      }
+      .pit-wall-command-group:not([hidden]) { justify-content: flex-start; }
       .pit-wall-command-controls:has([data-setup-fuel]) > .pit-wall-command-group[aria-label="Driver mode"],
       .pit-wall-command-controls:has([data-setup-fuel]) > .pit-wall-command-group[aria-label="Next stint tyre"],
       .pit-wall-command-controls:has([data-setup-fuel]) > .pit-wall-command-group[aria-label="Starting tyre"] {

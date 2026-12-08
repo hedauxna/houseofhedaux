@@ -43,6 +43,8 @@ const TEAMS = [
 
 const SPRINT_SESSIONS = ["Practice 1", "Sprint Qualifying", "Sprint Race", "Qualifying", "Grand Prix"];
 const STANDARD_SESSIONS = ["Practice 1", "Practice 2", "Practice 3", "Qualifying", "Grand Prix"];
+const SESSION_SHORT_LABELS = { "Practice 1": "P1", "Practice 2": "P2", "Practice 3": "P3",
+  "Sprint Qualifying": "Sprnt Qlfy", "Sprint Race": "Sprnt Race", "Qualifying": "Qlfy", "Grand Prix": "GP Race" };
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEATHER_ICONS = { Sunny: "☀", Cloudy: "☁", Drizzle: "🌦", Rain: "🌧", "Heavy Rain": "⛈" };
 
@@ -1032,6 +1034,10 @@ class PitWallConsole {
       "Retrieval Success": operation === "Retrieval" ? success : null,
       "Retrieval Failure": operation === "Retrieval" ? !success : null,
       "Session Type": sessionType,
+      "Submitted Value": operation === "Upload"
+        ? (["Sprint Race", "Grand Prix"].includes(sessionType) ? payload.race_time_ms : payload.fastest_lap_ms) : null,
+      "Retrieved Value": operation === "Retrieval" ? databaseResponse?.records?.map((record) => record.time) ?? null : null,
+      "Leaderboard Query Result": operation === "Retrieval" ? databaseResponse : null,
       "Result Payload": payload,
       "Database Response": databaseResponse,
     };
@@ -2352,7 +2358,8 @@ class PitWallConsole {
     const running = practiceAvailable && state.phase === "running";
     if (state && practiceAvailable) {
       const race = this.isRace();
-      status = `<strong class="pit-wall-session-name" tabindex="-1">${state.weekend.sessions[state.sessionIndex]}${!running && race ? " · Race Setup" : ""}</strong>
+      const session = state.weekend.sessions[state.sessionIndex];
+      status = `<strong class="pit-wall-session-name" tabindex="-1" aria-label="${session}${!running && race ? " · Race Setup" : ""}" data-short="${SESSION_SHORT_LABELS[session] || session}${!running && race ? " · Race Setup" : ""}">${session}${!running && race ? " · Race Setup" : ""}</strong>
         ${running ? `<span class="pit-wall-session-running">${state.debugPaused ? "Paused (Route Debug)" : state.practice.speed === 0 ? "Paused" : "Running..."}</span>
           ${race ? '<span data-race-status>Starting lights</span>' : this.isQualifying() ? '<span data-qualifying-status>In garage</span>' : '<span data-practice-goal></span>'}
           <span data-pit-status role="status"></span>` : this.isGrandPrix()
@@ -2786,8 +2793,20 @@ class PitWallConsole {
     if (!current || !forecast || !track) return;
     const forecastText = weatherForecast(weather);
     const forecastWeather = Object.keys(WEATHER_ICONS).find((condition) => forecastText.startsWith(condition));
-    current.textContent = `Weather: ${WEATHER_ICONS[weather.weather]} ${weather.weather}`;
-    forecast.textContent = `Forecast: ${forecastWeather ? `${WEATHER_ICONS[forecastWeather]} ` : ""}${forecastText}`;
+    const renderWeather = (element, label, icon, text) => {
+      const doc = element.ownerDocument;
+      const parts = [doc.createTextNode(`${label}: `)];
+      if (icon) {
+        const symbol = doc.createElement("span");
+        symbol.className = "pit-wall-weather-icon";
+        symbol.textContent = icon;
+        parts.push(symbol, doc.createTextNode(" "));
+      }
+      parts.push(doc.createTextNode(text));
+      element.replaceChildren(...parts);
+    };
+    renderWeather(current, "Weather", WEATHER_ICONS[weather.weather], weather.weather);
+    renderWeather(forecast, "Forecast", forecastWeather ? WEATHER_ICONS[forecastWeather] : "", forecastText);
     track.textContent = `Track: ${trackCondition(weather.moisture)}`;
     const evolution = this.rootElement.querySelector("[data-track-evolution]");
     if (evolution) evolution.textContent = `Track Evolution: ${Math.round(this.weekendState.trackEvolution.rubber)}%`;
@@ -2821,7 +2840,9 @@ class PitWallConsole {
       if (!panel.isConnected || this.weekendState !== state || state.phase !== "review"
         || requestId !== this.sessionChallengeRequest) return;
       this.renderCloudRows(panel.querySelector("tbody"), entries, race);
-      status.textContent = entries.length ? "" : "No matching community results yet.";
+      status.textContent = this.lastCloudResult && !this.lastCloudResult.standard_balance
+        ? "Custom-balance results are not eligible for Community Records."
+        : entries.length ? "" : "No matching community results yet.";
     } catch (error) {
       this.logCloudTransaction("Retrieval", false, sessionType, { board, ...filters }, {
         error: error.message, databaseResponse: error.databaseResponse || null,
@@ -2861,7 +2882,8 @@ class PitWallConsole {
       const current = index === state.sessionIndex && !completed && state.phase !== "complete";
       const label = completed ? "Completed" : current ? "Current" : "Pending";
       const icon = completed ? "&#10003;" : current ? "&#9679;" : "&#183;";
-      return `<li class="pit-wall-session-step ${label.toLowerCase()}" aria-label="${session}: ${label}"${current ? ' aria-current="step" tabindex="-1"' : ""}>${icon} ${session}</li>`;
+      const shortLabel = SESSION_SHORT_LABELS[session] || session;
+      return `<li class="pit-wall-session-step ${label.toLowerCase()}" aria-label="${session}: ${label}" data-short="${icon} ${shortLabel}"${current ? ' aria-current="step" tabindex="-1"' : ""}>${icon} ${session}</li>`;
     }).join("");
 
     if (state.phase === "complete") {
@@ -3466,7 +3488,7 @@ class PitWallConsole {
     const playerRaceEntry = this.isRace() ? state.race.entries.find((entry) => entry.player) : null;
     const cloudEligible = this.isRace()
       ? state.race.started && !playerRaceEntry.disqualified && (playerRaceEntry.retired || playerRaceEntry.finishedAt !== null)
-      : !state.practice.terminated && (this.isPractice() || state.practice.elapsed >= state.practice.duration);
+      : !state.practice.terminated;
     let cloudError = null;
     if (this.isRace() && !state.race.finished) {
       const player = state.race.entries.find((entry) => entry.player);
