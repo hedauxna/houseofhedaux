@@ -1,4 +1,4 @@
-const CACHE = "pit-wall-shell-v17";
+const CACHE = "pit-wall-shell-v18";
 const BASE = new URL("./", self.location.href);
 const SHELL = new URL("pit-wall.html", BASE).href;
 const LEGACY_SHELL = new URL("index.html", BASE).href;

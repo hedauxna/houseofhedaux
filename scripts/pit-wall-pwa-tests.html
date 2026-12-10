@@ -70,11 +70,11 @@
       ]);
       assert(registration.active, "Offline service worker must activate");
       await waitFor(async () => {
-        if (!(await caches.keys()).includes("pit-wall-shell-v17")) return false;
-        const cachedFiles = await (await caches.open("pit-wall-shell-v17")).keys();
+        if (!(await caches.keys()).includes("pit-wall-shell-v18")) return false;
+        const cachedFiles = await (await caches.open("pit-wall-shell-v18")).keys();
         return cachedFiles.some((request) => new URL(request.url).pathname.endsWith("/assets/USA_Circuit_Trimmed.png"));
       }, "Updated app cache did not install");
-      const cache = await caches.open("pit-wall-shell-v17");
+      const cache = await caches.open("pit-wall-shell-v18");
       const files = (await cache.keys()).map((request) => new URL(request.url).pathname);
       assert(files.some((path) => path.endsWith("/pit-wall.html"))
         && files.some((path) => path.endsWith("/games/pit-wall.css"))

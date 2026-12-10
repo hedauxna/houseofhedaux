@@ -418,8 +418,10 @@ function formatRaceTime(milliseconds) {
 function finalRaceTable(race) {
   const entries = sprintClassification(race);
   const fastest = fastestRaceEntry(entries);
+  const player = entries.find((entry) => entry.player);
   return `<section class="pit-wall-final-classification" aria-label="Final Classification">
     <h4>Final Classification</h4>
+    ${player ? `<p class="pit-wall-result-points">Your points: ${player.points}</p>` : ""}
     <table><thead><tr><th scope="col">Pos</th><th scope="col">Driver / Team / Tyre</th><th scope="col">Best</th><th scope="col">Pts</th></tr></thead>
       <tbody>${entries.map((entry, index) => `<tr data-inspect-driver="${entry.driver.name}" tabindex="0" aria-label="Inspect ${entry.driver.name}"${entry.player ? ' class="is-player"' : ""}>
         <td>P${index + 1}${entry.disqualified ? " DSQ" : entry.retired ? " DNF" : ""}</td><td><span class="pit-wall-classification-marker" style="${markerStyle(entry)}" aria-hidden="true"></span> <span class="pit-wall-result-person"><strong>${entry.driver.name}</strong><span>${entry.team.name} ${tyreLabel(entry.session.tyre)}</span></span></td>
@@ -431,7 +433,7 @@ function finalRaceTable(race) {
 function championshipTable(championship) {
   const entries = [...championship].sort((a, b) => b.points - a.points || a.order - b.order);
   const constructors = constructorStandings(championship);
-  return `<section class="pit-wall-standings" aria-label="Championship Standings">
+  return `<section class="pit-wall-standings" aria-label="Championship Standings" tabindex="0">
     <h4>Championship Standings</h4>
     ${entries.length ? `<div class="pit-wall-standings-tables"><table aria-label="Drivers Championship"><thead><tr><th scope="col">Pos</th><th scope="col">Driver / Team</th><th scope="col">Pts</th></tr></thead>
       <tbody>${entries.map((entry, index) => `<tr${entry.player ? ' class="is-player"' : ""}>
@@ -2195,19 +2197,19 @@ class PitWallConsole {
           <div class="pit-wall-weekend-heading">
             <h4 id="pit-wall-weekend-title" tabindex="-1">${weekend.title}</h4>
             <span>${weekend.dates}</span>
+            <span>${weekend.circuitLength || "TBC"}</span>
           </div>
           <div class="pit-wall-weekend-facts">
             <span class="pit-wall-weather-fact" data-weather-current></span>
             <span class="pit-wall-weather-fact" data-weather-forecast></span>
             <span class="pit-wall-weather-fact pit-wall-track-condition" data-weather-track></span>
             <span class="pit-wall-weather-fact" data-track-evolution></span>
-            <span>Circuit: ${weekend.circuitLength || "TBC"}</span>
-            <span>Race Distance: ${weekend.laps ? `${weekend.laps} Laps` : "TBC"}</span>
           </div>
         </header>
         <ol class="pit-wall-session-tracker" aria-label="Weekend sessions"></ol>
         <div class="pit-wall-session-panel" aria-live="polite"></div>
         <div class="pit-wall-circuit">
+          <div class="pit-wall-circuit-lap" data-circuit-lap hidden></div>
           ${weekend.image ? `<img src="${weekend.image}" alt="${weekend.name} circuit map">` : `
             <div class="pit-wall-circuit-placeholder">
               <strong>Track Layout Coming Soon</strong>
@@ -2274,6 +2276,16 @@ class PitWallConsole {
   updateTiming() {
     this.updateTyreInventory();
     this.updateEnginePanel();
+    const lapDisplay = this.rootElement.querySelector("[data-circuit-lap]");
+    if (lapDisplay) {
+      const state = this.weekendState;
+      lapDisplay.hidden = state.phase !== "running" || !state.practice;
+      if (!lapDisplay.hidden) {
+        const total = this.isRace() ? state.race.laps : null;
+        const lap = total ? Math.min(state.practice.completedLaps + 1, total) : state.practice.completedLaps + 1;
+        lapDisplay.textContent = `Lap ${lap}${total ? ` / ${total}` : ""}`;
+      }
+    }
     const timing = this.rootElement.querySelector(".pit-wall-telemetry");
     if (!timing) return;
     const practice = this.weekendState.practice;
@@ -3685,6 +3697,8 @@ class PitWallConsole {
       if (!row) continue;
       const active = engine.id === allocation.selectedId;
       row.classList.toggle("is-active", active);
+      row.querySelector("[data-engine-condition]").style.color =
+        `hsl(${Math.max(0, Math.min(100, engine.condition)) * 1.2}, 75%, 70%)`;
       for (const [selector, value] of [
         ["[data-engine-condition]", `${engine.condition.toFixed(1)}%`],
         ["[data-engine-reliability]", `${engineReliability(engine, this.balance).toFixed(1)}%`],

@@ -2104,6 +2104,8 @@
             engineGame.renderSession();
             const session = weekend.sessions[index];
             seen.add(session);
+            assert(element.querySelector("[data-circuit-lap]").hidden,
+              `${session} must hide lap progress before running`);
             const allocation = engineGame.driverProfile(engineGame.driver).allocation;
             const next = allocation.engines.find((engine) => engine.id !== allocation.selectedId);
             let panel = element.querySelector(".pit-wall-engine-allocation");
@@ -2132,18 +2134,32 @@
             engineGame.startSession();
             assert(state.phase === "running" && state.practice.engine === selectedEngine,
               `${session} must start with the selected engine`);
+            const lapCounter = element.querySelector("[data-circuit-lap]");
+            const totalLaps = engineGame.isRace() ? state.race.laps : null;
+            assert(!lapCounter.hidden && lapCounter.textContent === `Lap 1${totalLaps ? ` / ${totalLaps}` : ""}`,
+              `${session} must show the current lap over the circuit`);
+            state.practice.completedLaps = totalLaps || 3;
+            engineGame.updateTiming();
+            assert(lapCounter.textContent === (totalLaps ? `Lap ${totalLaps} / ${totalLaps}` : "Lap 4"),
+              `${session} circuit progress must update and race progress must not exceed the total`);
+            state.practice.completedLaps = 0;
+            engineGame.updateTiming();
             staleFit.click();
             panel = element.querySelector(".pit-wall-engine-allocation");
             assert(allocation.selectedId === selectedEngine.id && [...panel.querySelectorAll("[data-engine-id]")]
               .every((button) => button.hidden && button.disabled),
             `${session} must hide Fit controls while running, including a stale Fit control`);
+            next.condition = 100;
+            engineGame.updateTiming();
+            const freshColour = panel.querySelector(`[data-engine-row="${next.id}"] [data-engine-condition]`).style.color;
             next.condition = 71.5;
             next.distance = 812.5;
             engineGame.updateTiming();
             const row = panel.querySelector(`[data-engine-row="${next.id}"]`);
             assert(row.querySelector("[data-engine-condition]").textContent === "71.5%"
               && row.querySelector("[data-engine-distance]").textContent === "812.5 km"
-              && row.querySelector("[data-engine-reliability]").textContent.includes("%"),
+              && row.querySelector("[data-engine-reliability]").textContent.includes("%")
+              && row.querySelector("[data-engine-condition]").style.color !== freshColour,
             "The visible engine allocation must update as wear and distance change");
             state.phase = "complete";
             engineGame.updateEnginePanel();
@@ -4542,8 +4558,13 @@
         circuit = frameRoot.querySelector(".pit-wall-circuit img");
         await circuit.decode();
         assert(frameRoot.querySelector("#pit-wall-weekend-title").textContent === "Saudi Arabian Grand Prix"
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("6.174 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("50 Laps")
+          && frameRoot.querySelector(".pit-wall-weekend-heading").textContent.includes("6.174 km")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
+          && [...frameRoot.querySelector(".pit-wall-weekend-heading").children].every((item) =>
+            within(item, frameRoot.querySelector(".pit-wall-weekend-banner"))
+            && Math.abs(item.getBoundingClientRect().top
+              - frameRoot.querySelector(".pit-wall-weekend-heading").firstElementChild.getBoundingClientRect().top)
+              <= frameRoot.querySelector(".pit-wall-weekend-heading").clientHeight)
           && frameRoot.querySelector('[data-timing="remaining"]').textContent === "60:00"
           && [...frameRoot.querySelectorAll(".pit-wall-session-step")].map((step) => step.textContent.trim().slice(2)).join("|")
             === "Practice 1|Practice 2|Practice 3|Qualifying|Grand Prix"
@@ -4778,6 +4799,12 @@
             .every((item) => within(item, frameRoot.querySelector(".pit-wall-panel-right .pit-wall-panel-content"))),
         `Running session controls must fit at ${width}x${height}`);
         const timingContent = frameRoot.querySelector(".pit-wall-panel-right .pit-wall-panel-content");
+        const lapCounter = frameRoot.querySelector("[data-circuit-lap]");
+        const circuitBounds = lapCounter.parentElement.getBoundingClientRect();
+        const lapBounds = lapCounter.getBoundingClientRect();
+        assert(!lapCounter.hidden && within(lapCounter, lapCounter.parentElement)
+          && lapBounds.top - circuitBounds.top <= 8 && circuitBounds.right - lapBounds.right <= 8,
+        `Lap progress must remain visible at the circuit's top-right at ${width}x${height}`);
         const summary = frameRoot.querySelector(".pit-wall-telemetry");
         const history = frameRoot.querySelector(".pit-wall-lap-history");
         const liveTiming = frameRoot.querySelector(".pit-wall-timing-live");
@@ -5043,7 +5070,7 @@
           && [...frameRoot.querySelectorAll(".pit-wall-garage-setup button, .pit-wall-garage-setup input, .pit-wall-garage-setup output")]
             .every((item) => within(item, main) && item.scrollWidth <= item.clientWidth + 1)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("5.278 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("58 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Australian circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Australia at ${width}x${height}`);
@@ -5061,7 +5088,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1222 && circuit.naturalHeight === 696 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("5.807 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("53 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Japanese circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Japan at ${width}x${height}`);
@@ -5070,7 +5097,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1050 && circuit.naturalHeight === 682 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("5.451 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("56 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Chinese circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `China at ${width}x${height}`);
@@ -5079,7 +5106,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 891 && circuit.naturalHeight === 354 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("5.412 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("57 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Miami circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Miami at ${width}x${height}`);
@@ -5088,7 +5115,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1361 && circuit.naturalHeight === 545 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("4.361 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("70 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Canadian circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Canada at ${width}x${height}`);
@@ -5097,7 +5124,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1312 && circuit.naturalHeight === 574 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("3.337 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("78 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Monaco circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Monaco at ${width}x${height}`);
@@ -5106,7 +5133,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 997 && circuit.naturalHeight === 455 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("4.653 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("66 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Portuguese circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Portugal at ${width}x${height}`);
@@ -5115,7 +5142,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1107 && circuit.naturalHeight === 695 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("5.891 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("52 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The British circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Great Britain at ${width}x${height}`);
@@ -5124,7 +5151,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 781 && circuit.naturalHeight === 458 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("4.326 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("71 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Austrian circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Austria at ${width}x${height}`);
@@ -5133,7 +5160,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 817 && circuit.naturalHeight === 556 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("7.004 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("44 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Belgian circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Belgium at ${width}x${height}`);
@@ -5142,7 +5169,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 525 && circuit.naturalHeight === 532 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("4.381 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("70 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Hungarian circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Hungary at ${width}x${height}`);
@@ -5151,7 +5178,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1181 && circuit.naturalHeight === 647 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("5.793 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("53 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Italian circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Italy at ${width}x${height}`);
@@ -5160,7 +5187,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1104 && circuit.naturalHeight === 689 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("5.414 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("57 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Madrid circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Madrid at ${width}x${height}`);
@@ -5169,7 +5196,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1308 && circuit.naturalHeight === 768 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("6.003 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("51 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Azerbaijan circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Azerbaijan at ${width}x${height}`);
@@ -5178,7 +5205,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1113 && circuit.naturalHeight === 719 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("5.338 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("58 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Turkish circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Türkiye at ${width}x${height}`);
@@ -5187,7 +5214,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1021 && circuit.naturalHeight === 679 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("4.927 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("62 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Singapore circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Singapore at ${width}x${height}`);
@@ -5196,7 +5223,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1333 && circuit.naturalHeight === 695 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("5.513 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("56 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The United States circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `United States at ${width}x${height}`);
@@ -5205,7 +5232,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1200 && circuit.naturalHeight === 734 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("4.304 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("71 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Mexico circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Mexico at ${width}x${height}`);
@@ -5214,7 +5241,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1132 && circuit.naturalHeight === 742 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("4.309 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("71 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The São Paulo circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Brazil at ${width}x${height}`);
@@ -5223,7 +5250,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1257 && circuit.naturalHeight === 726 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("6.201 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("50 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Las Vegas circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Las Vegas at ${width}x${height}`);
@@ -5232,7 +5259,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1029 && circuit.naturalHeight === 741 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("5.419 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("57 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Qatar circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Qatar at ${width}x${height}`);
@@ -5241,7 +5268,7 @@
         await circuit.decode();
         assert(circuit.naturalWidth === 1349 && circuit.naturalHeight === 626 && within(circuit, main)
           && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("5.281 km")
-          && frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("58 Laps")
+          && !frameRoot.querySelector(".pit-wall-weekend-banner").textContent.includes("Race Distance:")
           && frame.contentWindow.getComputedStyle(circuit).objectFit === "contain",
         `The Abu Dhabi circuit must fit at ${width}x${height}`);
         assertCircuitCentred(circuit, `Abu Dhabi at ${width}x${height}`);
@@ -5702,6 +5729,7 @@
         const review = frameRoot.querySelector(".pit-wall-session-review");
         const classification = frameRoot.querySelector(".pit-wall-final-classification");
         const driverPanel = frameRoot.querySelector(".pit-wall-panel-left");
+        const driverContent = driverPanel.querySelector(".pit-wall-panel-content");
         const command = frameRoot.querySelector(".pit-wall-panel-bottom");
         const toggle = review.querySelector(".pit-wall-review-standings-toggle");
         if (width <= 1200 && height <= 500) {
@@ -5716,11 +5744,16 @@
         assert(within(review, frameRoot.querySelector(".pit-wall-track-display"))
           && [...review.querySelectorAll("h4, dt, dd, p, button")].filter((item) => item.getClientRects().length).every((item) => within(item, review)
             && item.scrollWidth <= item.clientWidth + 1 && item.scrollHeight <= item.clientHeight + 1)
-          && [...review.querySelectorAll(".pit-wall-final-classification th, .pit-wall-final-classification td, .pit-wall-standings th, .pit-wall-standings td")].every((item) =>
-            within(item, review) && item.scrollWidth <= item.clientWidth + 1)
-          && within(classification, driverPanel) && classification.querySelectorAll("tbody tr").length === 10
-          && [...classification.querySelectorAll("th, td")].every((cell) => within(cell, driverPanel)
-            && cell.scrollWidth <= cell.clientWidth + 1),
+          && [...review.querySelectorAll(".pit-wall-standings th, .pit-wall-standings td")].every((item) =>
+            item.scrollWidth <= item.clientWidth + 1)
+          && Math.abs(classification.getBoundingClientRect().top - driverContent.getBoundingClientRect().top
+            - parseFloat(frame.contentWindow.getComputedStyle(driverContent).paddingTop)) < 1
+          && classification.querySelectorAll("tbody tr").length === 10
+          && [...classification.querySelectorAll("th, td")].every((cell) =>
+            cell.scrollWidth <= cell.clientWidth + 1)
+          && driverContent.scrollHeight >= classification.offsetHeight
+          && classification.querySelector(".pit-wall-result-points").textContent
+            === `Your points: ${classification.querySelector("tbody tr.is-player td:last-child").textContent.trim()}`,
         `Sprint results and standings must fit at ${width}x${height}`);
         if (width <= 1200 && height <= 500) toggle.click();
       }
@@ -5746,11 +5779,10 @@
         assert(within(review, frameRoot.querySelector(".pit-wall-track-display"))
           && [...review.querySelectorAll("h4, dt, dd, p, button")].filter((item) => item.getClientRects().length).every((item) => within(item, review)
             && item.scrollWidth <= item.clientWidth + 1 && item.scrollHeight <= item.clientHeight + 1)
-          && within(classification, driverPanel) && classification.querySelectorAll("tbody tr").length === 10
-          && [...classification.querySelectorAll("th, td")].every((cell) => within(cell, driverPanel)
-            && cell.scrollWidth <= cell.clientWidth + 1)
-          && [...review.querySelectorAll(".pit-wall-final-classification th, .pit-wall-final-classification td, .pit-wall-standings th, .pit-wall-standings td")].every((item) => within(item, review)
-            && item.scrollWidth <= item.clientWidth + 1),
+          && classification.querySelectorAll("tbody tr").length === 10
+          && [...classification.querySelectorAll("th, td")].every((cell) => cell.scrollWidth <= cell.clientWidth + 1)
+          && [...review.querySelectorAll(".pit-wall-standings th, .pit-wall-standings td")].every((item) =>
+            item.scrollWidth <= item.clientWidth + 1),
         `Grand Prix results and table controls must fit at ${width}x${height}`);
         if (width <= 1200 && height <= 500) toggle.click();
       }
@@ -5769,8 +5801,7 @@
           && table.querySelector("tr.is-player")
           && within(complete.querySelector(".pit-wall-session-notice"), frameRoot.querySelector(".pit-wall-track-display"))
           && within(table, frameRoot.querySelector(".pit-wall-track-display"))
-          && [...table.querySelectorAll("th, td")].every((cell) => within(cell, complete)
-            && cell.scrollWidth <= cell.clientWidth + 1),
+          && [...table.querySelectorAll("th, td")].every((cell) => cell.scrollWidth <= cell.clientWidth + 1),
         `Weekend Complete must show the full championship table at ${width}x${height}`);
       }
       layoutGame.renderSeasonComplete("");

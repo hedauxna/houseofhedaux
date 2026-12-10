@@ -240,8 +240,10 @@
     .pit-wall-engine-allocation header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 1px 4px; }
     .pit-wall-engine-allocation h4 { margin: 0 0 3px; color: var(--gold); font: 600 11px/1.1 var(--sans); }
     .pit-wall-engine-allocation table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-    .pit-wall-engine-allocation th, .pit-wall-engine-allocation td { padding: 2px; text-align: left; white-space: nowrap; }
+    .pit-wall-engine-allocation th, .pit-wall-engine-allocation td { padding: 3px 2px; text-align: left; white-space: nowrap; }
     .pit-wall-engine-allocation thead { color: var(--gold); }
+    .pit-wall-engine-allocation tbody tr { border-bottom: 1px solid rgba(215, 189, 133, .2); }
+    .pit-wall-engine-allocation [data-engine-condition] { font-weight: 700; }
     .pit-wall-engine-allocation tr.is-active { background: rgba(126, 211, 33, .18); box-shadow: inset 3px 0 #7ed321; }
     .pit-wall-engine-allocation [data-engine-status] { color: var(--muted); }
     .pit-wall-engine-allocation .is-active [data-engine-status] { color: #a4e686; font-weight: 700; }
@@ -1026,10 +1028,12 @@
 
     .pit-wall-weekend-heading {
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       align-items: baseline;
-      gap: 0 8px;
+      gap: 0 6px;
+      white-space: nowrap;
     }
+    .pit-wall-weekend-heading > span::before { content: "|"; margin-right: 6px; color: var(--gold); }
 
     .pit-wall-weekend-heading h4 {
       margin: 0;
@@ -1589,9 +1593,20 @@
     .pit-wall-final-classification td:nth-last-child(-n+3) { text-align: right; white-space: nowrap; }
     .pit-wall-panel-left .pit-wall-final-classification th:nth-child(2),
     .pit-wall-panel-left .pit-wall-final-classification td:nth-child(2) { text-align: left; white-space: normal; }
-    .pit-wall-panel-left .pit-wall-final-classification { width: 100%; font-size: clamp(6px, 1.65vh, 10px); }
+    .pit-wall-panel-left .pit-wall-panel-content:has(.pit-wall-final-classification) {
+      align-items: stretch;
+      justify-content: flex-start;
+    }
+    .pit-wall-panel-left .pit-wall-final-classification { width: 100%; font-size: clamp(10px, 1.35vh, 14px); }
     .pit-wall-panel-left .pit-wall-final-classification th,
-    .pit-wall-panel-left .pit-wall-final-classification td { padding: 0 1px; }
+    .pit-wall-panel-left .pit-wall-final-classification td { padding: 3px 2px; }
+    .pit-wall-console .pit-wall-result-points {
+      margin: 0 0 4px;
+      color: var(--gold);
+      font: 700 1em/1.3 var(--sans);
+    }
+    .pit-wall-final-classification td:last-child,
+    .pit-wall-standings td:last-child { color: var(--gold); font-weight: 700; }
     .pit-wall-standings tr.is-player,
     .pit-wall-final-classification tr.is-player {
       background: rgba(215, 189, 133, .3);
@@ -1828,6 +1843,21 @@
     .pit-wall-circuit[hidden] {
       display: none;
     }
+
+    .pit-wall-circuit-lap {
+      position: absolute;
+      z-index: 5;
+      top: 6px;
+      right: 6px;
+      padding: 4px 8px;
+      border: 1px solid var(--gold);
+      background: rgba(8, 24, 39, .94);
+      color: var(--paper);
+      font: 700 clamp(12px, 1.2vw, 17px)/1.2 var(--sans);
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+    .pit-wall-circuit-lap[hidden] { display: none; }
 
     .pit-wall-start-lights {
       position: absolute;
@@ -2765,6 +2795,7 @@
       }
       .pit-wall-weekend-heading { gap: 0 2px; }
       .pit-wall-weekend-heading > span { font-size: clamp(7px, 2.2vh, 9px); }
+      .pit-wall-weekend-heading > span::before { margin-right: 2px; }
 
       .pit-wall-weekend-facts {
         gap: 2px 6px;
@@ -3586,10 +3617,24 @@
         line-height: 1.25;
       }
       .pit-wall-engine-allocation {
+        font-size: 14px;
+        line-height: 1.25;
+      }
+      .pit-wall-engine-allocation h4 { font-size: 15px; }
+      .pit-wall-session-review.is-race-review > .pit-wall-standings,
+      .pit-wall-session-complete > .pit-wall-standings {
+        min-height: 0;
+        overflow: auto;
         font-size: 13px;
         line-height: 1.25;
       }
-      .pit-wall-engine-allocation h4 { font-size: 14px; }
+      .pit-wall-session-complete { min-height: 0; overflow: auto; }
+      .pit-wall-session-review.is-race-review .pit-wall-standings h4,
+      .pit-wall-session-complete .pit-wall-standings h4 { line-height: 1.3; }
+      .pit-wall-session-review.is-race-review .pit-wall-standings th,
+      .pit-wall-session-review.is-race-review .pit-wall-standings td,
+      .pit-wall-session-complete .pit-wall-standings th,
+      .pit-wall-session-complete .pit-wall-standings td { padding: 3px 4px; }
       .pit-wall-console .pit-wall-timing-live .pit-wall-placeholder-label { font-size: 14px; }
       .pit-wall-telemetry dl {
         font-size: 14px;
@@ -3603,6 +3648,9 @@
     }
 
     @media (min-width: 1201px) and (max-width: 1599px) and (min-height: 501px) {
+      .pit-wall-console .pit-wall-engine-allocation { font-size: 13px; }
+      .pit-wall-engine-allocation th,
+      .pit-wall-engine-allocation td { padding: 3px 1px; }
       .pit-wall-console .pit-wall-classification [role="table"] {
         width: 100%;
         grid-template-columns: repeat(8, minmax(max-content, 1fr));
