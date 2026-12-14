@@ -7,7 +7,7 @@ export const OPPORTUNITY_CARDS = [
   { id: "undercut-window", name: "Undercut Window", rarity: "rare", description: "Gain pace for several laps." },
   { id: "perfect-traction", name: "Perfect Traction", rarity: "rare", description: "Improve tyre performance this session." },
   { id: "perfect-stint", name: "Perfect Stint", rarity: "epic", description: "Your current compound performs as if fresh this session." },
-  { id: "energy-harvest", name: "Energy Harvest", rarity: "epic", description: "Improve energy recovery and pace this session." },
+  { id: "energy-harvest", name: "Energy Harvest", rarity: "epic", description: "Gain pace through energy management this session." },
   { id: "pit-wall-masterclass", name: "Pit Wall Masterclass", rarity: "epic", description: "Improve strategic pace this session." },
   { id: "perfect-compound", name: "Perfect Compound", rarity: "legendary", description: "Tyres do not degrade this weekend or next weekend." },
   { id: "fuel-anomaly", name: "Fuel Anomaly", rarity: "legendary", description: "No fuel is used this weekend or next weekend." },
