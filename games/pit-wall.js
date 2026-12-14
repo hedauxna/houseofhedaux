@@ -10,6 +10,7 @@ import { RESULT_SCHEMA_VERSION, readCloudConfig, saveCloudConfig, submitResult, 
 import { DRY_TYRES, WET_TYRES, newTyreInventory, tyreAvailable, selectTyreSet, mountTyreSet, validTyreInventory } from "./pit-wall-tyres.js";
 import { createEngineAllocation, validEngineAllocation, selectEngine, engineReliability, chooseAIEngine } from "./pit-wall-engines.js";
 import { createTrackEvolution, validTrackEvolution, advanceTrackEvolution } from "./pit-wall-track-evolution.js";
+import { OPPORTUNITY_CARDS, opportunityOffer, reputationForResult } from "./pit-wall-opportunity.js";
 import {
   PRACTICE_DURATION, SPRINT_QUALIFYING_DURATION, MINIMUM_LAPS, createPracticeSession, advancePracticeSession, fuelPerLap,
   formatSessionTime, formatLapTime, setDriverMode, callToPit, cancelPitCall, parkPracticeSession, sendPracticeOut, engineCondition, engineFailureRisk, updateLapTarget,
@@ -483,7 +484,7 @@ const CAREER_SAVE_KEY = "pit-wall-career-v1";
 const PLAYER_PROFILE_KEY = "pit-wall-player-profile-v1";
 const SAVE_VERSION = 1;
 const PRODUCT_VERSION = "0.18.0";
-const BALANCE_VERSION = 4;
+const BALANCE_VERSION = 5;
 const TRACK_PACK_VERSION = 1;
 const DEFAULT_NATIONALITY = "GB";
 const COUNTRY_CODES = `AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ
@@ -620,9 +621,26 @@ function validPlayerProfile(profile) {
     && profile.careerStatistics && typeof profile.careerStatistics === "object" && !Array.isArray(profile.careerStatistics)
     && (profile.careerStatisticsBaseline === undefined || (profile.careerStatisticsBaseline
       && typeof profile.careerStatisticsBaseline === "object" && !Array.isArray(profile.careerStatisticsBaseline)))
+    && (profile.opportunityProgress === undefined || validOpportunityProgress(profile.opportunityProgress))
     && (profile.careerSeasons === undefined || (Array.isArray(profile.careerSeasons)
       && profile.careerSeasons.every(validSeasonRecord)
       && new Set(profile.careerSeasons.map((season) => season.id)).size === profile.careerSeasons.length)));
+}
+
+function validOpportunityProgress(progress) {
+  const owner = (key) => key === "player" || TEAMS.some((team) => team.name === key);
+  return Boolean(progress && typeof progress === "object" && !Array.isArray(progress)
+    && progress.reputation && typeof progress.reputation === "object" && !Array.isArray(progress.reputation)
+    && Object.entries(progress.reputation).every(([key, value]) => owner(key) && Number.isFinite(value) && value >= 0)
+    && progress.legendary && typeof progress.legendary === "object" && !Array.isArray(progress.legendary)
+    && Object.entries(progress.legendary).every(([key, items]) => owner(key) && Array.isArray(items)
+      && new Set(items.map((item) => item.id)).size === items.length
+      && items.every((item) => OPPORTUNITY_CARDS.some((card) => card.id === item.id && card.rarity === "legendary")
+        && Number.isInteger(item.weekends) && item.weekends >= 1 && item.weekends <= 2)));
+}
+
+function newOpportunityProgress() {
+  return { reputation: {}, legendary: {} };
 }
 
 function createPlayerId(view) {
@@ -660,6 +678,7 @@ class PitWallConsole {
     this.routeDebugEnabled = new URLSearchParams(rootElement.ownerDocument.defaultView.location.search).get("pitWallDebug") === "1";
     this.routes = new Map();
     this.balance = createBalance();
+    this.opportunityProgress = newOpportunityProgress();
     this.cloudFetch = cloudFetch || rootElement.ownerDocument.defaultView.fetch.bind(rootElement.ownerDocument.defaultView);
     this.cloudStatus = "Not submitted";
     this.cloudConnection = "Not checked";
@@ -1375,6 +1394,7 @@ class PitWallConsole {
     dialog.innerHTML = `<header><h4 id="pit-wall-player-dialog-title">Player Profile</h4>
       <button type="button" class="pit-wall-discovery-action" data-close-profile>Close</button></header>
       <section><h4>Player Information</h4><p data-profile-identity></p><p data-profile-since></p></section>
+      <section><h4>Team Principal Reputation</h4><p data-profile-reputation></p></section>
       <section><h4>Career Statistics</h4><dl class="pit-wall-profile-stats"></dl></section>
       <section><h4>Season Challenge</h4><p data-profile-challenge></p></section>
       <section><h4>Career History</h4><div class="pit-wall-career-history"></div></section>
@@ -1385,6 +1405,11 @@ class PitWallConsole {
       <section><h4>Future Async Identity</h4><p>Local profile ready for future async features.</p></section>`;
     dialog.querySelector("[data-profile-identity]").textContent = `${nationality.flag} ${profile.name || "Player"} · ${nationality.name}`;
     dialog.querySelector("[data-profile-since]").textContent = `Player Since: ${new Date(profile.createdAt).toLocaleDateString()}`;
+    const reputation = this.opportunityProgress.reputation.player || profile.opportunityProgress?.reputation.player || 0;
+    const thresholds = [this.balance.opportunity.rareThreshold, this.balance.opportunity.epicThreshold,
+      this.balance.opportunity.legendaryThreshold, this.balance.opportunity.eliteThreshold];
+    const next = thresholds.find((threshold) => threshold > reputation);
+    dialog.querySelector("[data-profile-reputation]").textContent = `${reputation} reputation · ${next ? `Next unlock: ${next}` : "All cards unlocked"}`;
     dialog.querySelector("[data-profile-versions]").textContent = `Pit Wall ${PRODUCT_VERSION} · Generator ${WEATHER_GENERATOR_VERSION} · Balance ${BALANCE_VERSION} · Track Pack ${TRACK_PACK_VERSION} · Save ${SAVE_VERSION}`;
     const records = challengeRecords(profile);
     dialog.querySelector("[data-profile-challenge]").textContent =
@@ -1435,6 +1460,7 @@ class PitWallConsole {
       throw new Error("Player profile is missing, invalid or belongs to another player");
     }
     if (this.seasonRecord) {
+      if (this.opportunityProgress) profile.opportunityProgress = structuredClone(this.opportunityProgress);
       profile.careerStatisticsBaseline ||= { ...profile.careerStatistics };
       profile.careerSeasons ||= [];
       const index = profile.careerSeasons.findIndex((season) => season.id === this.seasonRecord.id);
@@ -1538,6 +1564,7 @@ class PitWallConsole {
       if (!Object.hasOwn(save.balance, "weather")) save.balance.weather = structuredClone(DEFAULT_BALANCE.weather);
       if (!Object.hasOwn(save.balance, "engineAllocation")) save.balance.engineAllocation = structuredClone(DEFAULT_BALANCE.engineAllocation);
       if (!Object.hasOwn(save.balance, "trackEvolution")) save.balance.trackEvolution = structuredClone(DEFAULT_BALANCE.trackEvolution);
+      if (!Object.hasOwn(save.balance, "opportunity")) save.balance.opportunity = structuredClone(DEFAULT_BALANCE.opportunity);
       if (!Object.hasOwn(save.balance, "tyreAllocation")) save.balance.tyreAllocation = structuredClone(DEFAULT_BALANCE.tyreAllocation);
       else if (save.balance.tyreAllocation && !Object.hasOwn(save.balance.tyreAllocation, "Intermediate")) {
         const allocation = save.balance.tyreAllocation;
@@ -1746,6 +1773,8 @@ class PitWallConsole {
     this.clearRouteMarker();
     this.routes.clear();
     this.playerProfile = save.playerProfile || this.playerProfile;
+    this.opportunityProgress = structuredClone(save.playerProfile?.opportunityProgress || this.playerProfile?.opportunityProgress
+      || newOpportunityProgress());
     this.lastCloudResult = save.cloudResult || null;
     this.seasonRecord = save.seasonRecord || this.createSeasonRecord(save.driver, save.team);
     this.renderPlayerHeader();
@@ -1810,6 +1839,7 @@ class PitWallConsole {
     this.engines = {};
     this.engineAllocations = {};
     this.aiDevelopment = {};
+    this.opportunityProgress = structuredClone(this.playerProfile?.opportunityProgress || newOpportunityProgress());
     this.raceIncidents = [];
     this.lastCloudResult = null;
     this.seasonRecord = null;
@@ -2490,7 +2520,7 @@ class PitWallConsole {
         this.completeSession();
         return false;
       }
-      return state.phase === "running" && !this.playerSessionEnded();
+      return state.phase === "running" && !state.opportunityCards && !this.playerSessionEnded();
     };
     content.querySelectorAll("[data-driver-mode]").forEach((button) => {
       button.addEventListener("click", () => {
@@ -2654,21 +2684,23 @@ class PitWallConsole {
     const racer = race ? state.race.entries.find((entry) => entry.player) : null;
     const ended = this.playerSessionEnded();
     content.querySelectorAll("[data-driver-mode], [data-speed]").forEach((button) => {
-      button.disabled = ended;
+      button.disabled = ended || Boolean(state.opportunityCards);
     });
+    const complete = content.querySelector('[data-action="complete-session"]');
+    if (complete) complete.disabled = Boolean(state.opportunityCards) || (this.hasSessionRoute() && !this.routeMarker);
     if (ended) content.querySelector("[data-setup-fuel]").disabled = true;
     const runningStatus = this.rootElement.querySelector(".pit-wall-session-running");
     if (ended && runningStatus) runningStatus.textContent = "Session Ended";
     const onTrack = !ended && ["none", "called"].includes(practice.pitState)
       && (!race || (state.race.started && !racer.retired && racer.finishedAt === null));
-    call.disabled = !onTrack || practice.speed === 0 || state.debugPaused
+    call.disabled = Boolean(state.opportunityCards) || !onTrack || practice.speed === 0 || state.debugPaused
       || !["none", "called"].includes(practice.pitState) || (race && (!state.race.started
       || racer.retired || racer.finishedAt !== null
       || (practice.pitState !== "called" && !tyreAvailable(state.tyreInventories[this.driver.name], this.balance, state.setup.tyre))));
     call.textContent = practice.pitState === "called" ? "Cancel Pit Call" : "Call To Pit";
     const send = content.querySelector('[data-action="send-out"]');
     send.hidden = race || onTrack || ended;
-    send.disabled = ended || practice.pitState !== "stopped"
+    send.disabled = Boolean(state.opportunityCards) || ended || practice.pitState !== "stopped"
       || !tyreAvailable(state.tyreInventories[this.driver.name], this.balance, state.setup.tyre)
       || (this.hasSessionRoute() && !this.routeMarker);
     const status = this.rootElement.querySelector("[data-pit-status]");
@@ -2876,12 +2908,12 @@ class PitWallConsole {
     tools.innerHTML = "";
     tools.hidden = true;
     panel.hidden = false;
-    circuit.hidden = state.phase === "discovery" || state.phase === "review" || state.phase === "complete";
+    circuit.hidden = Boolean(state.opportunityCards) || state.phase === "discovery" || state.phase === "review" || state.phase === "complete";
     if (!state.showRoute || !["ready", "running"].includes(state.phase)) {
       this.routeOverlay?.remove();
       this.routeOverlay = null;
     }
-    panel.classList.toggle("is-discovery", state.phase === "discovery");
+    panel.classList.toggle("is-discovery", state.phase === "discovery" || Boolean(state.opportunityCards));
     panel.classList.toggle("is-review", state.phase === "review");
     panel.classList.toggle("is-complete", state.phase === "complete");
     this.rootElement.querySelector(".pit-wall-driver-details")?.classList.toggle("is-active", state.phase === "running");
@@ -3008,6 +3040,23 @@ class PitWallConsole {
       this.loadSessionChallenges(panel, false);
       return;
     }
+    if (state.opportunityCards) {
+      panel.innerHTML = `<div class="pit-wall-discovery-heading" tabindex="-1">
+        <strong>Pit Stop Opportunity</strong><span>Choose one of three cards</span></div>
+        <div class="pit-wall-discovery-cards">${state.opportunityCards.map((card, index) => `
+          <button type="button" class="pit-wall-discovery-card orange" data-opportunity-index="${index}">
+            <span class="pit-wall-discovery-type">Race Opportunity</span>
+            <strong class="pit-wall-discovery-name">${card.name}</strong>
+            <span class="pit-wall-discovery-description">${card.description}</span>
+            <span class="pit-wall-discovery-rarity">${card.rarity} · ${card.rarity === "legendary" ? "This weekend + next weekend" : "This session"}</span>
+          </button>`).join("")}</div>`;
+      panel.querySelectorAll("[data-opportunity-index]").forEach((button, index) => {
+        button.addEventListener("click", () => this.choosePitOpportunity(index));
+      });
+      panel.querySelector(".pit-wall-discovery-heading").focus();
+      return;
+    }
+
     if (state.phase === "discovery") {
       panel.innerHTML = `
         <div class="pit-wall-discovery-heading" tabindex="-1">
@@ -3169,6 +3218,14 @@ class PitWallConsole {
         Math.random, { laps: this.raceLaps(), grandPrix: this.isGrandPrix(), profiles: this.profiles(), weatherState: state.weather,
           inventories: state.tyreInventories, sessionName: state.weekend.sessions[state.sessionIndex],
           trackEvolution: state.trackEvolution });
+      state.race.entries.forEach((entry) => {
+        entry.session.upgrades.push(...this.opportunityUpgrades(this.opportunityOwner(entry)));
+        updateLapTarget(entry.session);
+      });
+      state.race.onPitEntry = (entry) => {
+        if (entry.session.terminated || entry.session.completedLaps >= state.race.laps) return false;
+        return this.offerPitOpportunity(entry.session, entry);
+      };
       state.race.started = false;
       state.race.startElapsed = 0;
       state.race.startDuration = 3000 + 1000 + Math.random() * 1000;
@@ -3197,6 +3254,8 @@ class PitWallConsole {
         state.setup, this.balance, 0, this.isQualifying(),
         { engine: this.driverProfile(this.driver).engine, endOnEngineFailure: true, weatherState: state.weather,
           trackEvolution: state.trackEvolution });
+      state.practice.upgrades.push(...this.opportunityUpgrades("player"));
+      updateLapTarget(state.practice);
       state.practice.eventTimes = [];
       state.practice.onEvent = (_car, _message, time) => {
         state.practice.eventTimes.push(time);
@@ -3214,6 +3273,10 @@ class PitWallConsole {
         this.isQualifying(), this.profiles(), state.weather, state.tyreInventories,
         state.weekend.sessions.slice(state.sessionIndex + 1).includes("Sprint Race") ? 3 : 2,
         state.weekend.sessions[state.sessionIndex], state.trackEvolution);
+      state.classification.opponents.forEach((entry) => {
+        entry.profile.upgrades.push(...this.opportunityUpgrades(this.opportunityOwner(entry)));
+      });
+      state.classification.onPitEntry = (entry, session) => this.offerPitOpportunity(session, entry);
       state.classification.opponents.forEach((entry) => { entry.engine ||= { distance: 0 }; });
       state.timedEvolutionPending = { milliseconds: 0, distanceKm: 0 };
       this.renderProfile();
@@ -3232,6 +3295,7 @@ class PitWallConsole {
         this.completeSession();
         return;
       }
+      if (state.opportunityCards) return;
       this.clearSessionTimer();
       this.routeMarkers?.forEach((marker) => marker.pause());
     } else {
@@ -3387,6 +3451,7 @@ class PitWallConsole {
       if (race.started && raceDelta > 0) {
         race.finished = advanceSprintRace(race, raceDelta * state.practice.speed, state.setup.tyre, state.setup.tyreSetId);
       }
+      if (state.opportunityCards && !this.rootElement.querySelector("[data-opportunity-index]")) this.renderSession();
       this.notifySessionEvents();
       this.updateWeatherDisplay();
       this.routeMarkers?.forEach((marker) => marker.update());
@@ -3398,6 +3463,7 @@ class PitWallConsole {
       return Boolean(race.finished && !this.playerSessionEnded());
     }
     this.advanceTimedWeather(delta * state.practice.speed, true);
+    if (state.opportunityCards && !this.rootElement.querySelector("[data-opportunity-index]")) this.renderSession();
     this.notifySessionEvents();
     this.updateWeatherDisplay();
     this.routeMarkers?.forEach((marker) => marker.update());
@@ -3418,8 +3484,14 @@ class PitWallConsole {
       const step = Math.min(remaining, weatherRemaining, 1000 - pending.milliseconds);
       const before = state.practice.elapsed;
       const playerDistance = state.practice.engine.distance;
+      const pitState = state.practice.pitState;
+      const hadOpportunity = Boolean(state.opportunityCards);
       const opponentDistances = state.classification.opponents.map((entry) => entry.engine.distance);
       if (includePlayer) advancePracticeSession(state.practice, step);
+      if (includePlayer && pitState !== "entering" && state.practice.pitState === "entering"
+        && !state.practice.terminated && !state.opportunityCards) {
+        this.offerPitOpportunity(state.practice, { player: true, team: this.team });
+      }
       const elapsed = includePlayer ? state.practice.elapsed - before : step;
       advancePracticeClassification(state.classification, elapsed);
       pending.milliseconds += elapsed;
@@ -3454,6 +3526,7 @@ class PitWallConsole {
         });
       }
       if (ending) break;
+      if (!hadOpportunity && state.opportunityCards) break;
     }
   }
 
@@ -3478,11 +3551,12 @@ class PitWallConsole {
 
   setPracticeSpeed(speed) {
     const state = this.weekendState;
-    if (state.phase !== "running" || !this.isTimedSession() || this.playerSessionEnded() || ![0, 1, 10, 50].includes(speed)) return;
+    if (state.phase !== "running" || state.opportunityCards || !this.isTimedSession() || this.playerSessionEnded() || ![0, 1, 10, 50].includes(speed)) return;
     if (this.sessionTimer != null && this.syncPracticeClock()) {
       this.completeSession();
       return;
     }
+    if (state.opportunityCards) return;
     state.practice.speed = speed;
     this.rootElement.querySelectorAll("[data-speed]").forEach((button) => {
       button.setAttribute("aria-pressed", String(Number(button.dataset.speed) === speed));
@@ -3494,8 +3568,9 @@ class PitWallConsole {
 
   completeSession() {
     const state = this.weekendState;
-    if (state.phase !== "running" || (this.hasSessionRoute() && !this.routeMarker)) return;
+    if (state.phase !== "running" || state.opportunityCards || (this.hasSessionRoute() && !this.routeMarker)) return;
     if (this.isTimedSession() && this.sessionTimer != null) this.syncPracticeClock();
+    if (state.opportunityCards) return;
     this.clearSessionTimer();
     const playerRaceEntry = this.isRace() ? state.race.entries.find((entry) => entry.player) : null;
     const cloudEligible = this.isRace()
@@ -3520,18 +3595,28 @@ class PitWallConsole {
       if (this.isRace()) this.developOpponents(state.race.entries, "permanent");
       if (this.isRace()) {
         const results = sprintClassification(state.race);
+        const fastest = fastestRaceEntry(results);
         const points = this.isGrandPrix() ? GRAND_PRIX_POINTS : SPRINT_POINTS;
         results.forEach((entry, index) => {
           entry.points = entry.retired || entry.disqualified ? 0 : (points[index] || 0);
           const standing = this.championship.find((item) => item.driver.name === entry.driver.name);
           standing.points += entry.points;
+          const owner = this.opportunityOwner(entry);
+          const rankedTeams = [...TEAMS].sort((a, b) => {
+            const score = (team) => Object.values(this.balance.teamAttributes[team.name]).reduce((sum, value) => sum + value, 0);
+            return score(b) - score(a);
+          });
+          const expectation = 2 * (rankedTeams.findIndex((team) => team.name === entry.team.name) + 1);
+          this.opportunityProgress.reputation[owner] = reputationForResult(
+            this.opportunityProgress.reputation[owner] || 0,
+            { position: index + 1, expectation, fastest: entry === fastest,
+              retired: entry.retired || entry.disqualified, sprint: this.isSprintRace() }, this.balance);
         });
         const player = results.find((entry) => entry.player);
         if (this.isSprintRace()) {
           state.sprintRaceTime = cloudEligible && !player.retired && !player.disqualified && player.finishedAt !== null
             && state.standardBalance && sameBalance(this.balance, createBalance()) ? Math.round(player.finishedAt) : null;
         }
-        const fastest = fastestRaceEntry(results);
         if (fastest) state.race.incidents.push({ driver: fastest.driver.name,
           lap: fastest.session.lapTimes.indexOf(fastest.bestLap) + 1,
           message: `Fastest Lap — ${formatLapTime(fastest.bestLap)}` });
@@ -3572,6 +3657,15 @@ class PitWallConsole {
               type: "qualifying", pole: grid.position === 1,
             };
           }
+        }
+      }
+      if (!this.isRace()) {
+        const fastest = practiceClassification(state.classification, state.practice)
+          .find((entry) => entry.bestLap !== null);
+        if (fastest) {
+          const owner = this.opportunityOwner(fastest);
+          this.opportunityProgress.reputation[owner] = (this.opportunityProgress.reputation[owner] || 0)
+            + this.balance.opportunity.fastestLapGain;
         }
       }
       this.recordSessionPerformance(cloudEligible);
@@ -3649,6 +3743,62 @@ class PitWallConsole {
 
   activeDiscoveries() {
     return [...this.permanentUpgrades, ...this.weekendDiscoveries];
+  }
+
+  opportunityOwner(entry) {
+    return entry.player || entry.team.name === this.team.name ? "player" : entry.team.name;
+  }
+
+  opportunityUpgrades(owner) {
+    return (this.opportunityProgress?.legendary[owner] || []).map((item) => ({ id: item.id }));
+  }
+
+  applyOpportunity(card, session, owner, compound) {
+    const upgrade = { id: card.id };
+    if (card.id === "undercut-window") upgrade.untilLap = session.completedLaps + this.balance.opportunity.undercutLaps;
+    if (card.id === "perfect-stint") upgrade.compound = compound;
+    const index = session.upgrades.findIndex((item) => item.id === card.id);
+    if (index >= 0) session.upgrades.splice(index, 1);
+    session.upgrades.push(upgrade);
+    if (card.rarity === "legendary") {
+      const legendary = this.opportunityProgress.legendary[owner] ||= [];
+      const existing = legendary.find((item) => item.id === card.id);
+      if (existing) existing.weekends = 2;
+      else legendary.push({ id: card.id, weekends: 2 });
+    }
+    updateLapTarget(session);
+  }
+
+  offerPitOpportunity(session, entry) {
+    const owner = this.opportunityOwner(entry);
+    const cards = opportunityOffer(this.opportunityProgress.reputation[owner] || 0, this.balance);
+    if (!entry.player) {
+      const card = cards[Math.floor(Math.random() * cards.length)];
+      this.applyOpportunity(card, session, owner, entry.pitTyre || session.tyre);
+      return false;
+    }
+    const state = this.weekendState;
+    state.opportunityCards = cards;
+    state.opportunitySpeed = session.speed;
+    session.speed = 1;
+    if (state.race) state.race.playerOpportunityPending = true;
+    return true;
+  }
+
+  choosePitOpportunity(index) {
+    const state = this.weekendState;
+    const card = state.opportunityCards?.[index];
+    if (!card || state.phase !== "running") return;
+    if (this.sessionTimer != null) this.syncPracticeClock();
+    this.applyOpportunity(card, state.practice, "player", state.setup.tyre);
+    this.engineeringEvents.unshift({ text: `Opportunity selected: ${card.name}` });
+    this.engineeringEvents.length = Math.min(this.engineeringEvents.length, 24);
+    this.renderEventFeed();
+    state.opportunityCards = null;
+    if (state.race) state.race.playerOpportunityPending = false;
+    state.practice.speed = state.opportunitySpeed;
+    state.opportunitySpeed = null;
+    this.renderSession();
   }
 
   driverProfile(driver) {
@@ -4023,6 +4173,10 @@ class PitWallConsole {
     this.renderProfile("Race Weekend Ready");
     if (state.phase === "complete") {
       this.roundsCompleted += 1;
+      for (const [owner, items] of Object.entries(this.opportunityProgress.legendary)) {
+        this.opportunityProgress.legendary[owner] = items.map((item) => ({ ...item, weekends: item.weekends - 1 }))
+          .filter((item) => item.weekends > 0);
+      }
       this.rootElement.querySelector(".pit-wall-championship progress").value = this.roundsCompleted;
       this.weekendDiscoveries = [];
       Object.values(this.aiDevelopment).forEach((development) => { development.weekend = []; });
@@ -4046,6 +4200,15 @@ class PitWallConsole {
     if (!this.seasonRecord) return;
     const standings = [...this.championship].sort((a, b) => b.points - a.points || a.order - b.order);
     const constructors = constructorStandings(this.championship);
+    if (!this.seasonRecord.opportunityAwarded) {
+      for (const [index, entry] of constructors.entries()) {
+        const owner = entry.player ? "player" : entry.team.name;
+        const gain = Math.max(0, this.balance.opportunity.championshipGain
+          - index * this.balance.opportunity.championshipPerPosition);
+        this.opportunityProgress.reputation[owner] = (this.opportunityProgress.reputation[owner] || 0) + gain;
+      }
+      this.seasonRecord.opportunityAwarded = true;
+    }
     const driverIndex = standings.findIndex((entry) => entry.player);
     const constructorIndex = constructors.findIndex((entry) => entry.player);
     const events = Object.values(this.seasonRecord.events);

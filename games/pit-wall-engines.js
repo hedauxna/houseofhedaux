@@ -79,16 +79,17 @@ export function engineReliability(engine, balance) {
   return reliabilityForCondition(engine.condition, config);
 }
 
-export function advanceEngine(engine, distanceKm, mode, moisture, balance) {
+export function advanceEngine(engine, distanceKm, mode, moisture, balance, wearMultiplier = 1) {
   const config = configuration(balance);
   if (!validEngine(engine)) throw new Error("Invalid engine");
   if (!Number.isFinite(distanceKm) || distanceKm < 0 || !MODES.includes(mode)
-    || !Number.isFinite(moisture) || moisture < 0 || moisture > 100) {
+    || !Number.isFinite(moisture) || moisture < 0 || moisture > 100
+    || !Number.isFinite(wearMultiplier) || wearMultiplier < 0) {
     throw new Error("Invalid engine usage");
   }
   const distance = engine.distance + distanceKm;
   const wear = distanceKm / config.lifeKm * 100 * config.modeWear[mode]
-    * (1 + config.wetWearIncrease * moisture / 100);
+    * (1 + config.wetWearIncrease * moisture / 100) * wearMultiplier;
   if (!Number.isFinite(distance) || !Number.isFinite(wear)) throw new Error("Engine usage overflow");
   const condition = Math.max(0, engine.condition - wear);
   engine.distance = distance;

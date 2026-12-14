@@ -10,6 +10,16 @@ export const MINIMUM_LAPS = 3;
 
 export const TYRES = DEFAULT_BALANCE.tyres;
 
+function opportunityActive(session, id) {
+  return session.upgrades.some((item) => item.id === id
+    && (item.untilLap === undefined || session.completedLaps < item.untilLap));
+}
+
+function engineWearMultiplier(session) {
+  if (opportunityActive(session, "engine-protection")) return 0;
+  return opportunityActive(session, "aggressive-mapping") ? session.balance.opportunity.aggressiveEngineWear : 1;
+}
+
 export function identityRatings(balance, driver, team) {
   const driverRatings = balance.driverAttributes[driver.name];
   const teamRatings = balance.teamAttributes[team.name];
@@ -30,12 +40,15 @@ export function engineCondition(engine, balance) {
 }
 
 export function engineFailureRisk(balance, driver, team, upgrades, engine) {
+  if (upgrades.some((upgrade) => upgrade.id === "mechanical-miracle")) return 0;
   const ratings = identityRatings(balance, driver, team);
   if (!ratings) return 0;
   const points = upgrades.filter((upgrade) => upgrade.stat === "Reliability")
     .reduce((sum, upgrade) => sum + upgrade.amount, balance.vehicleStats.Reliability.base);
   const multiplier = allocatedEngine(engine) ? enginePerformance(engine, balance).failureMultiplier : 1;
-  return Math.min(1, Math.max(0, (balance.identity.baseFailurePerLap
+  const opportunityMultiplier = upgrades.some((upgrade) => upgrade.id === "brake-cooling")
+    ? balance.opportunity.brakeCoolingFailure : 1;
+  return Math.min(1, Math.max(0, opportunityMultiplier * (balance.identity.baseFailurePerLap
     + (1 - engineCondition(engine, balance) / 100) * balance.identity.wornEngineFailurePerLap)
     * (1.5 - ratings.team.Reliability / 100)
     * multiplier / (1 + Math.max(0, points) * balance.identity.reliabilityReductionPerPoint)));
@@ -120,8 +133,16 @@ export function updateLapTarget(session) {
   const ratings = identityRatings(session.balance, session.driver, session.team);
   const wetDriverPenalty = ratings ? Math.max(0, 200 - ratings.driver.Adaptability - ratings.driver.Consistency
     - ratings.driver.Mental + ratings.driver.Aggression) * session.balance.weather.wetDriverPenaltyMs * moisture / 100 : 0;
-  session.lapTargetBeforeMode = session.baseLapTarget + tyres[session.tyre].pace
-    + session.tyreWear * lap.tyreWearMsPerPercent - (100 - session.fuel) * lap.fuelSavingMsPerPercent
+  const card = session.balance.opportunity;
+  const cardPace = (opportunityActive(session, "aggressive-mapping") ? card.aggressivePaceMs : 0)
+    + (opportunityActive(session, "undercut-window") ? card.undercutPaceMs : 0)
+    + (opportunityActive(session, "perfect-traction") ? card.tractionPaceMs : 0)
+    + (opportunityActive(session, "energy-harvest") ? card.energyHarvestPaceMs : 0)
+    + (opportunityActive(session, "pit-wall-masterclass") ? card.masterclassPaceMs : 0)
+    + (opportunityActive(session, "wind-tunnel-correlation") ? card.windTunnelPaceMs : 0);
+  const freshPerformance = session.upgrades.some((item) => item.id === "perfect-stint" && item.compound === session.tyre);
+  session.lapTargetBeforeMode = session.baseLapTarget + tyres[session.tyre].pace - cardPace
+    + (freshPerformance ? 0 : session.tyreWear) * lap.tyreWearMsPerPercent - (100 - session.fuel) * lap.fuelSavingMsPerPercent
     + session.programPaceMs + (session.trafficPenalty || 0) + wetDriverPenalty
     + (session.weatherState ? tyreWeatherPenalty(session.balance, session.tyre, moisture) : 0)
     + (allocatedEngine(session.engine) ? enginePerformance(session.engine, session.balance).paceMs : 0)
@@ -139,7 +160,10 @@ export function fuelPerLap(balance, mode, upgrades, circuitLength, engine = null
   if (!Number.isFinite(circuitLength) || circuitLength <= 0) throw new Error("Circuit length must be positive");
   const efficiency = upgrades.filter((upgrade) => upgrade.id === "fuel-mapping")
     .reduce((total, upgrade) => total + balance.discoveries.fuelEfficiencyPerLevel * (upgrade.level || 1), 0);
-  return balance.lap.fuelPerLap * (circuitLength / balance.lap.referenceLengthKm)
+  if (upgrades.some((upgrade) => upgrade.id === "fuel-anomaly")) return 0;
+  const opportunityMultiplier = upgrades.some((upgrade) => upgrade.id === "fuel-management")
+    ? balance.opportunity.fuelManagementUse : 1;
+  return opportunityMultiplier * balance.lap.fuelPerLap * (circuitLength / balance.lap.referenceLengthKm)
     * balance.modes[mode].fuel / (1 + efficiency)
     * (allocatedEngine(engine) ? enginePerformance(engine, balance).fuelMultiplier : 1);
 }
@@ -151,7 +175,7 @@ function fuelForLaps(session, laps) {
   const config = session.balance.engineAllocation;
   const moisture = session.weatherState?.moisture ?? 0;
   const wearPerLap = session.circuitLength / config.lifeKm * config.modeWear[session.mode]
-    * (1 + config.wetWearIncrease * moisture / 100);
+    * (1 + config.wetWearIncrease * moisture / 100) * engineWearMultiplier(session);
   const worn = (100 - session.engine.condition) / 100;
   const beforeCap = wearPerLap > 0 ? Math.min(laps, (1 - worn) / wearPerLap) : laps;
   return base * ((1 + config.maxFuelPenalty * worn) * beforeCap
@@ -310,7 +334,9 @@ function tyreWearPerLap(session) {
   const { tyres, modes, discoveries } = session.balance;
   const tyreLife = session.upgrades.filter((upgrade) => upgrade.id === "tyre-insight")
     .reduce((total, upgrade) => total + discoveries.tyreLifePerLevel * (upgrade.level || 1), 0);
-  return tyres[session.tyre].wear * modes[session.mode].wear / (1 + tyreLife);
+  if (opportunityActive(session, "perfect-compound")) return 0;
+  const opportunityMultiplier = opportunityActive(session, "tyre-nursing") ? session.balance.opportunity.tyreNursingWear : 1;
+  return opportunityMultiplier * tyres[session.tyre].wear * modes[session.mode].wear / (1 + tyreLife);
 }
 
 export function timeToTyreEvent(session) {
@@ -351,7 +377,7 @@ export function advancePracticeSession(session, simulatedMilliseconds) {
     const fuelUsed = fuelForLaps(session, distance);
     if (allocatedEngine(session.engine)) {
       advanceEngine(session.engine, Math.max(0, distance) * session.circuitLength,
-        session.mode, session.weatherState?.moisture ?? 0, session.balance);
+        session.mode, session.weatherState?.moisture ?? 0, session.balance, engineWearMultiplier(session));
     } else session.engine.distance += Math.max(0, distance) * session.circuitLength;
     session.lapProgress = time >= untilLap ? 1 : session.lapProgress + distance;
     session.lapElapsed += time;

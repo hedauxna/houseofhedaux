@@ -75,6 +75,7 @@ function startStint(classification, entry) {
     }
   }
   entry.weatherPit = false;
+  entry.opportunityPitNotified = false;
   if (qualifying) {
     const minLaps = Math.max(1, Math.ceil(Math.min(settings.flyingLapsMin, settings.flyingLapsMax)));
     const maxLaps = Math.max(minLaps, Math.floor(Math.max(settings.flyingLapsMin, settings.flyingLapsMax)));
@@ -112,6 +113,13 @@ function startStint(classification, entry) {
   entry.session.duration = Infinity;
 }
 
+function finishStint(entry) {
+  for (const upgrade of entry.session.upgrades) {
+    if (upgrade.untilLap !== undefined) upgrade.untilLap = Math.max(0, upgrade.untilLap - entry.session.completedLaps);
+  }
+  entry.session = null;
+}
+
 export function advancePracticeClassification(classification, milliseconds) {
   const { random, balance, qualifying } = classification;
   const settings = qualifying ? balance.qualifyingAI : balance.practiceAI;
@@ -134,7 +142,7 @@ export function advancePracticeClassification(classification, milliseconds) {
       }
       const session = entry.session;
       if (session.pitState === "stopped" && (session.failure || session.tyrePunctured || entry.weatherPit)) {
-        entry.session = null;
+        finishStint(entry);
         entry.garageRemaining = duration(random, settings.garageMinMs, settings.garageMaxMs);
         continue;
       }
@@ -152,9 +160,14 @@ export function advancePracticeClassification(classification, milliseconds) {
       const laps = session.lapTimes.length;
       const completed = session.completedLaps;
       const sessionStart = session.elapsed;
+      const pitState = session.pitState;
       const offset = classification.elapsed + milliseconds - remaining;
       session.onEvent = (_car, _message, time) => entry.eventTimes.push(offset + time - sessionStart);
       advancePracticeSession(session, time);
+      if (!entry.opportunityPitNotified && pitState !== "entering" && session.pitState === "entering") {
+        classification.onPitEntry?.(entry, session);
+        entry.opportunityPitNotified = true;
+      }
       entry.events.push(...session.events.splice(0));
       if (entry.events.length > 12) {
         const excess = entry.events.length - 12;
@@ -178,7 +191,8 @@ export function advancePracticeClassification(classification, milliseconds) {
       }
       if (!session.failure && !session.tyrePunctured && !entry.weatherPit
         && session.completedLaps > completed && session.completedLaps >= entry.stintLaps) {
-        entry.session = null;
+        if (!entry.opportunityPitNotified) classification.onPitEntry?.(entry, session);
+        finishStint(entry);
         entry.garageRemaining = duration(random, settings.garageMinMs, settings.garageMaxMs);
       }
     }

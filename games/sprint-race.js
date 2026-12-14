@@ -238,6 +238,7 @@ export function advanceSprintRace(race, milliseconds, playerTyre, playerTyreSetI
       }
       if (session.pitState === "entering" && session.pitRemaining <= 0) session.pitState = "stopped";
       if (session.pitState === "stopped") {
+        if (entry.player && race.playerOpportunityPending) continue;
         const oldTyre = session.tyre;
         const reason = session.tyrePunctured ? "puncture" : entry.pitReason || "strategy";
         const suitable = race.weatherState && !entry.player ? weatherTyreChoices(race.weatherState, race.balance) : null;
@@ -295,6 +296,7 @@ export function advanceSprintRace(race, milliseconds, playerTyre, playerTyreSetI
     const time = Math.min(remaining, race.trackEvolution ? (untilTrackStep < 1e-7 ? TRACK_STEP_MS : untilTrackStep) : Infinity,
       timeToWeatherStep(race.weatherState), ...running.map(({ session }) => {
       if (session.pitState === "entering") return session.pitRemaining;
+      if (session.pitState === "stopped") return Infinity;
       return Math.min((1 - session.lapProgress) * session.lapTarget,
         timeToFuelEvent(session), timeToTyreEvent(session));
     }));
@@ -304,8 +306,12 @@ export function advanceSprintRace(race, milliseconds, playerTyre, playerTyreSetI
     for (const entry of running) {
       const session = entry.session;
       const laps = session.completedLaps;
+      const pitState = session.pitState;
       const previousDistance = session.engine.distance;
       advancePracticeSession(session, time);
+      if (pitState !== "entering" && session.pitState === "entering" && race.onPitEntry?.(entry)) {
+        race.opportunityInterrupted = true;
+      }
       distanceKm += session.engine.distance - previousDistance;
       if (session.terminated) entry.retired = true;
       if (session.completedLaps > laps) {
@@ -364,6 +370,10 @@ export function advanceSprintRace(race, milliseconds, playerTyre, playerTyreSetI
         && fuelPerLap(session.balance, session.mode, session.upgrades, session.circuitLength, session.engine) > 0 && session.fuel <= 1e-9) {
         retireRaceEntry(race, entry, "Out of fuel");
       }
+    }
+    if (race.opportunityInterrupted) {
+      race.opportunityInterrupted = false;
+      break;
     }
   }
   return race.entries.every((entry) => entry.retired || entry.finishedAt !== null);

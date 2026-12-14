@@ -193,6 +193,7 @@ function fieldDetails(path, discoveries) {
 function isSimulated(path, balance, discoveries) {
   const [group, name, property] = path;
   if (!Number.isFinite(valueAt(balance, path))) return false;
+  if (group === "opportunity") return path.length === 2;
   if (group === "tyreAllocation") return path.length === 2 && ["Soft", "Medium", "Hard", "Intermediate", "Wet"].includes(name);
   if (group === "engineAllocation" || group === "trackEvolution") return path.length >= 2 && path.length <= 3;
   if (group === "driverAttributes") return path.length === 3

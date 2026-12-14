@@ -1,4 +1,4 @@
-const CACHE = "pit-wall-shell-v18";
+const CACHE = "pit-wall-shell-v19";
 const BASE = new URL("./", self.location.href);
 const SHELL = new URL("pit-wall.html", BASE).href;
 const LEGACY_SHELL = new URL("index.html", BASE).href;
@@ -6,7 +6,7 @@ const FILES = [
   "pit-wall.html", "pit-wall.webmanifest", "games/pit-wall.css",
   "assets/pit-wall-icon-180.png", "assets/pit-wall-icon-192.png", "assets/pit-wall-icon-512.png",
   "games/pit-wall.js", "games/pit-wall-cloud.js", "games/pit-wall-balance.js", "games/pit-wall-balance-panel.js", "games/pit-wall-tyres.js",
-  "games/pit-wall-engines.js", "games/pit-wall-track-evolution.js",
+  "games/pit-wall-engines.js", "games/pit-wall-track-evolution.js", "games/pit-wall-opportunity.js",
   "games/pit-wall-weather.js", "games/practice-session.js", "games/practice-classification.js",
   "games/sprint-race.js", "games/route-debug.js", "games/route-marker.js",
   ...["abudhabi", "australia", "austria", "azerbaijan", "bahrain", "belgium", "brazil",

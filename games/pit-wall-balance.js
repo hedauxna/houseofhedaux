@@ -5,6 +5,16 @@ export const DISCOVERY_PACE_FIELDS = {
 };
 
 export const DEFAULT_BALANCE = {
+  opportunity: {
+    rareThreshold: 500, epicThreshold: 1500, legendaryThreshold: 5000, eliteThreshold: 10000,
+    commonWeight: 80, rareWeight: 16, epicWeight: 3.5, legendaryWeight: .5,
+    tyreNursingWear: .8, aggressivePaceMs: 350, aggressiveEngineWear: 1.25,
+    brakeCoolingFailure: .75, fuelManagementUse: .8, undercutPaceMs: 650, undercutLaps: 3,
+    tractionPaceMs: 300, energyHarvestPaceMs: 500, masterclassPaceMs: 400,
+    windTunnelPaceMs: 1200, expectationGain: 120, expectationLoss: 100,
+    fastestLapGain: 100, podiumGain: 160, sprintWinGain: 200, raceWinGain: 300,
+    dnfLoss: 150, poorResultLoss: 50, championshipGain: 500, championshipPerPosition: 50,
+  },
   tyreAllocation: { Soft: 8, Medium: 3, Hard: 2, Intermediate: 4, Wet: 3 },
   engineAllocation: {
     count: 4, lifeKm: 4500, modeWear: { Manage: .7, Balanced: 1, Push: 1.4 },
