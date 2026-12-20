@@ -1,5 +1,6 @@
-import { CURRENCY_SCALE, PROGRESS_KEY, UPGRADES, displayCurrency, loadProgress, newProgress, upgradeCost, upgradeEffect } from "./breakfinity-progress.js";
+import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
+import { SKILL_BRANCHES, buildSkillBranch, purchasedNodeIdsForLevels, skillBranch } from "./breakfinity-skills.js";
 
 const WIDTH = 360;
 const HEIGHT = 620;
@@ -62,7 +63,7 @@ export class BreakfinityGame {
     this.previousTotalScore = this.progress.totalScore;
     this.completedRunScore = 0;
     this.parkBall();
-    for (let index = 0; index < 6; index++) this.addBrick(index, false, "red");
+    for (let index = 0; index < 6; index++) this.addBrick(index, false);
   }
 
   addBrick(index, animate = true, tierId = chooseBrickTier(this.progress.unlockedBrickTiers).id) {
@@ -365,7 +366,9 @@ function mount() {
   const openUpgradesButton = document.querySelector("#open-upgrades");
   const upgradeScreen = document.querySelector("#upgrades-screen");
   const upgradeBalance = document.querySelector("#upgrade-balance");
-  const upgradeCards = document.querySelector("#upgrade-cards");
+  const skillTabs = document.querySelector("#skill-tabs");
+  const skillNetwork = document.querySelector("#skill-network");
+  const skillDiagnostics = document.querySelector("#skill-diagnostics");
   const developerMenu = document.querySelector(".developer-menu");
   const score = document.querySelector("#score");
   const damage = document.querySelector("#damage");
@@ -389,63 +392,199 @@ function mount() {
   let scoreAnimationFrame = 0;
   let scoreAnimationToken = 0;
   const unlockQueue = [];
-  const cards = {};
+  let selectedBranchId = "power";
+  let selectedSkillId = null;
 
-  for (const [name, upgrade] of Object.entries(UPGRADES)) {
-    const card = document.createElement("article");
-    card.className = "upgrade-card";
-    const heading = document.createElement("h3");
-    heading.textContent = upgrade.name;
-    const description = document.createElement("p");
-    description.textContent = upgrade.description;
-    const level = document.createElement("p");
-    level.className = "upgrade-level";
-    const current = document.createElement("p");
-    const next = document.createElement("p");
-    const costLine = document.createElement("p");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.dataset.upgrade = name;
-    button.addEventListener("click", () => {
-      const currentLevel = game.progress.levels[name];
-      const cost = upgradeCost(name, currentLevel);
-      if (cost === null || game.progress.currencyUnits < cost * CURRENCY_SCALE) return;
-      const updated = {
-        ...game.progress,
-        currencyUnits: game.progress.currencyUnits - cost * CURRENCY_SCALE,
-        levels: { ...game.progress.levels, [name]: currentLevel + 1 }
-      };
-      if (!persistProgress(updated)) return;
-      game.progress = updated;
-      if (!game.runStarted && game.state === "ready") game.reset();
-      refreshUpgrades();
-    });
-    card.append(heading, description, level, current, next, costLine, button);
-    upgradeCards.append(card);
-    cards[name] = { level, current, next, costLine, button };
+  function branchNodes(branchId) {
+    return buildSkillBranch(branchId, game.progress.levels[branchId]);
   }
 
-  function refreshUpgrades() {
-    upgradeBalance.textContent = displayCurrency(game.progress.currencyUnits);
-    for (const name of Object.keys(UPGRADES)) {
-      const level = game.progress.levels[name];
-      const cost = upgradeCost(name, level);
-      const card = cards[name];
-      card.level.textContent = `Level ${level}`;
-      card.current.textContent = `Current: ${upgradeEffect(name, level, BREAKFINITY_CONFIG.runDuration)}`;
-      card.next.textContent = cost === null ? "Next: MAX" : `Next: ${upgradeEffect(name, level + 1, BREAKFINITY_CONFIG.runDuration)}`;
-      card.costLine.textContent = cost === null ? "Cost: —" : `Cost: ${cost}`;
-      card.button.textContent = cost === null ? "MAXED" : "BUY";
-      card.button.disabled = cost === null || game.progress.currencyUnits < cost * CURRENCY_SCALE;
+  function skillState(node) {
+    if (node.comingSoon) return "coming-soon";
+    if (game.progress.purchasedNodeIds.includes(node.id)) return "purchased";
+    const owned = new Set(game.progress.purchasedNodeIds);
+    return node.prerequisites.every(id => owned.has(id)) ? "available" : "locked";
+  }
+
+  function renderSkillInspector(node, nodes) {
+    const state = skillState(node);
+    const branch = skillBranch(selectedBranchId);
+    const inspector = document.querySelector("#skill-inspector");
+    inspector.style.setProperty("--branch-color", branch.color);
+    document.querySelector("#skill-status").textContent = state.replace("-", " ").toUpperCase();
+    document.querySelector("#skill-name").textContent = node.name;
+    document.querySelector("#skill-description").textContent = node.description;
+    document.querySelector("#skill-effect").textContent = node.effect;
+    document.querySelector("#skill-cost").textContent = node.cost === null ? "—" : `${node.cost}`;
+    document.querySelector("#skill-prerequisites").textContent = node.prerequisites.length
+      ? node.prerequisites.map(id => nodes.find(item => item.id === id)?.name || id).join(", ")
+      : "None";
+    const purchase = document.querySelector("#skill-purchase");
+    const affordable = node.cost !== null && game.progress.currencyUnits >= node.cost * CURRENCY_SCALE;
+    purchase.disabled = state !== "available" || !affordable;
+    purchase.textContent = state === "purchased" ? "PURCHASED"
+      : state === "coming-soon" ? "COMING SOON"
+        : state === "locked" ? "LOCKED"
+          : affordable ? "PURCHASE" : `NEED ${node.cost}`;
+  }
+
+  function renderSkillNetwork() {
+    const branch = skillBranch(selectedBranchId);
+    const nodes = branchNodes(selectedBranchId);
+    const owned = new Set(game.progress.purchasedNodeIds);
+    if (!selectedSkillId || !nodes.some(node => node.id === selectedSkillId)) {
+      selectedSkillId = nodes.find(node => skillState(node) === "available")?.id || nodes[0].id;
     }
+    const rowHeight = 84;
+    const height = nodes.length * rowHeight + 50;
+    const width = 240;
+    const positions = new Map(nodes.map((node, index) => [node.id, {
+      x: index % 2 === 0 ? 72 : 168,
+      y: 35 + index * rowHeight
+    }]));
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("preserveAspectRatio", "none");
+    for (const node of nodes) {
+      const target = positions.get(node.id);
+      const prerequisiteId = node.prerequisites[0];
+      const source = prerequisiteId ? positions.get(prerequisiteId) : { x: 120, y: 0 };
+      if (!source) continue;
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", `M ${source.x} ${source.y} C ${source.x} ${source.y + 32}, ${target.x} ${target.y - 32}, ${target.x} ${target.y}`);
+      const state = skillState(node);
+      path.classList.add("skill-connection");
+      if (owned.has(node.id)) path.classList.add("purchased");
+      else if (state === "available") path.classList.add("available");
+      svg.append(path);
+    }
+    const positionsElement = document.createElement("div");
+    positionsElement.className = "skill-node-layer";
+    for (const node of nodes) {
+      const position = positions.get(node.id);
+      const state = skillState(node);
+      const positionElement = document.createElement("div");
+      positionElement.className = `skill-node-position ${state}`;
+      if (node.id === selectedSkillId) positionElement.classList.add("selected");
+      positionElement.style.left = `${position.x / width * 100}%`;
+      positionElement.style.top = `${position.y}px`;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "skill-node";
+      button.dataset.skillId = node.id;
+      button.setAttribute("aria-label", `${node.name}, ${state.replace("-", " ")}`);
+      const symbol = document.createElement("span");
+      symbol.className = "skill-node-symbol";
+      symbol.textContent = state === "purchased" ? "✓" : node.level ? `L${node.level}` : "•";
+      button.append(symbol);
+      const label = document.createElement("span");
+      label.className = "skill-node-label";
+      label.textContent = node.name;
+      button.addEventListener("click", () => {
+        selectedSkillId = node.id;
+        renderSkillNetwork();
+      });
+      positionElement.append(button, label);
+      positionsElement.append(positionElement);
+    }
+    skillNetwork.replaceChildren(svg, positionsElement);
+    skillNetwork.style.height = `${height}px`;
+    skillNetwork.style.setProperty("--branch-color", branch.color);
+    renderSkillInspector(nodes.find(node => node.id === selectedSkillId), nodes);
   }
+
+  function renderTreeEvolution() {
+    const highest = highestUnlockedTier(game.progress.unlockedBrickTiers);
+    const next = nextBrickTier(game.progress.unlockedBrickTiers);
+    document.querySelector("#tree-total-score").textContent = game.progress.totalScore.toLocaleString();
+    document.querySelector("#tree-highest-brick").textContent = highest.name.toUpperCase();
+    document.querySelector("#tree-next-brick").textContent = next ? next.name.toUpperCase() : "ALL";
+    const fill = document.querySelector("#tree-evolution-fill");
+    if (!next) {
+      fill.style.width = "100%";
+      document.querySelector("#tree-evolution-target").textContent = "ALL BRICK TIERS UNLOCKED";
+      return;
+    }
+    fill.style.width = `${Math.min(100, game.progress.totalScore / next.unlockScore * 100)}%`;
+    document.querySelector("#tree-evolution-target").textContent =
+      `${game.progress.totalScore.toLocaleString()} / ${next.unlockScore.toLocaleString()}`;
+  }
+
+  function renderSkillTabs() {
+    skillTabs.replaceChildren(...SKILL_BRANCHES.map(branch => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "skill-tab";
+      button.textContent = branch.name;
+      button.style.setProperty("--branch-color", branch.color);
+      button.classList.toggle("active", branch.id === selectedBranchId);
+      button.setAttribute("aria-pressed", String(branch.id === selectedBranchId));
+      button.addEventListener("click", () => {
+        selectedBranchId = branch.id;
+        selectedSkillId = null;
+        renderSkillTree();
+      });
+      return button;
+    }));
+  }
+
+  function refreshSkillTree() {
+    renderSkillTabs();
+    renderTreeEvolution();
+    renderSkillNetwork();
+    upgradeBalance.textContent = displayCurrency(game.progress.currencyUnits);
+  }
+
+  function renderSkillTree() {
+    refreshSkillTree();
+  }
+
+  function refreshSkillDiagnostics() {
+    const expectedIds = purchasedNodeIdsForLevels(game.progress.levels);
+    const ownershipMatches = expectedIds.length === game.progress.purchasedNodeIds.length &&
+      expectedIds.every(id => game.progress.purchasedNodeIds.includes(id));
+    const migration = `Migration: ${ownershipMatches ? "VALID" : "RECONCILIATION REQUIRED"}`;
+    skillDiagnostics.textContent = [migration, ...SKILL_BRANCHES.map(branch => {
+      const nodes = branchNodes(branch.id);
+      const owned = nodes.filter(node => game.progress.purchasedNodeIds.includes(node.id));
+      const available = nodes.filter(node => skillState(node) === "available");
+      return [
+        `${branch.name} level: ${game.progress.levels[branch.id]}`,
+        `  Purchased: ${owned.map(node => node.id).join(", ") || "none"}`,
+        `  Available: ${available.map(node => node.id).join(", ") || "none"}`,
+        ...nodes.map(node => `  ${node.id} <- [${node.prerequisites.join(", ") || "root"}] => ${node.effect}`)
+      ].join("\n");
+    })].join("\n\n");
+  }
+
+  document.querySelector("#skill-purchase").addEventListener("click", () => {
+    const nodes = branchNodes(selectedBranchId);
+    const node = nodes.find(item => item.id === selectedSkillId);
+    if (!node || skillState(node) !== "available" || node.cost === null) return;
+    if (game.progress.currencyUnits < node.cost * CURRENCY_SCALE) return;
+    const level = node.level;
+    const updated = {
+      ...game.progress,
+      currencyUnits: game.progress.currencyUnits - node.cost * CURRENCY_SCALE,
+      levels: { ...game.progress.levels, [selectedBranchId]: level },
+      purchasedNodeIds: [...game.progress.purchasedNodeIds, node.id]
+    };
+    if (!persistProgress(updated)) return;
+    game.progress = updated;
+    if (!game.runStarted && game.state === "ready") game.reset();
+    selectedSkillId = nodes[level]?.id || node.id;
+    renderSkillTree();
+    refreshSkillDiagnostics();
+  });
 
   function openUpgrades() {
     upgradesOpen = true;
     keys.clear();
     message.hidden = true;
     upgradeScreen.hidden = false;
-    refreshUpgrades();
+    selectedBranchId = "power";
+    selectedSkillId = null;
+    refreshSkillTree();
     document.querySelector("#close-upgrades").focus();
   }
   function closeUpgrades() {
@@ -591,15 +730,19 @@ function mount() {
     canvas.focus({ preventScroll: true });
   }
   developerMenu.hidden = !params.has("breakfinityDebug");
-  developerMenu.addEventListener("toggle", refreshEvolutionDiagnostics);
+  developerMenu.addEventListener("toggle", () => {
+    refreshEvolutionDiagnostics();
+    refreshSkillDiagnostics();
+  });
   document.querySelector("#reset-run").addEventListener("click", resetGame);
   document.querySelector("#reset-upgrades").addEventListener("click", () => {
-    if (!window.confirm("Reset all permanent upgrades? Currency will be kept.")) return;
-    const updated = { ...game.progress, levels: newProgress().levels };
+    if (!window.confirm("Reset all skill-tree purchases? Currency will be kept.")) return;
+    const updated = { ...game.progress, levels: newProgress().levels, purchasedNodeIds: [] };
     if (!persistProgress(updated)) return;
     game.progress = updated;
     if (!game.runStarted && game.state === "ready") game.reset();
-    if (upgradesOpen) refreshUpgrades();
+    if (upgradesOpen) refreshSkillTree();
+    refreshSkillDiagnostics();
     developerMenu.open = false;
   });
   document.querySelector("#reset-currency").addEventListener("click", () => {
@@ -607,11 +750,11 @@ function mount() {
     const updated = { ...game.progress, currencyUnits: 0 };
     if (!persistProgress(updated)) return;
     game.progress = updated;
-    if (upgradesOpen) refreshUpgrades();
+    if (upgradesOpen) refreshSkillTree();
     developerMenu.open = false;
   });
   document.querySelector("#reset-all").addEventListener("click", () => {
-    if (!window.confirm("Reset ALL Breakfinity progress, including upgrades, currency, run count and brick evolution?")) return;
+    if (!window.confirm("Reset ALL Breakfinity progress, including skill nodes, currency, run count and brick evolution?")) return;
     const updated = newProgress();
     if (!persistProgress(updated)) return;
     game.progress = updated;

@@ -32,6 +32,9 @@
         const brickUrl = new URL("../games/breakfinity-bricks.js", location.href).href;
         const { BRICK_TIERS, chooseBrickTier, nextBrickTier, spawnDistribution } =
           await frame.contentWindow.Function("url", "return import(url)")(brickUrl);
+        const skillUrl = new URL("../games/breakfinity-skills.js", location.href).href;
+        const { SKILL_BRANCHES, buildSkillBranch, purchasedNodeIdsForLevels } =
+          await frame.contentWindow.Function("url", "return import(url)")(skillUrl);
         let game = new BreakfinityGame();
         const hit = brick => {
           game.ball = { x: brick.x + 24, y: brick.y + 27, vx: 0, vy: -270 };
@@ -58,6 +61,28 @@
           "Orange enters the weighted pool without replacing red.");
         assert(nextBrickTier(BRICK_TIERS.map(tier => tier.id)) === null,
           "The evolution tracker terminates after Gold.");
+        assert(SKILL_BRANCHES.length === 4 &&
+          buildSkillBranch("power", 0).filter(node => !node.comingSoon).length === 5 &&
+          buildSkillBranch("abundance", 0).filter(node => !node.comingSoon).length === 1,
+          "The skill tree exposes four branches with the functional node sequences.");
+        const damagePath = buildSkillBranch("power", 8);
+        assert(damagePath.filter(node => !node.comingSoon).length === 8 &&
+          damagePath.filter(node => node.comingSoon).every(node => node.prerequisites.includes("power-level-8")),
+          "Existing levels beyond the initial path generate additional nodes without losing future placeholders.");
+        assert(damagePath.filter(node => !node.comingSoon).slice(0, 5).map(node => node.cost).join(",") === "2,3,5,7,10",
+          "Skill node costs preserve the existing upgrade formula.");
+        const migratedNodes = purchasedNodeIdsForLevels({ power: 3, endurance: 2, fortune: 1, abundance: 1 });
+        assert(migratedNodes.length === 7 && migratedNodes.includes("power-level-3"),
+          "Legacy levels migrate into one purchased node per level.");
+        const extendedLegacy = loadProgress({ getItem: () => JSON.stringify({
+          version: 1,
+          currencyUnits: 20,
+          levels: { power: 7, endurance: 1, fortune: 0, abundance: 1 }
+        }) });
+        const extendedPower = buildSkillBranch("power", extendedLegacy.levels.power);
+        assert(extendedLegacy.purchasedNodeIds.filter(id => id.startsWith("power-level-")).length === 7 &&
+          extendedPower.filter(node => !node.comingSoon).length === 7,
+          "Legacy levels beyond the initial path preserve effects and generate matching owned nodes.");
         assert(scoreTransferValue(155, 260, 0) === 155 &&
           scoreTransferValue(155, 260, 0.5) > 155 &&
           scoreTransferValue(155, 260, 0.5) < 260 &&
@@ -104,10 +129,12 @@
         const evolvedProgress = newProgress();
         evolvedProgress.unlockedBrickTiers.push("orange");
         evolvedProgress.levels.fortune = 1;
+        const oldRandom = frame.contentWindow.Math.random;
+        frame.contentWindow.Math.random = () => 0.99;
         const evolvedGame = new BreakfinityGame(evolvedProgress);
         evolvedGame.launch();
-        assert(evolvedGame.bricks.every(item => item.tier === "red"), "Unlocked tiers do not replace the starting red wall.");
-        const oldRandom = frame.contentWindow.Math.random;
+        assert(evolvedGame.bricks.every(item => item.tier === "orange"),
+          "Each starting brick independently uses the weighted unlocked tier pool.");
         frame.contentWindow.Math.random = () => 0.99;
         assert(evolvedGame.spawnBrick() && evolvedGame.bricks.at(-1).tier === "orange",
           "An unlocked orange tier enters subsequent weighted spawns.");
@@ -282,7 +309,8 @@
           levels: { power: 0, endurance: 0, fortune: 0, abundance: 0 }
         }) });
         assert(migrated.runCount === 0 && migrated.unlockedBrickTiers.join(",") === "red" &&
-          migrated.bestRunScore === 0 && migrated.totalScore === 0,
+          migrated.bestRunScore === 0 && migrated.totalScore === 0 &&
+          migrated.purchasedNodeIds.length === 0,
           "Existing saves migrate with a zero counter and initial brick evolution progress.");
         const migratedEvolution = loadProgress({ getItem: () => JSON.stringify({
           version: 1,
@@ -294,7 +322,8 @@
         }) });
         assert(migratedEvolution.totalScore === 0 &&
           migratedEvolution.unlockedBrickTiers.join(",") === "red,orange" &&
-          migratedEvolution.bestRunScore === 270 && migratedEvolution.currencyUnits === 40,
+        migratedEvolution.bestRunScore === 270 && migratedEvolution.currencyUnits === 40 &&
+        migratedEvolution.purchasedNodeIds.join(",") === "power-level-1",
           "Phase 3A progress stays intact without inventing Total Score history.");
         let rejected = false;
         try { loadProgress({ getItem: () => '{"version":1,"currencyUnits":-1}' }); } catch (error) { rejected = true; }
@@ -375,16 +404,34 @@
           doc.querySelector("#evolution-target").textContent.includes("26 / 250"),
           "A later run adds to Total Score and evolution progress, not Run Score.");
         doc.querySelector("#open-upgrades").click();
-        assert(doc.querySelectorAll(".upgrade-card").length === 4 &&
-          !doc.querySelector('[data-upgrade="power"]').disabled &&
-          doc.querySelector('[data-upgrade="endurance"]').disabled,
-          "All four upgrades show with affordability reflected by each purchase button.");
-        const powerButton = doc.querySelector('[data-upgrade="power"]');
-        assert(!powerButton.disabled, "A purchase is enabled when enough currency is available.");
-        powerButton.click();
+        assert(doc.querySelectorAll(".skill-tab").length === 4 &&
+          doc.querySelectorAll(".skill-node").length > 5 &&
+          doc.querySelector("#tree-total-score").textContent === "26",
+          "The replacement interface shows four branch tabs and a connected node network.");
+        doc.querySelector('[data-skill-id="power-level-2"]').click();
+        assert(doc.querySelector("#skill-status").textContent === "LOCKED" &&
+          doc.querySelector("#skill-prerequisites").textContent.includes("Ball Damage I") &&
+          doc.querySelector("#skill-purchase").disabled,
+          "Locked nodes show and enforce their prerequisite.");
+        doc.querySelector('[data-skill-id="power-level-1"]').click();
+        assert(doc.querySelector("#skill-status").textContent === "AVAILABLE" &&
+          !doc.querySelector("#skill-purchase").disabled,
+          "A prerequisite-free node becomes available with sufficient currency.");
+        doc.querySelector("#skill-purchase").click();
         const purchased = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
         assert(purchased.currencyUnits === 0 && purchased.levels.power === 1,
           "Purchasing an upgrade deducts currency and saves the level.");
+        assert(purchased.purchasedNodeIds.includes("power-level-1") &&
+          !doc.querySelector('[data-skill-id="power-level-1"]').closest(".skill-node-position").classList.contains("available"),
+          "A purchased node is saved once and changes to the purchased visual state.");
+        const reloadedPurchase = loadProgress({ getItem: () => JSON.stringify(purchased) });
+        assert(reloadedPurchase.levels.power === 1 &&
+          reloadedPurchase.purchasedNodeIds.join(",") === "power-level-1",
+          "Purchased node ownership survives a reload.");
+        doc.querySelector('[data-skill-id="power-critical-chance"]').click();
+        assert(doc.querySelector("#skill-status").textContent === "COMING SOON" &&
+          doc.querySelector("#skill-purchase").disabled,
+          "Future abilities remain inspectable but cannot be purchased.");
         assert(purchased.totalScore === 26, "Currency spending does not reduce Total Score.");
         doc.querySelector("#close-upgrades").click();
         doc.querySelector("#next-run").click();
@@ -428,7 +475,8 @@
           evolutionReset.totalScore === 0 &&
           evolutionReset.currencyUnits === beforeEvolutionReset.currencyUnits &&
           evolutionReset.runCount === beforeEvolutionReset.runCount &&
-          evolutionReset.levels.power === beforeEvolutionReset.levels.power,
+          evolutionReset.levels.power === beforeEvolutionReset.levels.power &&
+          evolutionReset.purchasedNodeIds.includes("power-level-1"),
           "Resetting brick evolution preserves currency, upgrades and run count.");
         let warning = "";
         frame.contentWindow.confirm = message => {
@@ -440,11 +488,20 @@
           JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1")).levels.power === 1,
           "New Game warns and cancellation preserves the current game.");
         frame.contentWindow.confirm = () => true;
+        const beforeSkillReset = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
+        doc.querySelector("#reset-upgrades").click();
+        const skillReset = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
+        assert(skillReset.purchasedNodeIds.length === 0 && skillReset.levels.power === 0 &&
+          skillReset.currencyUnits === beforeSkillReset.currencyUnits &&
+          skillReset.totalScore === beforeSkillReset.totalScore &&
+          skillReset.unlockedBrickTiers.join(",") === beforeSkillReset.unlockedBrickTiers.join(","),
+          "Resetting skill-tree purchases preserves currency and brick evolution.");
         doc.querySelector("#new-game").click();
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
         const newGameState = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
         assert(newGameState.runCount === 0 && newGameState.currencyUnits === 0 &&
           Object.values(newGameState.levels).every(level => level === 0) &&
+          newGameState.purchasedNodeIds.length === 0 &&
           newGameState.unlockedBrickTiers.join(",") === "red" && newGameState.bestRunScore === 0 &&
           newGameState.totalScore === 0 &&
           doc.querySelector("#run-number").textContent === "RUN 1" &&
@@ -458,6 +515,7 @@
         const resetState = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
         assert(resetState.runCount === 0 && resetState.currencyUnits === 0 &&
           Object.values(resetState.levels).every(level => level === 0) &&
+          resetState.purchasedNodeIds.length === 0 &&
           resetState.unlockedBrickTiers.join(",") === "red" && resetState.bestRunScore === 0 &&
           resetState.totalScore === 0 &&
           doc.querySelector("#run-number").textContent === "RUN 1",

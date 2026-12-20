@@ -19,6 +19,7 @@ export function newProgress() {
     totalScore: 0,
     unlockedBrickTiers: ["red"],
     bestRunScore: 0,
+    purchasedNodeIds: [],
     levels: { power: 0, endurance: 0, fortune: 0, abundance: 0 }
   };
 }
@@ -52,6 +53,25 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   if (!Number.isSafeInteger(bestRunScore) || bestRunScore < 0) {
     throw new Error("Breakfinity save data contains an invalid personal best score.");
   }
+  const levels = Object.fromEntries(Object.keys(UPGRADES).map(name => [name, progress.levels[name]]));
+  const purchasedInput = progress.purchasedNodeIds === undefined ? [] : progress.purchasedNodeIds;
+  if (!Array.isArray(purchasedInput) || purchasedInput.some(id => typeof id !== "string")) {
+    throw new Error("Breakfinity save data contains invalid skill node ownership.");
+  }
+  for (const id of new Set(purchasedInput)) {
+    const match = /^(power|endurance|fortune|abundance)-level-(\d+)$/.exec(id);
+    if (!match) throw new Error(`Breakfinity save data contains an unknown skill node: ${id}`);
+    const branch = match[1];
+    const level = Number(match[2]);
+    if (!Number.isSafeInteger(level) || level < 1 ||
+        (UPGRADES[branch].maxLevel !== undefined && level > UPGRADES[branch].maxLevel)) {
+      throw new Error(`Breakfinity save data contains an invalid skill node: ${id}`);
+    }
+    levels[branch] = Math.max(levels[branch], level);
+  }
+  const purchasedNodeIds = Object.entries(levels).flatMap(([branch, level]) =>
+    Array.from({ length: level }, (_, index) => `${branch}-level-${index + 1}`)
+  );
   return {
     version: 1,
     currencyUnits: progress.currencyUnits,
@@ -59,7 +79,8 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     totalScore,
     unlockedBrickTiers: [...unlockedBrickTiers],
     bestRunScore,
-    levels: Object.fromEntries(Object.keys(UPGRADES).map(name => [name, progress.levels[name]]))
+    purchasedNodeIds,
+    levels
   };
 }
 

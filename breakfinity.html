@@ -23,11 +23,12 @@
             <summary>DEV</summary>
             <div class="developer-actions">
               <button id="reset-run" type="button">Reset run</button>
-              <button id="reset-upgrades" type="button">Reset upgrades</button>
+              <button id="reset-upgrades" type="button">Reset skill tree</button>
               <button id="reset-currency" type="button">Reset currency</button>
               <button id="reset-evolution" type="button">Reset brick evolution</button>
               <button id="reset-all" type="button">Reset all progress</button>
               <pre id="evolution-diagnostics">Evolution diagnostics</pre>
+              <pre id="skill-diagnostics">Skill diagnostics</pre>
             </div>
           </details>
         </div>
@@ -66,7 +67,7 @@
             </div>
           </section>
           <div class="summary-actions">
-            <button id="open-upgrades" type="button">UPGRADES</button>
+            <button id="open-upgrades" type="button">SKILL TREE</button>
             <button id="next-run" type="button">START NEXT RUN</button>
           </div>
         </div>
@@ -78,11 +79,32 @@
       </div>
       <section id="upgrades-screen" aria-labelledby="upgrades-title" hidden>
         <header class="upgrades-header">
-          <div><h2 id="upgrades-title">UPGRADES</h2><p>Balance: <strong id="upgrade-balance">0</strong></p></div>
+          <div><h2 id="upgrades-title">SKILL TREE</h2><p>Balance: <strong id="upgrade-balance">0</strong></p></div>
           <button id="close-upgrades" type="button">BACK</button>
         </header>
-        <div id="upgrade-cards" class="upgrade-cards"></div>
-        <p class="upgrades-note">Upgrades apply to your next run.</p>
+        <nav id="skill-tabs" class="skill-tabs" aria-label="Skill tree branches"></nav>
+        <section class="tree-evolution" aria-label="Brick Evolution progress">
+          <div><strong id="tree-total-score">0</strong><span>TOTAL SCORE</span></div>
+          <div><strong id="tree-highest-brick">RED</strong><span>HIGHEST BRICK</span></div>
+          <div><strong id="tree-next-brick">ORANGE</strong><span>NEXT UNLOCK</span></div>
+          <div class="tree-evolution-progress"><span id="tree-evolution-fill"></span></div>
+          <p id="tree-evolution-target">0 / 250</p>
+        </section>
+        <div class="skill-tree-scroll">
+          <aside id="skill-inspector" class="skill-inspector" aria-live="polite">
+            <p id="skill-status" class="skill-status">AVAILABLE</p>
+            <h3 id="skill-name">Ball Damage I</h3>
+            <p id="skill-description"></p>
+            <dl>
+              <div><dt>Effect</dt><dd id="skill-effect">+1 Permanent Ball Damage</dd></div>
+              <div><dt>Cost</dt><dd id="skill-cost">2</dd></div>
+              <div><dt>Prerequisites</dt><dd id="skill-prerequisites">None</dd></div>
+            </dl>
+            <button id="skill-purchase" type="button">PURCHASE</button>
+          </aside>
+          <div id="skill-network" class="skill-network"></div>
+        </div>
+        <p class="upgrades-note">Purchased skills apply to your next run.</p>
       </section>
     </section>
     <div class="control-zone" id="controls" aria-label="Paddle controls: use arrow keys or A and D on desktop, or swipe and tap on mobile">
