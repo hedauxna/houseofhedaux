@@ -25,6 +25,12 @@ export const BREAKFINITY_CONFIG = Object.freeze({
 });
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
+export function scoreTransferValue(before, after, progress) {
+  const normalized = clamp(progress, 0, 1);
+  const eased = 1 - (1 - normalized) ** 3;
+  return Math.round(before + (after - before) * eased);
+}
+
 export class BreakfinityGame {
   constructor(progress = newProgress(), persist = () => true) {
     this.progress = progress;
@@ -537,8 +543,7 @@ function mount() {
     function advance(now) {
       if (token !== scoreAnimationToken) return;
       const progress = Math.min(1, (now - startedAt) / BREAKFINITY_CONFIG.scoreTransferDuration);
-      const eased = 1 - (1 - progress) ** 3;
-      valueElement.textContent = Math.round(before + (after - before) * eased).toLocaleString();
+      valueElement.textContent = scoreTransferValue(before, after, progress).toLocaleString();
       if (progress < 1) {
         scoreAnimationFrame = requestAnimationFrame(advance);
         return;
