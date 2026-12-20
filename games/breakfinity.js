@@ -10,11 +10,15 @@ const BRICK_HEIGHT = 20;
 const BRICK_GAP = 7;
 const BRICK_LEFT = 18.5;
 const BRICK_TOP = 23;
-const BRICK_CAPACITY = 30;
 const BRICK_HEALTH = 5;
 const BALL_DAMAGE = 2;
-const SPAWN_INTERVAL = 5;
 const SPAWN_ANIMATION = 0.3;
+export const BREAKFINITY_CONFIG = Object.freeze({
+  runDuration: 30,
+  brickSpawnInterval: 5,
+  additionalBrickQuantity: 0,
+  maxActiveBricks: 30
+});
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 export class BreakfinityGame {
@@ -22,13 +26,15 @@ export class BreakfinityGame {
     this.reset();
   }
 
-  reset() {
+  reset({ preserveCurrency = false } = {}) {
+    this.totalCurrency = preserveCurrency ? this.totalCurrency : 0;
     this.paddleX = (WIDTH - PADDLE_WIDTH) / 2;
     this.bricks = [];
     this.particles = [];
     this.damage = 0;
-    this.currency = 0;
-    this.spawnTimer = 0;
+    this.runCurrency = 0;
+    this.bricksDestroyed = 0;
+    this.timeRemaining = BREAKFINITY_CONFIG.runDuration;
     this.runStarted = false;
     this.state = "ready";
     this.parkBall();
@@ -49,7 +55,7 @@ export class BreakfinityGame {
   spawnBrick() {
     const occupied = new Set(this.bricks.map(brick => brick.index));
     const available = [];
-    for (let index = 0; index < BRICK_CAPACITY; index++) {
+    for (let index = 0; index < BREAKFINITY_CONFIG.maxActiveBricks; index++) {
       if (occupied.has(index)) continue;
       const x = BRICK_LEFT + (index % 6) * (BRICK_WIDTH + BRICK_GAP);
       const y = BRICK_TOP + Math.floor(index / 6) * (BRICK_HEIGHT + BRICK_GAP);
@@ -64,7 +70,9 @@ export class BreakfinityGame {
 
   destroyBrick(brick) {
     this.bricks.splice(this.bricks.indexOf(brick), 1);
-    this.currency++;
+    this.bricksDestroyed++;
+    this.runCurrency++;
+    this.totalCurrency++;
     for (let index = 0; index < 6; index++) {
       const angle = index * Math.PI / 3;
       this.particles.push({
@@ -83,6 +91,7 @@ export class BreakfinityGame {
   }
 
   movePaddle(x) {
+    if (this.state === "complete") return;
     this.paddleX = clamp(x, 0, WIDTH - PADDLE_WIDTH);
     if (this.state === "ready") this.parkBall();
   }
@@ -95,24 +104,21 @@ export class BreakfinityGame {
   }
 
   update(dt, elapsed = dt) {
+    if (this.state === "complete") return;
+    let activeDt = dt;
     if (this.runStarted) {
-      this.spawnTimer += elapsed;
-      const attempts = Math.floor(this.spawnTimer / SPAWN_INTERVAL);
-      this.spawnTimer -= attempts * SPAWN_INTERVAL;
-      for (let index = 0; index < attempts; index++) {
-        if (!this.spawnBrick()) break;
-      }
+      if (elapsed > 0) activeDt *= Math.min(elapsed, this.timeRemaining) / elapsed;
+      this.timeRemaining = Math.max(0, this.timeRemaining - elapsed);
     }
-    for (const brick of this.bricks) brick.spawnAge = Math.min(SPAWN_ANIMATION, brick.spawnAge + dt);
+    for (const brick of this.bricks) brick.spawnAge = Math.min(SPAWN_ANIMATION, brick.spawnAge + activeDt);
     for (const particle of this.particles) {
-      particle.x += particle.vx * dt;
-      particle.y += particle.vy * dt;
-      particle.life -= dt;
+      particle.x += particle.vx * activeDt;
+      particle.y += particle.vy * activeDt;
+      particle.life -= activeDt;
     }
     this.particles = this.particles.filter(particle => particle.life > 0);
-    if (this.state !== "playing") return;
-    const steps = Math.max(1, Math.ceil(SPEED * dt / (BALL_RADIUS / 2)));
-    const step = dt / steps;
+    const steps = this.state === "playing" && activeDt > 0 ? Math.ceil(SPEED * activeDt / (BALL_RADIUS / 2)) : 0;
+    const step = steps ? activeDt / steps : 0;
     for (let i = 0; i < steps && this.state === "playing"; i++) {
       const ball = this.ball;
       const previousX = ball.x;
@@ -157,6 +163,7 @@ export class BreakfinityGame {
         this.parkBall();
       }
     }
+    if (this.runStarted && this.timeRemaining === 0) this.state = "complete";
   }
 }
 
@@ -181,11 +188,36 @@ function render(ctx, game, time) {
     ctx.globalAlpha = Math.min(1, brick.spawnAge / SPAWN_ANIMATION);
     ctx.translate(brick.x + BRICK_WIDTH / 2, brick.y + BRICK_HEIGHT / 2);
     ctx.scale(scale, scale);
-    if (brick.health <= 1) ctx.globalAlpha *= 0.82 + 0.18 * (0.5 + 0.5 * Math.sin(time / 180));
-    ctx.fillStyle = brick.health === brick.maxHealth ? "#b92f40" : "#8e2635";
+    const healthRatio = brick.health / brick.maxHealth;
+    if (healthRatio < 0.5) ctx.globalAlpha *= 0.9 + 0.1 * (0.5 + 0.5 * Math.sin(time / 180));
+    ctx.fillStyle = healthRatio >= 1 ? "#b92f40" : healthRatio >= 0.5 ? "#8e2635" : "#6e1d2b";
     roundedRect(ctx, -BRICK_WIDTH / 2, -BRICK_HEIGHT / 2, BRICK_WIDTH, BRICK_HEIGHT, 4);
-    ctx.fillStyle = brick.health === brick.maxHealth ? "#ed6970" : "#c84c59";
+    ctx.fillStyle = healthRatio >= 1 ? "#ed6970" : "#c84c59";
     ctx.fillRect(-BRICK_WIDTH / 2 + 5, -BRICK_HEIGHT / 2 + 3, BRICK_WIDTH - 10, 2);
+    if (healthRatio < 0.5) {
+      ctx.strokeStyle = "#ffb5a7";
+      ctx.lineWidth = healthRatio < 0.25 ? 2 : 1.4;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(-2, -8);
+      ctx.lineTo(-5, -3);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(-3, 5);
+      ctx.lineTo(1, 8);
+      ctx.moveTo(-5, -3);
+      ctx.lineTo(-12, -5);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(8, -2);
+      if (healthRatio < 0.25) {
+        ctx.lineTo(12, -6);
+        ctx.moveTo(-3, 5);
+        ctx.lineTo(-10, 7);
+        ctx.moveTo(1, 8);
+        ctx.lineTo(7, 6);
+      }
+      ctx.stroke();
+    }
     ctx.restore();
   }
   for (const particle of game.particles) {
@@ -215,22 +247,41 @@ function mount() {
   const ctx = canvas.getContext("2d");
   const controls = document.querySelector("#controls");
   const message = document.querySelector("#message");
+  const title = document.querySelector("#message-title");
+  const hint = document.querySelector("#message-hint");
+  const summary = document.querySelector("#run-summary");
+  const nextRun = document.querySelector("#next-run");
   const reset = document.querySelector(".reset-button");
   const score = document.querySelector("#score");
   const damage = document.querySelector("#damage");
   const currency = document.querySelector("#currency");
+  const timeRemaining = document.querySelector("#time-remaining");
   const keys = new Set();
   let pointer = null;
   let previousTime = null;
   let shownState = "";
   let shownDamage = -1;
   let shownCurrency = -1;
+  let shownTime = -1;
+
+  function formatTime(seconds) {
+    const whole = Math.ceil(seconds);
+    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+  }
 
   function resetGame() {
     game.reset();
+    previousTime = null;
+    keys.clear();
   }
   reset.hidden = !new URLSearchParams(location.search).has("breakfinityDebug");
   reset.addEventListener("click", resetGame);
+  nextRun.addEventListener("click", () => {
+    game.reset({ preserveCurrency: true });
+    previousTime = null;
+    keys.clear();
+    nextRun.blur();
+  });
 
   canvas.addEventListener("pointermove", event => {
     if (event.pointerType !== "mouse") return;
@@ -281,17 +332,35 @@ function mount() {
     if (shownState !== game.state) {
       shownState = game.state;
       message.hidden = game.state === "playing";
+      const complete = game.state === "complete";
+      title.textContent = complete ? "RUN COMPLETE" : "TAP TO START";
+      hint.hidden = complete;
+      summary.hidden = !complete;
+      message.classList.toggle("message-complete", complete);
+      if (complete) {
+        document.querySelector("#summary-score").textContent = game.damage;
+        document.querySelector("#summary-damage").textContent = game.damage;
+        document.querySelector("#summary-bricks").textContent = game.bricksDestroyed;
+        document.querySelector("#summary-currency").textContent = game.runCurrency;
+        document.querySelector("#summary-duration").textContent = formatTime(BREAKFINITY_CONFIG.runDuration);
+        keys.clear();
+      }
     }
     if (shownDamage !== game.damage) {
       shownDamage = game.damage;
       score.textContent = game.damage;
       damage.textContent = game.damage;
     }
-    if (shownCurrency !== game.currency) {
-      shownCurrency = game.currency;
-      currency.textContent = game.currency;
+    if (shownCurrency !== game.totalCurrency) {
+      shownCurrency = game.totalCurrency;
+      currency.textContent = game.totalCurrency;
     }
-    render(ctx, game, time);
+    const displayedTime = Math.ceil(game.timeRemaining);
+    if (shownTime !== displayedTime) {
+      shownTime = displayedTime;
+      timeRemaining.textContent = formatTime(game.timeRemaining);
+    }
+    render(ctx, game, game.state === "complete" ? 0 : time);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
