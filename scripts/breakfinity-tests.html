@@ -20,11 +20,11 @@
           game.ball = { x: brick.x + 24, y: brick.y + 27, vx: 0, vy: -270 };
           game.update(0.02, 0);
         };
-        assert(game.bricks.length === 12 && game.bricks.every(brick => brick.health === 5 && brick.maxHealth === 5),
-          "The initial wall has 12 red bricks at 5 health.");
-        assert(new Set(game.bricks.map(brick => brick.index)).size === 12, "Starting positions do not overlap.");
+        assert(game.bricks.length === 6 && game.bricks.every(brick => brick.health === 5 && brick.maxHealth === 5),
+          "The initial wall has 6 red bricks at 5 health.");
+        assert(new Set(game.bricks.map(brick => brick.index)).size === 6, "Starting positions do not overlap.");
         game.update(0, 10);
-        assert(game.bricks.length === 12 && game.timeRemaining === 30, "The run timer waits for the first launch.");
+        assert(game.bricks.length === 6 && game.timeRemaining === 60, "The run timer waits for the first launch.");
         game.movePaddle(-100);
         assert(game.paddleX === 0 && game.ball.x === 45, "The paddle and parked ball stop at the left edge.");
         game.movePaddle(999);
@@ -44,10 +44,10 @@
         game.reset();
         game.launch();
         game.update(0, 20);
-        assert(game.bricks.length === 12 && game.timeRemaining === 10, "No bricks spawn automatically during the run.");
+        assert(game.bricks.length === 6 && game.timeRemaining === 40, "No bricks spawn automatically during the run.");
         game.reset();
         game.launch();
-        const brick = game.bricks[6];
+        const brick = game.bricks[0];
         hit(brick);
         assert(brick.health === 3 && game.damage === 2 && game.runCurrency === 0 && game.ball.vy > 0,
           "The first hit deals two damage and bounces the ball.");
@@ -62,7 +62,7 @@
         assert(game.particles.length === 0, "Particles expire.");
         game.reset();
         game.launch();
-        const lastBrick = game.bricks[6];
+        const lastBrick = game.bricks[0];
         game.bricks = [lastBrick];
         lastBrick.health = 1;
         hit(lastBrick);
@@ -74,10 +74,10 @@
         hit(replacement);
         assert(game.bricks.length === 1 && game.bricks[0] !== replacement && game.bricksDestroyed === 2,
           "Each replacement is immediately replaced again when destroyed.");
-        game.update(0, 29.99);
-        assert(game.state === "playing" && game.timeRemaining > 0, "The run remains active before 30 seconds.");
+        game.update(0, 59.99);
+        assert(game.state === "playing" && game.timeRemaining > 0, "The run remains active before 60 seconds.");
         game.update(0, 0.02);
-        assert(game.state === "complete" && game.timeRemaining === 0, "The run ends at 30 seconds.");
+        assert(game.state === "complete" && game.timeRemaining === 0, "The run ends at 60 seconds.");
         const finished = JSON.stringify({ ball: game.ball, bricks: game.bricks, particles: game.particles, damage: game.damage });
         game.movePaddle(0);
         game.launch();
@@ -87,12 +87,12 @@
           "Completion freezes ball, paddle, bricks, particles and damage.");
         game.reset({ preserveCurrency: true });
         assert(game.state === "ready" && !game.runStarted && game.paddleX === 135 &&
-          game.ball.x === 180 && game.bricks.length === 12 && game.bricks.every(item => item.health === 5) &&
+          game.ball.x === 180 && game.bricks.length === 6 && game.bricks.every(item => item.health === 5) &&
           game.damage === 0 && game.runCurrency === 0 && game.totalCurrency === 2 &&
           game.timeRemaining === BREAKFINITY_CONFIG.runDuration && game.particles.length === 0,
           "The next run resets gameplay while retaining total currency.");
         game.launch();
-        const nextRunBrick = game.bricks[6];
+        const nextRunBrick = game.bricks[0];
         nextRunBrick.health = 1;
         hit(nextRunBrick);
         assert(game.runCurrency === 1 && game.totalCurrency === 3, "New earnings accumulate on the retained total.");
@@ -106,7 +106,7 @@
         const originalUpdate = BreakfinityGame.prototype.update;
         BreakfinityGame.prototype.update = function () {
           this.launch();
-          const target = this.bricks[6];
+          const target = this.bricks[0];
           for (let index = 0; index < 3; index++) {
             this.ball = { x: target.x + 24, y: target.y + 27, vx: 0, vy: -270 };
             originalUpdate.call(this, 0.02, 0);
@@ -125,11 +125,11 @@
           !doc.querySelector("#run-summary").hidden && doc.querySelector("#time-remaining").textContent === "0:00" &&
           doc.querySelector("#summary-score").textContent === "5" && doc.querySelector("#summary-damage").textContent === "5" &&
           doc.querySelector("#summary-bricks").textContent === "1" && doc.querySelector("#summary-currency").textContent === "1" &&
-          doc.querySelector("#summary-duration").textContent === "0:30", "The summary displays all completed run results.");
+          doc.querySelector("#summary-duration").textContent === "1:00", "The summary displays all completed run results.");
         doc.querySelector("#next-run").click();
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
         assert(doc.querySelector("#score").textContent === "0" && doc.querySelector("#damage").textContent === "0" &&
-          doc.querySelector("#currency").textContent === "1" && doc.querySelector("#time-remaining").textContent === "0:30" &&
+          doc.querySelector("#currency").textContent === "1" && doc.querySelector("#time-remaining").textContent === "1:00" &&
           doc.querySelector("#run-summary").hidden && doc.querySelector("#message-title").textContent === "TAP TO START",
           "Starting the next run preserves total currency and resets the HUD.");
         doc.querySelector(".reset-button").click();

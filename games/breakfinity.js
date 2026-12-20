@@ -14,7 +14,7 @@ const BRICK_HEALTH = 5;
 const BALL_DAMAGE = 2;
 const SPAWN_ANIMATION = 0.3;
 export const BREAKFINITY_CONFIG = Object.freeze({
-  runDuration: 30,
+  runDuration: 60,
   brickSpawnInterval: 5,
   additionalBrickQuantity: 0,
   maxActiveBricks: 30
@@ -38,7 +38,7 @@ export class BreakfinityGame {
     this.runStarted = false;
     this.state = "ready";
     this.parkBall();
-    for (let index = 0; index < 12; index++) this.addBrick(index, false);
+    for (let index = 0; index < 6; index++) this.addBrick(index, false);
   }
 
   addBrick(index, animate = true) {
