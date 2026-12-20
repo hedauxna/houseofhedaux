@@ -1,0 +1,52 @@
+export const PROGRESS_KEY = "breakfinity.progress.v1";
+export const CURRENCY_SCALE = 4;
+export const UPGRADE_COST_MULTIPLIER = 1.5;
+
+export const UPGRADES = Object.freeze({
+  power: { name: "POWER", description: "Ball Damage", baseCost: 2 },
+  endurance: { name: "ENDURANCE", description: "Run Duration", baseCost: 3 },
+  fortune: { name: "FORTUNE", description: "Currency Bonus", baseCost: 4 },
+  abundance: { name: "ABUNDANCE", description: "Brick Production", baseCost: 5, maxLevel: 1 }
+});
+
+export function newProgress() {
+  return { version: 1, currencyUnits: 0, levels: { power: 0, endurance: 0, fortune: 0, abundance: 0 } };
+}
+
+export function loadProgress(storage, key = PROGRESS_KEY) {
+  const raw = storage.getItem(key);
+  if (raw === null) return newProgress();
+  const progress = JSON.parse(raw);
+  if (!progress || progress.version !== 1 || !Number.isSafeInteger(progress.currencyUnits) || progress.currencyUnits < 0 ||
+      !progress.levels || typeof progress.levels !== "object" ||
+      Object.keys(UPGRADES).some(name => !Number.isSafeInteger(progress.levels[name]) || progress.levels[name] < 0 ||
+        (UPGRADES[name].maxLevel !== undefined && progress.levels[name] > UPGRADES[name].maxLevel))) {
+    throw new Error("Breakfinity save data is invalid or from an unsupported version.");
+  }
+  return {
+    version: 1,
+    currencyUnits: progress.currencyUnits,
+    levels: Object.fromEntries(Object.keys(UPGRADES).map(name => [name, progress.levels[name]]))
+  };
+}
+
+export function upgradeCost(name, level) {
+  const upgrade = UPGRADES[name];
+  if (upgrade.maxLevel !== undefined && level >= upgrade.maxLevel) return null;
+  const cost = Math.round(upgrade.baseCost * UPGRADE_COST_MULTIPLIER ** level);
+  return Number.isSafeInteger(cost) ? cost : null;
+}
+
+export function upgradeEffect(name, level, runDuration) {
+  switch (name) {
+    case "power": return `${2 + level} damage`;
+    case "endurance": return `${runDuration + 5 * level} seconds`;
+    case "fortune": return `+${25 * level}% currency`;
+    case "abundance": return level ? "1 brick / 10 sec" : "Disabled";
+    default: throw new Error(`Unknown upgrade: ${name}`);
+  }
+}
+
+export function displayCurrency(units) {
+  return Math.floor(units / CURRENCY_SCALE).toLocaleString();
+}

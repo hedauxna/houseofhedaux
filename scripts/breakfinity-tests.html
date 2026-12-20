@@ -4,7 +4,7 @@
 <body>
   <h1>Breakfinity regression tests</h1>
   <pre id="results">Running...</pre>
-  <iframe id="game" src="../breakfinity.html?breakfinityDebug=1" title="Breakfinity test game"></iframe>
+  <iframe id="game" title="Breakfinity test game"></iframe>
   <script>
     const results = document.querySelector("#results");
     const frame = document.querySelector("#game");
@@ -15,7 +15,10 @@
       try {
         const moduleUrl = new URL("../games/breakfinity.js", location.href).href;
         const { BreakfinityGame, BREAKFINITY_CONFIG } = await frame.contentWindow.Function("url", "return import(url)")(moduleUrl);
-        const game = new BreakfinityGame();
+        const progressUrl = new URL("../games/breakfinity-progress.js", location.href).href;
+        const { newProgress, loadProgress, upgradeCost, displayCurrency } =
+          await frame.contentWindow.Function("url", "return import(url)")(progressUrl);
+        let game = new BreakfinityGame();
         const hit = brick => {
           game.ball = { x: brick.x + 24, y: brick.y + 27, vx: 0, vy: -270 };
           game.update(0.02, 0);
@@ -60,7 +63,7 @@
         assert(game.particles.length === 6, "A destroyed brick produces particles.");
         game.update(0.4, 0);
         assert(game.particles.length === 0, "Particles expire.");
-        game.reset();
+        game = new BreakfinityGame();
         game.launch();
         const lastBrick = game.bricks[0];
         game.bricks = [lastBrick];
@@ -85,7 +88,7 @@
         assert(game.state === "complete" && game.paddleX === 135 &&
           finished === JSON.stringify({ ball: game.ball, bricks: game.bricks, particles: game.particles, damage: game.damage }),
           "Completion freezes ball, paddle, bricks, particles and damage.");
-        game.reset({ preserveCurrency: true });
+        game.reset();
         assert(game.state === "ready" && !game.runStarted && game.paddleX === 135 &&
           game.ball.x === 180 && game.bricks.length === 6 && game.bricks.every(item => item.health === 5) &&
           game.damage === 0 && game.runCurrency === 0 && game.totalCurrency === 2 &&
@@ -96,10 +99,70 @@
         nextRunBrick.health = 1;
         hit(nextRunBrick);
         assert(game.runCurrency === 1 && game.totalCurrency === 3, "New earnings accumulate on the retained total.");
-        game.reset({ preserveCurrency: true });
-        assert(game.runCurrency === 0 && game.totalCurrency === 3, "Currency persists across multiple runs.");
         game.reset();
-        assert(game.totalCurrency === 0, "The developer reset also clears total currency.");
+        assert(game.runCurrency === 0 && game.totalCurrency === 3, "Currency persists across multiple runs.");
+        const saved = newProgress();
+        saved.levels = { power: 2, endurance: 2, fortune: 1, abundance: 1 };
+        game = new BreakfinityGame(saved);
+        assert(game.ballDamage === 4 && game.timeRemaining === 70, "Power and endurance apply to the next run.");
+        game.launch();
+        const boostedBrick = game.bricks[0];
+        hit(boostedBrick);
+        assert(boostedBrick.health === 1 && game.damage === 4, "Power increases damage without changing brick health.");
+        hit(boostedBrick);
+        assert(game.damage === 5 && game.runCurrency === 1.25 && game.totalCurrency === 1.25,
+          "Fortune awards fractional currency without excess damage.");
+        assert(displayCurrency(saved.currencyUnits) === "1", "Fractional currency is displayed as whole currency.");
+        game.update(0, 9.9);
+        assert(game.bricks.length === 5, "Abundance does not spawn early.");
+        game.update(0, 0.1);
+        assert(game.bricks.length === 6 && new Set(game.bricks.map(item => item.index)).size === 6,
+          "Abundance spawns one non-overlapping brick every ten seconds.");
+        game.update(0, 50);
+        assert(game.bricks.length === 11, "Abundance continues spawning during the run.");
+        game.update(0, 10);
+        assert(game.state === "complete" && game.bricks.length === 11, "No brick spawns at or after run completion.");
+        game.reset();
+        game.launch();
+        for (let index = 6; index < BREAKFINITY_CONFIG.maxActiveBricks; index++) game.addBrick(index, false);
+        game.update(0, 10);
+        assert(game.bricks.length === 30, "Abundance respects the active brick cap.");
+        const freeSlot = game.bricks.pop();
+        game.ball.x = freeSlot.x + 24;
+        game.ball.y = freeSlot.y + 10;
+        game.update(0, 10);
+        assert(game.bricks.length === 29, "Abundance cannot spawn on the ball.");
+        game.ball.x = 180;
+        game.ball.y = 580;
+        game.update(0, 10);
+        assert(game.bricks.length === 30, "The free position can be used after the ball moves away.");
+        game = new BreakfinityGame(saved);
+        game.launch();
+        for (let index = 0; index < 3; index++) {
+          const target = game.bricks[0];
+          target.health = 1;
+          hit(target);
+        }
+        assert(game.runCurrency === 3.75 && game.progress.currencyUnits === 20,
+          "Fractional earnings accumulate without being rounded per brick.");
+        const staged = newProgress();
+        const stagedGame = new BreakfinityGame(staged);
+        stagedGame.launch();
+        staged.levels.power = 1;
+        assert(stagedGame.ballDamage === 2, "Upgrade changes do not alter an active run.");
+        stagedGame.reset();
+        assert(stagedGame.ballDamage === 3, "Changed upgrade levels apply when the next run starts.");
+        assert(upgradeCost("power", 0) === 2 && upgradeCost("power", 1) === 3 &&
+          upgradeCost("endurance", 0) === 3 && upgradeCost("fortune", 0) === 4 &&
+          upgradeCost("abundance", 0) === 5 && upgradeCost("abundance", 1) === null,
+          "Costs scale and Abundance has one unlock level.");
+        const mockStorage = { getItem: () => JSON.stringify(saved) };
+        const restored = loadProgress(mockStorage);
+        assert(restored.currencyUnits === 20 && restored.levels.power === 2 && restored.levels.abundance === 1,
+          "Saved fractional currency and upgrade levels load correctly.");
+        let rejected = false;
+        try { loadProgress({ getItem: () => '{"version":1,"currencyUnits":-1}' }); } catch (error) { rejected = true; }
+        assert(rejected, "Invalid progress is rejected rather than overwritten.");
 
         const doc = frame.contentDocument;
         Object.defineProperty(doc, "hidden", { configurable: true, value: false });
@@ -132,17 +195,54 @@
           doc.querySelector("#currency").textContent === "1" && doc.querySelector("#time-remaining").textContent === "1:00" &&
           doc.querySelector("#run-summary").hidden && doc.querySelector("#message-title").textContent === "TAP TO START",
           "Starting the next run preserves total currency and resets the HUD.");
-        doc.querySelector(".reset-button").click();
+        doc.querySelector("#reset-run").click();
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
         assert(doc.querySelector("#score").textContent === "0" && doc.querySelector("#damage").textContent === "0" &&
-          doc.querySelector("#currency").textContent === "0" && !doc.querySelector("#message").hidden,
-          "The developer reset restores the HUD and launch prompt.");
+          doc.querySelector("#currency").textContent === "1" && !doc.querySelector("#message").hidden,
+          "The developer run reset preserves currency.");
+        doc.querySelector("#ready-upgrades").click();
+        assert(doc.querySelectorAll(".upgrade-card").length === 4 &&
+          [...doc.querySelectorAll(".upgrade-card button")].every(button => button.disabled),
+          "All four upgrades show and unaffordable purchases are disabled.");
+        doc.querySelector("#close-upgrades").click();
+        BreakfinityGame.prototype.update = function () {
+          this.launch();
+          const target = this.bricks[0];
+          target.health = 1;
+          this.ball = { x: target.x + 24, y: target.y + 27, vx: 0, vy: -270 };
+          originalUpdate.call(this, 0.02, 0);
+          originalUpdate.call(this, 0, this.timeRemaining);
+          BreakfinityGame.prototype.update = originalUpdate;
+        };
+        await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
+        doc.querySelector("#open-upgrades").click();
+        const powerButton = doc.querySelector('[data-upgrade="power"]');
+        assert(!powerButton.disabled, "A purchase is enabled when enough currency is available.");
+        powerButton.click();
+        const purchased = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
+        assert(purchased.currencyUnits === 0 && purchased.levels.power === 1,
+          "Purchasing an upgrade deducts currency and saves the level.");
+        doc.querySelector("#close-upgrades").click();
+        doc.querySelector("#next-run").click();
+        BreakfinityGame.prototype.update = function () {
+          this.launch();
+          const target = this.bricks[0];
+          this.ball = { x: target.x + 24, y: target.y + 27, vx: 0, vy: -270 };
+          originalUpdate.call(this, 0.02, 0);
+          BreakfinityGame.prototype.update = originalUpdate;
+        };
+        await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
+        assert(doc.querySelector("#damage").textContent === "3", "The purchased Power upgrade affects the next run.");
+        Object.defineProperty(doc, "hidden", { configurable: true, value: true });
+        localStorage.removeItem("breakfinity.test.v1");
         results.textContent = "All Breakfinity regression tests passed.";
       } catch (error) {
         results.textContent = `Breakfinity regression tests failed: ${error.message}`;
         console.error(error);
       }
     });
+    localStorage.removeItem("breakfinity.test.v1");
+    frame.src = "../breakfinity.html?breakfinityDebug=1&breakfinityTest=1";
   </script>
 </body>
 </html>

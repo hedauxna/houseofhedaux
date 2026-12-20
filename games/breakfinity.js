@@ -1,3 +1,5 @@
+import { CURRENCY_SCALE, PROGRESS_KEY, UPGRADES, displayCurrency, loadProgress, newProgress, upgradeCost, upgradeEffect } from "./breakfinity-progress.js";
+
 const WIDTH = 360;
 const HEIGHT = 620;
 const BALL_RADIUS = 6;
@@ -15,26 +17,34 @@ const BALL_DAMAGE = 2;
 const SPAWN_ANIMATION = 0.3;
 export const BREAKFINITY_CONFIG = Object.freeze({
   runDuration: 60,
-  brickSpawnInterval: 5,
-  additionalBrickQuantity: 0,
+  brickSpawnInterval: 10,
+  additionalBrickQuantity: 1,
   maxActiveBricks: 30
 });
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 export class BreakfinityGame {
-  constructor() {
+  constructor(progress = newProgress(), persist = () => true) {
+    this.progress = progress;
+    this.persist = persist;
     this.reset();
   }
 
-  reset({ preserveCurrency = false } = {}) {
-    this.totalCurrency = preserveCurrency ? this.totalCurrency : 0;
+  get totalCurrency() { return this.progress.currencyUnits / CURRENCY_SCALE; }
+  get runCurrency() { return this.runCurrencyUnits / CURRENCY_SCALE; }
+
+  reset() {
+    this.runLevels = { ...this.progress.levels };
+    this.ballDamage = BALL_DAMAGE + this.runLevels.power;
+    this.runDuration = BREAKFINITY_CONFIG.runDuration + 5 * this.runLevels.endurance;
     this.paddleX = (WIDTH - PADDLE_WIDTH) / 2;
     this.bricks = [];
     this.particles = [];
     this.damage = 0;
-    this.runCurrency = 0;
+    this.runCurrencyUnits = 0;
     this.bricksDestroyed = 0;
-    this.timeRemaining = BREAKFINITY_CONFIG.runDuration;
+    this.timeRemaining = this.runDuration;
+    this.spawnTimer = 0;
     this.runStarted = false;
     this.state = "ready";
     this.parkBall();
@@ -71,8 +81,10 @@ export class BreakfinityGame {
   destroyBrick(brick) {
     this.bricks.splice(this.bricks.indexOf(brick), 1);
     this.bricksDestroyed++;
-    this.runCurrency++;
-    this.totalCurrency++;
+    const earned = CURRENCY_SCALE + this.runLevels.fortune;
+    this.runCurrencyUnits += earned;
+    this.progress.currencyUnits += earned;
+    this.persist(this.progress);
     for (let index = 0; index < 6; index++) {
       const angle = index * Math.PI / 3;
       this.particles.push({
@@ -107,8 +119,18 @@ export class BreakfinityGame {
     if (this.state === "complete") return;
     let activeDt = dt;
     if (this.runStarted) {
+      const activeElapsed = Math.min(elapsed, this.timeRemaining);
       if (elapsed > 0) activeDt *= Math.min(elapsed, this.timeRemaining) / elapsed;
       this.timeRemaining = Math.max(0, this.timeRemaining - elapsed);
+      if (this.runLevels.abundance) {
+        this.spawnTimer += activeElapsed;
+        const intervals = Math.floor(this.spawnTimer / BREAKFINITY_CONFIG.brickSpawnInterval);
+        this.spawnTimer -= intervals * BREAKFINITY_CONFIG.brickSpawnInterval;
+        const attempts = intervals - (this.timeRemaining === 0 && this.spawnTimer === 0 ? 1 : 0);
+        for (let index = 0; index < attempts * BREAKFINITY_CONFIG.additionalBrickQuantity; index++) {
+          if (!this.spawnBrick()) break;
+        }
+      }
     }
     for (const brick of this.bricks) brick.spawnAge = Math.min(SPAWN_ANIMATION, brick.spawnAge + activeDt);
     for (const particle of this.particles) {
@@ -142,7 +164,7 @@ export class BreakfinityGame {
       for (const brick of this.bricks) {
         if (ball.x + BALL_RADIUS < brick.x || ball.x - BALL_RADIUS > brick.x + BRICK_WIDTH ||
             ball.y + BALL_RADIUS < brick.y || ball.y - BALL_RADIUS > brick.y + BRICK_HEIGHT) continue;
-        const damage = Math.min(BALL_DAMAGE, brick.health);
+        const damage = Math.min(this.ballDamage, brick.health);
         brick.health -= damage;
         this.damage += damage;
         if (brick.health === 0) this.destroyBrick(brick);
@@ -242,7 +264,51 @@ function render(ctx, game, time) {
 }
 
 function mount() {
-  const game = new BreakfinityGame();
+  const params = new URLSearchParams(location.search);
+  const storageNotice = document.querySelector("#storage-notice");
+  const storageMessage = document.querySelector("#storage-message");
+  const storageRetry = document.querySelector("#storage-retry");
+  const storageKey = params.has("breakfinityDebug") && params.has("breakfinityTest")
+    ? "breakfinity.test.v1" : PROGRESS_KEY;
+  let storage;
+  let progress;
+  let lastSaved;
+  try {
+    storage = window.localStorage;
+    progress = loadProgress(storage, storageKey);
+    lastSaved = storage.getItem(storageKey);
+  } catch (error) {
+    console.error("Could not load Breakfinity progress.", error);
+    storageMessage.textContent = "Could not load progress. Check browser storage, then retry. Existing data was not changed.";
+    storageNotice.classList.add("fatal");
+    storageNotice.hidden = false;
+    storageRetry.addEventListener("click", () => location.reload());
+    return;
+  }
+  function persistProgress(nextProgress) {
+    try {
+      if (storage.getItem(storageKey) !== lastSaved) {
+        console.error("Breakfinity progress changed in another tab.");
+        storageMessage.textContent = "Progress changed in another tab. Reload this tab; unsaved progress here will be lost.";
+        storageRetry.hidden = true;
+        storageNotice.hidden = false;
+        return false;
+      }
+      const serialized = JSON.stringify(nextProgress);
+      storage.setItem(storageKey, serialized);
+      lastSaved = serialized;
+      storageNotice.hidden = true;
+      return true;
+    } catch (error) {
+      console.error("Could not save Breakfinity progress.", error);
+      storageMessage.textContent = "Progress is not saved. Check browser storage and retry before leaving.";
+      storageRetry.hidden = false;
+      storageNotice.hidden = false;
+      return false;
+    }
+  }
+  const game = new BreakfinityGame(progress, persistProgress);
+  storageRetry.addEventListener("click", () => persistProgress(game.progress));
   const canvas = document.querySelector("#arena");
   const ctx = canvas.getContext("2d");
   const controls = document.querySelector("#controls");
@@ -251,7 +317,11 @@ function mount() {
   const hint = document.querySelector("#message-hint");
   const summary = document.querySelector("#run-summary");
   const nextRun = document.querySelector("#next-run");
-  const reset = document.querySelector(".reset-button");
+  const readyUpgrades = document.querySelector("#ready-upgrades");
+  const upgradeScreen = document.querySelector("#upgrades-screen");
+  const upgradeBalance = document.querySelector("#upgrade-balance");
+  const upgradeCards = document.querySelector("#upgrade-cards");
+  const developerMenu = document.querySelector(".developer-menu");
   const score = document.querySelector("#score");
   const damage = document.querySelector("#damage");
   const currency = document.querySelector("#currency");
@@ -263,6 +333,75 @@ function mount() {
   let shownDamage = -1;
   let shownCurrency = -1;
   let shownTime = -1;
+  let upgradesOpen = false;
+  const cards = {};
+
+  for (const [name, upgrade] of Object.entries(UPGRADES)) {
+    const card = document.createElement("article");
+    card.className = "upgrade-card";
+    const heading = document.createElement("h3");
+    heading.textContent = upgrade.name;
+    const description = document.createElement("p");
+    description.textContent = upgrade.description;
+    const level = document.createElement("p");
+    level.className = "upgrade-level";
+    const current = document.createElement("p");
+    const next = document.createElement("p");
+    const costLine = document.createElement("p");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.upgrade = name;
+    button.addEventListener("click", () => {
+      const currentLevel = game.progress.levels[name];
+      const cost = upgradeCost(name, currentLevel);
+      if (cost === null || game.progress.currencyUnits < cost * CURRENCY_SCALE) return;
+      const updated = {
+        ...game.progress,
+        currencyUnits: game.progress.currencyUnits - cost * CURRENCY_SCALE,
+        levels: { ...game.progress.levels, [name]: currentLevel + 1 }
+      };
+      if (!persistProgress(updated)) return;
+      game.progress = updated;
+      if (!game.runStarted && game.state === "ready") game.reset();
+      refreshUpgrades();
+    });
+    card.append(heading, description, level, current, next, costLine, button);
+    upgradeCards.append(card);
+    cards[name] = { level, current, next, costLine, button };
+  }
+
+  function refreshUpgrades() {
+    upgradeBalance.textContent = displayCurrency(game.progress.currencyUnits);
+    for (const name of Object.keys(UPGRADES)) {
+      const level = game.progress.levels[name];
+      const cost = upgradeCost(name, level);
+      const card = cards[name];
+      card.level.textContent = `Level ${level}`;
+      card.current.textContent = `Current: ${upgradeEffect(name, level, BREAKFINITY_CONFIG.runDuration)}`;
+      card.next.textContent = cost === null ? "Next: MAX" : `Next: ${upgradeEffect(name, level + 1, BREAKFINITY_CONFIG.runDuration)}`;
+      card.costLine.textContent = cost === null ? "Cost: —" : `Cost: ${cost}`;
+      card.button.textContent = cost === null ? "MAXED" : "BUY";
+      card.button.disabled = cost === null || game.progress.currencyUnits < cost * CURRENCY_SCALE;
+    }
+  }
+
+  function openUpgrades() {
+    upgradesOpen = true;
+    keys.clear();
+    message.hidden = true;
+    upgradeScreen.hidden = false;
+    refreshUpgrades();
+    document.querySelector("#close-upgrades").focus();
+  }
+  function closeUpgrades() {
+    upgradesOpen = false;
+    upgradeScreen.hidden = true;
+    message.hidden = false;
+    (game.state === "complete" ? document.querySelector("#open-upgrades") : canvas).focus({ preventScroll: true });
+  }
+  readyUpgrades.addEventListener("click", openUpgrades);
+  document.querySelector("#open-upgrades").addEventListener("click", openUpgrades);
+  document.querySelector("#close-upgrades").addEventListener("click", closeUpgrades);
 
   function formatTime(seconds) {
     const whole = Math.ceil(seconds);
@@ -273,40 +412,63 @@ function mount() {
     game.reset();
     previousTime = null;
     keys.clear();
+    upgradesOpen = false;
+    upgradeScreen.hidden = true;
+    shownState = "";
+    developerMenu.open = false;
+    canvas.focus({ preventScroll: true });
   }
-  reset.hidden = !new URLSearchParams(location.search).has("breakfinityDebug");
-  reset.addEventListener("click", resetGame);
+  developerMenu.hidden = !params.has("breakfinityDebug");
+  document.querySelector("#reset-run").addEventListener("click", resetGame);
+  document.querySelector("#reset-upgrades").addEventListener("click", () => {
+    if (!window.confirm("Reset all permanent upgrades? Currency will be kept.")) return;
+    const updated = { ...game.progress, levels: newProgress().levels };
+    if (!persistProgress(updated)) return;
+    game.progress = updated;
+    if (!game.runStarted && game.state === "ready") game.reset();
+    if (upgradesOpen) refreshUpgrades();
+    developerMenu.open = false;
+  });
+  document.querySelector("#reset-currency").addEventListener("click", () => {
+    if (!window.confirm("Reset all saved currency? Upgrades will be kept.")) return;
+    const updated = { ...game.progress, currencyUnits: 0 };
+    if (!persistProgress(updated)) return;
+    game.progress = updated;
+    if (upgradesOpen) refreshUpgrades();
+    developerMenu.open = false;
+  });
   nextRun.addEventListener("click", () => {
-    game.reset({ preserveCurrency: true });
+    game.reset();
     previousTime = null;
     keys.clear();
     nextRun.blur();
   });
 
   canvas.addEventListener("pointermove", event => {
-    if (event.pointerType !== "mouse") return;
+    if (upgradesOpen || event.pointerType !== "mouse") return;
     const rect = canvas.getBoundingClientRect();
     game.movePaddle((event.clientX - rect.left) * WIDTH / rect.width - PADDLE_WIDTH / 2);
   });
-  canvas.addEventListener("click", () => game.launch());
+  canvas.addEventListener("click", () => { if (!upgradesOpen) game.launch(); });
   controls.addEventListener("pointerdown", event => {
-    if (pointer) return;
+    if (upgradesOpen || pointer) return;
     pointer = { id: event.pointerId, x: event.clientX, startX: event.clientX };
     controls.setPointerCapture(event.pointerId);
   });
   controls.addEventListener("pointermove", event => {
-    if (!pointer || pointer.id !== event.pointerId) return;
+    if (upgradesOpen || !pointer || pointer.id !== event.pointerId) return;
     game.movePaddle(game.paddleX + (event.clientX - pointer.x) * WIDTH / canvas.getBoundingClientRect().width);
     pointer.x = event.clientX;
   });
   controls.addEventListener("pointerup", event => {
     if (!pointer || pointer.id !== event.pointerId) return;
-    if (Math.abs(event.clientX - pointer.startX) < 10) game.launch();
+    if (!upgradesOpen && Math.abs(event.clientX - pointer.startX) < 10) game.launch();
     pointer = null;
   });
   controls.addEventListener("pointercancel", () => { pointer = null; });
   window.addEventListener("keydown", event => {
-    if (event.key === " " && event.target instanceof HTMLButtonElement) return;
+    if (upgradesOpen) return;
+    if (event.key === " " && event.target instanceof HTMLElement && event.target.closest("button, summary")) return;
     if (["ArrowLeft", "ArrowRight", "a", "d", "A", "D", " "].includes(event.key)) {
       event.preventDefault();
       keys.add(event.key.toLowerCase());
@@ -331,18 +493,19 @@ function mount() {
     game.update(dt, elapsed);
     if (shownState !== game.state) {
       shownState = game.state;
-      message.hidden = game.state === "playing";
+      message.hidden = upgradesOpen || game.state === "playing";
       const complete = game.state === "complete";
       title.textContent = complete ? "RUN COMPLETE" : "TAP TO START";
       hint.hidden = complete;
       summary.hidden = !complete;
+      readyUpgrades.hidden = complete || game.runStarted;
       message.classList.toggle("message-complete", complete);
       if (complete) {
         document.querySelector("#summary-score").textContent = game.damage;
         document.querySelector("#summary-damage").textContent = game.damage;
         document.querySelector("#summary-bricks").textContent = game.bricksDestroyed;
-        document.querySelector("#summary-currency").textContent = game.runCurrency;
-        document.querySelector("#summary-duration").textContent = formatTime(BREAKFINITY_CONFIG.runDuration);
+        document.querySelector("#summary-currency").textContent = displayCurrency(game.runCurrencyUnits);
+        document.querySelector("#summary-duration").textContent = formatTime(game.runDuration);
         keys.clear();
       }
     }
@@ -351,9 +514,9 @@ function mount() {
       score.textContent = game.damage;
       damage.textContent = game.damage;
     }
-    if (shownCurrency !== game.totalCurrency) {
-      shownCurrency = game.totalCurrency;
-      currency.textContent = game.totalCurrency;
+    if (shownCurrency !== game.progress.currencyUnits) {
+      shownCurrency = game.progress.currencyUnits;
+      currency.textContent = displayCurrency(game.progress.currencyUnits);
     }
     const displayedTime = Math.ceil(game.timeRemaining);
     if (shownTime !== displayedTime) {
