@@ -17,15 +17,20 @@
           <div class="title-line"><h1>BREAKFINITY</h1><span class="run-number" id="run-number">RUN 1</span></div>
           <p class="subtitle">An Incremental Brick-Breaking Roguelite</p>
         </div>
-        <details class="developer-menu" hidden>
-          <summary>DEV</summary>
-          <div class="developer-actions">
-            <button id="reset-run" type="button">Reset run</button>
-            <button id="reset-upgrades" type="button">Reset upgrades</button>
-            <button id="reset-currency" type="button">Reset currency</button>
-            <button id="reset-all" type="button">Reset all progress</button>
-          </div>
-        </details>
+        <div class="header-actions">
+          <button class="new-game-button" id="new-game" type="button">NEW<br>GAME</button>
+          <details class="developer-menu" hidden>
+            <summary>DEV</summary>
+            <div class="developer-actions">
+              <button id="reset-run" type="button">Reset run</button>
+              <button id="reset-upgrades" type="button">Reset upgrades</button>
+              <button id="reset-currency" type="button">Reset currency</button>
+              <button id="reset-evolution" type="button">Reset brick evolution</button>
+              <button id="reset-all" type="button">Reset all progress</button>
+              <pre id="evolution-diagnostics">Evolution diagnostics</pre>
+            </div>
+          </details>
+        </div>
       </div>
       <div class="stats" aria-label="Run statistics">
         <div><span>RUN SCORE</span><strong id="score">0</strong></div>
@@ -47,10 +52,27 @@
             <div><dt>Currency Earned</dt><dd id="summary-currency">0</dd></div>
             <div><dt>Run Duration</dt><dd id="summary-duration">1:00</dd></div>
           </dl>
+          <section class="brick-evolution" aria-labelledby="evolution-title">
+            <h3 id="evolution-title">BRICK EVOLUTION</h3>
+            <div id="tier-tracker" class="tier-tracker"></div>
+            <div class="evolution-meta">
+              <span id="highest-tier">Highest: Red</span>
+              <span id="personal-best">Best: 0</span>
+            </div>
+            <div id="evolution-target" class="evolution-target">NEXT UNLOCK: ORANGE · 0 / 250</div>
+            <div class="evolution-progress" role="progressbar" aria-label="Next brick unlock progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <span id="evolution-progress-fill"></span>
+            </div>
+          </section>
           <div class="summary-actions">
             <button id="open-upgrades" type="button">UPGRADES</button>
             <button id="next-run" type="button">START NEXT RUN</button>
           </div>
+        </div>
+        <div class="brick-unlock-notice" id="brick-unlock" role="status" aria-live="polite" hidden>
+          <span class="unlock-swatch" id="unlock-swatch"></span>
+          <div><small>NEW BRICK UNLOCKED!</small><strong id="unlock-name">ORANGE</strong><p id="unlock-details">10 HP · 3 Base Currency</p></div>
+          <i></i><i></i><i></i><i></i>
         </div>
       </div>
       <section id="upgrades-screen" aria-labelledby="upgrades-title" hidden>

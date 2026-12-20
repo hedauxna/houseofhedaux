@@ -1,4 +1,5 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, UPGRADES, displayCurrency, loadProgress, newProgress, upgradeCost, upgradeEffect } from "./breakfinity-progress.js";
+import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
 
 const WIDTH = 360;
 const HEIGHT = 620;
@@ -12,7 +13,6 @@ const BRICK_HEIGHT = 20;
 const BRICK_GAP = 7;
 const BRICK_LEFT = 18.5;
 const BRICK_TOP = 23;
-const BRICK_HEALTH = 5;
 const BALL_DAMAGE = 2;
 const SPAWN_ANIMATION = 0.3;
 export const BREAKFINITY_CONFIG = Object.freeze({
@@ -50,17 +50,21 @@ export class BreakfinityGame {
     this.runStarted = false;
     this.state = "ready";
     this.currentRunNumber = this.progress.runCount + 1;
+    this.pendingUnlocks = [];
     this.parkBall();
-    for (let index = 0; index < 6; index++) this.addBrick(index, false);
+    for (let index = 0; index < 6; index++) this.addBrick(index, false, "red");
   }
 
-  addBrick(index, animate = true) {
+  addBrick(index, animate = true, tierId = chooseBrickTier(this.progress.unlockedBrickTiers).id) {
+    const definition = brickTier(tierId);
     this.bricks.push({
       index,
+      tier: definition.id,
       x: BRICK_LEFT + (index % 6) * (BRICK_WIDTH + BRICK_GAP),
       y: BRICK_TOP + Math.floor(index / 6) * (BRICK_HEIGHT + BRICK_GAP),
-      maxHealth: BRICK_HEALTH,
-      health: BRICK_HEALTH,
+      maxHealth: definition.health,
+      health: definition.health,
+      currencyReward: definition.baseCurrency,
       spawnAge: animate ? 0 : SPAWN_ANIMATION
     });
   }
@@ -84,7 +88,7 @@ export class BreakfinityGame {
   destroyBrick(brick) {
     this.bricks.splice(this.bricks.indexOf(brick), 1);
     this.bricksDestroyed++;
-    const earned = CURRENCY_SCALE + this.runLevels.fortune;
+    const earned = brick.currencyReward * (CURRENCY_SCALE + this.runLevels.fortune);
     this.runCurrencyUnits += earned;
     this.progress.currencyUnits += earned;
     this.persist(this.progress);
@@ -95,10 +99,34 @@ export class BreakfinityGame {
         y: brick.y + BRICK_HEIGHT / 2,
         vx: Math.cos(angle) * 55,
         vy: Math.sin(angle) * 55,
-        life: 0.35
+        life: 0.35,
+        color: brickTier(brick.tier).highlight
       });
     }
+    this.checkBrickUnlocks();
     if (this.bricks.length === 0) this.spawnBrick();
+  }
+
+  checkBrickUnlocks() {
+    const unlocked = newlyUnlockedTiers(this.runScore, this.progress.unlockedBrickTiers);
+    if (unlocked.length === 0) return;
+    this.progress = {
+      ...this.progress,
+      bestRunScore: Math.max(this.progress.bestRunScore, this.runScore),
+      unlockedBrickTiers: [
+        ...this.progress.unlockedBrickTiers,
+        ...unlocked.map(tier => tier.id)
+      ]
+    };
+    this.pendingUnlocks.push(...unlocked);
+    this.persist(this.progress);
+  }
+
+  completeRun() {
+    this.state = "complete";
+    if (this.runScore <= this.progress.bestRunScore) return;
+    this.progress = { ...this.progress, bestRunScore: this.runScore };
+    this.persist(this.progress);
   }
 
   parkBall() {
@@ -176,6 +204,7 @@ export class BreakfinityGame {
         brick.health -= damage;
         this.damage += damage;
         if (brick.health === 0) this.destroyBrick(brick);
+        else this.checkBrickUnlocks();
         if (previousY + BALL_RADIUS <= brick.y || previousY - BALL_RADIUS >= brick.y + BRICK_HEIGHT) {
           ball.vy = -ball.vy;
           ball.y = previousY;
@@ -193,7 +222,7 @@ export class BreakfinityGame {
         this.parkBall();
       }
     }
-    if (this.runStarted && this.timeRemaining === 0) this.state = "complete";
+    if (this.runStarted && this.timeRemaining === 0) this.completeRun();
   }
 }
 
@@ -213,6 +242,7 @@ function render(ctx, game, time) {
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
   for (const brick of game.bricks) {
+    const definition = brickTier(brick.tier);
     const scale = 0.8 + 0.2 * Math.min(1, brick.spawnAge / SPAWN_ANIMATION);
     ctx.save();
     ctx.globalAlpha = Math.min(1, brick.spawnAge / SPAWN_ANIMATION);
@@ -220,12 +250,12 @@ function render(ctx, game, time) {
     ctx.scale(scale, scale);
     const healthRatio = brick.health / brick.maxHealth;
     if (healthRatio < 0.5) ctx.globalAlpha *= 0.9 + 0.1 * (0.5 + 0.5 * Math.sin(time / 180));
-    ctx.fillStyle = healthRatio >= 1 ? "#b92f40" : healthRatio >= 0.5 ? "#8e2635" : "#6e1d2b";
+    ctx.fillStyle = healthRatio >= 1 ? definition.color : healthRatio >= 0.5 ? definition.damaged : definition.critical;
     roundedRect(ctx, -BRICK_WIDTH / 2, -BRICK_HEIGHT / 2, BRICK_WIDTH, BRICK_HEIGHT, 4);
-    ctx.fillStyle = healthRatio >= 1 ? "#ed6970" : "#c84c59";
+    ctx.fillStyle = healthRatio >= 1 ? definition.highlight : definition.color;
     ctx.fillRect(-BRICK_WIDTH / 2 + 5, -BRICK_HEIGHT / 2 + 3, BRICK_WIDTH - 10, 2);
     if (healthRatio < 0.5) {
-      ctx.strokeStyle = "#ffb5a7";
+      ctx.strokeStyle = definition.crack;
       ctx.lineWidth = healthRatio < 0.25 ? 2 : 1.4;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
@@ -253,7 +283,7 @@ function render(ctx, game, time) {
   for (const particle of game.particles) {
     ctx.save();
     ctx.globalAlpha = clamp(particle.life / 0.35, 0, 1);
-    ctx.fillStyle = "#ed6970";
+    ctx.fillStyle = particle.color;
     ctx.fillRect(particle.x - 2, particle.y - 2, 4, 4);
     ctx.restore();
   }
@@ -334,6 +364,8 @@ function mount() {
   const currency = document.querySelector("#currency");
   const timeRemaining = document.querySelector("#time-remaining");
   const runNumber = document.querySelector("#run-number");
+  const unlockNotice = document.querySelector("#brick-unlock");
+  const evolutionDiagnostics = document.querySelector("#evolution-diagnostics");
   const keys = new Set();
   let pointer = null;
   let previousTime = null;
@@ -344,6 +376,8 @@ function mount() {
   let shownCurrency = -1;
   let shownTime = -1;
   let upgradesOpen = false;
+  let unlockNotificationActive = false;
+  const unlockQueue = [];
   const cards = {};
 
   for (const [name, upgrade] of Object.entries(UPGRADES)) {
@@ -412,6 +446,69 @@ function mount() {
   document.querySelector("#open-upgrades").addEventListener("click", openUpgrades);
   document.querySelector("#close-upgrades").addEventListener("click", closeUpgrades);
 
+  function refreshEvolutionSummary() {
+    const unlocked = game.progress.unlockedBrickTiers;
+    const highest = highestUnlockedTier(unlocked);
+    const next = nextBrickTier(unlocked);
+    const best = Math.max(game.progress.bestRunScore, game.runScore);
+    const tracker = document.querySelector("#tier-tracker");
+    tracker.replaceChildren(...BRICK_TIERS.map((tier, index) => {
+      const chip = document.createElement("span");
+      chip.className = "tier-chip";
+      chip.textContent = tier.name;
+      chip.title = `${tier.name}: ${tier.health} HP, ${tier.baseCurrency} base currency`;
+      chip.style.setProperty("--tier-color", tier.highlight);
+      if (index < unlocked.length) chip.classList.add("unlocked");
+      if (next && index === unlocked.length) chip.classList.add("next");
+      return chip;
+    }));
+    document.querySelector("#highest-tier").textContent = `Highest: ${highest.name}`;
+    document.querySelector("#personal-best").textContent = `Best: ${best.toLocaleString()}`;
+    const target = document.querySelector("#evolution-target");
+    const fill = document.querySelector("#evolution-progress-fill");
+    const progressBar = fill.parentElement;
+    if (!next) {
+      target.textContent = "ALL BRICK TIERS UNLOCKED";
+      fill.style.width = "100%";
+      progressBar.setAttribute("aria-valuenow", "100");
+      progressBar.setAttribute("aria-valuetext", "All brick tiers unlocked");
+      return;
+    }
+    const percent = Math.min(100, Math.round(best / next.unlockScore * 100));
+    target.textContent = `NEXT UNLOCK: ${next.name.toUpperCase()} · ${best.toLocaleString()} / ${next.unlockScore.toLocaleString()}`;
+    fill.style.width = `${percent}%`;
+    progressBar.setAttribute("aria-valuenow", String(percent));
+    progressBar.setAttribute("aria-valuetext", `${best} of ${next.unlockScore} points toward ${next.name}`);
+  }
+
+  function refreshEvolutionDiagnostics() {
+    const unlocked = game.progress.unlockedBrickTiers;
+    const next = nextBrickTier(unlocked);
+    evolutionDiagnostics.textContent = [
+      `Unlocked: ${unlocked.join(", ")}`,
+      `Highest: ${highestUnlockedTier(unlocked).name}`,
+      `Next threshold: ${next ? `${next.name} at ${next.unlockScore}` : "All unlocked"}`,
+      "Spawn probabilities:",
+      ...spawnDistribution(unlocked).map(entry => `  ${brickTier(entry.id).name}: ${entry.weight}%`),
+      `Personal best: ${game.progress.bestRunScore}`
+    ].join("\n");
+  }
+
+  function showNextUnlock() {
+    if (unlockNotificationActive || unlockQueue.length === 0) return;
+    unlockNotificationActive = true;
+    const tier = unlockQueue.shift();
+    unlockNotice.style.setProperty("--unlock-color", tier.highlight);
+    document.querySelector("#unlock-name").textContent = tier.name.toUpperCase();
+    document.querySelector("#unlock-details").textContent = `${tier.health} HP · ${tier.baseCurrency} Base Currency`;
+    unlockNotice.hidden = false;
+    window.setTimeout(() => {
+      unlockNotice.hidden = true;
+      unlockNotificationActive = false;
+      showNextUnlock();
+    }, 2700);
+  }
+
   function formatTime(seconds) {
     const whole = Math.ceil(seconds);
     return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
@@ -428,6 +525,7 @@ function mount() {
     canvas.focus({ preventScroll: true });
   }
   developerMenu.hidden = !params.has("breakfinityDebug");
+  developerMenu.addEventListener("toggle", refreshEvolutionDiagnostics);
   document.querySelector("#reset-run").addEventListener("click", resetGame);
   document.querySelector("#reset-upgrades").addEventListener("click", () => {
     if (!window.confirm("Reset all permanent upgrades? Currency will be kept.")) return;
@@ -447,7 +545,26 @@ function mount() {
     developerMenu.open = false;
   });
   document.querySelector("#reset-all").addEventListener("click", () => {
-    if (!window.confirm("Reset ALL Breakfinity progress, including upgrades, currency and run count?")) return;
+    if (!window.confirm("Reset ALL Breakfinity progress, including upgrades, currency, run count and brick evolution?")) return;
+    const updated = newProgress();
+    if (!persistProgress(updated)) return;
+    game.progress = updated;
+    resetGame();
+  });
+  document.querySelector("#reset-evolution").addEventListener("click", () => {
+    if (!window.confirm("Reset all brick evolution unlocks and personal best score? Upgrades and currency will be kept.")) return;
+    const fresh = newProgress();
+    const updated = {
+      ...game.progress,
+      unlockedBrickTiers: fresh.unlockedBrickTiers,
+      bestRunScore: 0
+    };
+    if (!persistProgress(updated)) return;
+    game.progress = updated;
+    resetGame();
+  });
+  document.querySelector("#new-game").addEventListener("click", () => {
+    if (!window.confirm("Are you sure you want to end your current game? This resets all skills, currency, score, damage, brick evolution and run progress to Run 1.")) return;
     const updated = newProgress();
     if (!persistProgress(updated)) return;
     game.progress = updated;
@@ -507,6 +624,11 @@ function mount() {
     const direction = Number(keys.has("arrowright") || keys.has("d")) - Number(keys.has("arrowleft") || keys.has("a"));
     if (direction) game.movePaddle(game.paddleX + direction * 360 * dt);
     game.update(dt, elapsed);
+    if (game.pendingUnlocks.length) {
+      unlockQueue.push(...game.pendingUnlocks.splice(0));
+      showNextUnlock();
+      refreshEvolutionDiagnostics();
+    }
     if (shownState !== game.state) {
       shownState = game.state;
       message.hidden = upgradesOpen || game.state === "playing";
@@ -516,11 +638,15 @@ function mount() {
       summary.hidden = !complete;
       message.classList.toggle("message-complete", complete);
       if (complete) {
+        unlockQueue.length = 0;
+        unlockNotice.hidden = true;
+        unlockNotificationActive = false;
         document.querySelector("#summary-score").textContent = game.runScore;
         document.querySelector("#summary-damage").textContent = game.damage;
         document.querySelector("#summary-bricks").textContent = game.bricksDestroyed;
         document.querySelector("#summary-currency").textContent = displayCurrency(game.runCurrencyUnits);
         document.querySelector("#summary-duration").textContent = formatTime(game.runDuration);
+        refreshEvolutionSummary();
         keys.clear();
       }
     }

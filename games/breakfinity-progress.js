@@ -1,3 +1,5 @@
+import { BRICK_TIERS } from "./breakfinity-bricks.js";
+
 export const PROGRESS_KEY = "breakfinity.progress.v1";
 export const CURRENCY_SCALE = 4;
 export const UPGRADE_COST_MULTIPLIER = 1.5;
@@ -10,7 +12,14 @@ export const UPGRADES = Object.freeze({
 });
 
 export function newProgress() {
-  return { version: 1, currencyUnits: 0, runCount: 0, levels: { power: 0, endurance: 0, fortune: 0, abundance: 0 } };
+  return {
+    version: 1,
+    currencyUnits: 0,
+    runCount: 0,
+    unlockedBrickTiers: ["red"],
+    bestRunScore: 0,
+    levels: { power: 0, endurance: 0, fortune: 0, abundance: 0 }
+  };
 }
 
 export function loadProgress(storage, key = PROGRESS_KEY) {
@@ -27,10 +36,23 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   if (!Number.isSafeInteger(runCount) || runCount < 0) {
     throw new Error("Breakfinity save data contains an invalid run counter.");
   }
+  const unlockedBrickTiers = progress.unlockedBrickTiers === undefined
+    ? ["red"]
+    : progress.unlockedBrickTiers;
+  const validUnlocks = Array.isArray(unlockedBrickTiers) &&
+    unlockedBrickTiers.length >= 1 &&
+    unlockedBrickTiers.every((id, index) => id === BRICK_TIERS[index]?.id);
+  if (!validUnlocks) throw new Error("Breakfinity save data contains invalid brick unlocks.");
+  const bestRunScore = progress.bestRunScore === undefined ? 0 : progress.bestRunScore;
+  if (!Number.isSafeInteger(bestRunScore) || bestRunScore < 0) {
+    throw new Error("Breakfinity save data contains an invalid personal best score.");
+  }
   return {
     version: 1,
     currencyUnits: progress.currencyUnits,
     runCount,
+    unlockedBrickTiers: [...unlockedBrickTiers],
+    bestRunScore,
     levels: Object.fromEntries(Object.keys(UPGRADES).map(name => [name, progress.levels[name]]))
   };
 }
