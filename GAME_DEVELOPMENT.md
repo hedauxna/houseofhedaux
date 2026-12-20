@@ -51,6 +51,10 @@ The live site deploys from the `static-site-rollout` branch. Test changes locall
 
 For the focused browser regression checks, serve the repository locally and open `scripts/life-sim-tests.html`. The page reports whether calendar, schedules, finances, reminders and report transitions pass.
 
+## Breakfinity
+
+Open `breakfinity.html` directly or select Breakfinity in the Games Room. Phase 0 is a standalone portrait brick-breaking prototype: move with the mouse, arrow keys or A/D, or swipe in the control zone below the arena. Click, press Space, or tap the control zone to launch; clear the wall to restart it. Add `?breakfinityDebug=1` to the game URL to show the developer Reset button. The score, damage and currency are placeholders and no progress is saved. Serve the repository locally and open `scripts/breakfinity-tests.html` to run the focused regression checks.
+
 ## Pit Wall
 
 Open `pit-wall.html` directly, or follow the Pit Wall link on the website. Pit Wall by House Of Hedaux can be installed on HTTPS (or localhost). On desktop, use the browser's install icon or menu; on Android, use **Install app** or **Add to Home screen**. On iPhone or iPad, open Pit Wall in Safari, then choose **Share → Add to Home Screen**. The installed shortcut opens Pit Wall in standalone mode; browser and operating-system controls determine the exact window appearance. Opening Pit Wall online first caches the game, circuit images and routes for later offline play. Updates are picked up when online; the browser may discard cached data under storage pressure. Existing installed shortcuts using the old app URL redirect to the standalone entry point.

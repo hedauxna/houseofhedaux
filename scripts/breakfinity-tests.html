@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Breakfinity regression tests</title></head>
+<body>
+  <h1>Breakfinity regression tests</h1>
+  <pre id="results">Running...</pre>
+  <iframe id="game" src="../breakfinity.html" title="Breakfinity test game"></iframe>
+  <script>
+    const results = document.querySelector("#results");
+    const frame = document.querySelector("#game");
+    function assert(condition, message) {
+      if (!condition) throw new Error(message);
+    }
+    frame.addEventListener("load", async () => {
+      try {
+        const moduleUrl = new URL("../games/breakfinity.js", location.href).href;
+        const { BreakfinityGame } = await frame.contentWindow.Function("url", "return import(url)")(moduleUrl);
+        const game = new BreakfinityGame();
+        assert(game.bricks.length === 30 && game.bricks.every(brick => brick.alive), "The initial wall has 30 bricks.");
+        game.movePaddle(-100);
+        assert(game.paddleX === 0 && game.ball.x === 45, "The paddle and parked ball stop at the left edge.");
+        game.movePaddle(999);
+        assert(game.paddleX === 270 && game.ball.x === 315, "The paddle and parked ball stop at the right edge.");
+        game.launch();
+        game.ball = { x: 315, y: 575, vx: 0, vy: 270 };
+        game.update(0.05);
+        assert(game.ball.vy < 0, "The ball bounces off the paddle.");
+        game.ball = { x: 20, y: 625, vx: 0, vy: 270 };
+        game.update(0.05);
+        assert(game.state === "ready" && game.ball.x === 315, "A lost ball returns to the paddle.");
+        game.launch();
+        game.ball = { x: 42, y: 158, vx: 0, vy: -270 };
+        game.update(0.02);
+        assert(!game.bricks[24].alive && game.ball.vy > 0, "A brick disappears and the ball bounces.");
+        game.reset();
+        game.launch();
+        for (const brick of [...game.bricks].reverse()) {
+          game.ball = { x: brick.x + 24, y: brick.y + 27, vx: 0, vy: -270 };
+          game.update(0.02);
+          assert(!brick.alive, "Each brick can be destroyed.");
+        }
+        assert(game.state === "cleared", "The last brick clears the wall.");
+        game.reset();
+        assert(game.state === "ready" && game.paddleX === 135 && game.bricks.every(brick => brick.alive), "Reset restores the wall and paddle.");
+        results.textContent = "All Breakfinity regression tests passed.";
+      } catch (error) {
+        results.textContent = `Breakfinity regression tests failed: ${error.message}`;
+        console.error(error);
+      }
+    });
+  </script>
+</body>
+</html>
