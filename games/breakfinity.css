@@ -50,7 +50,7 @@ h1 { margin: 0; font-size: clamp(20px, 3.6vh, 30px); letter-spacing: .1em; line-
 .stats div + div { border-left: 1px solid #29435c; }
 .stats span { display: block; color: #8ea8c0; font-size: clamp(7px, 1.1vh, 9px); font-weight: 700; letter-spacing: .12em; }
 .stats strong { display: block; margin-top: 2px; color: #f1d38c; font-size: clamp(13px, 2vh, 17px); line-height: 1; }
-.reset-button, #restart { border: 1px solid #ad8c4c; border-radius: 6px; background: #342d21; color: #f8df9f; cursor: pointer; font: inherit; }
+.reset-button { border: 1px solid #ad8c4c; border-radius: 6px; background: #342d21; color: #f8df9f; cursor: pointer; font: inherit; }
 .reset-button { padding: 5px 8px; font-size: 11px; }
 
 .arena {
@@ -72,7 +72,6 @@ canvas { display: block; width: 100%; height: 100%; }
 .message[hidden], [hidden] { display: none !important; }
 .message strong { display: block; color: #f7dd9f; font-size: clamp(14px, 2.4vh, 20px); letter-spacing: .16em; }
 .message span { display: block; margin-top: 6px; color: #a6bdd1; font-size: clamp(8px, 1.3vh, 10px); letter-spacing: .13em; }
-#restart { margin-top: 12px; padding: 8px 14px; font-size: 12px; pointer-events: auto; }
 .control-zone {
   flex: 0 0 clamp(48px, 9vh, 72px);
   display: flex;

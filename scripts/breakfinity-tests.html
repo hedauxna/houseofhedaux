@@ -4,7 +4,7 @@
 <body>
   <h1>Breakfinity regression tests</h1>
   <pre id="results">Running...</pre>
-  <iframe id="game" src="../breakfinity.html" title="Breakfinity test game"></iframe>
+  <iframe id="game" src="../breakfinity.html?breakfinityDebug=1" title="Breakfinity test game"></iframe>
   <script>
     const results = document.querySelector("#results");
     const frame = document.querySelector("#game");
@@ -16,7 +16,15 @@
         const moduleUrl = new URL("../games/breakfinity.js", location.href).href;
         const { BreakfinityGame } = await frame.contentWindow.Function("url", "return import(url)")(moduleUrl);
         const game = new BreakfinityGame();
-        assert(game.bricks.length === 30 && game.bricks.every(brick => brick.alive), "The initial wall has 30 bricks.");
+        const hit = brick => {
+          game.ball = { x: brick.x + 24, y: brick.y + 27, vx: 0, vy: -270 };
+          game.update(0.02, 0);
+        };
+        assert(game.bricks.length === 12 && game.bricks.every(brick => brick.health === 5 && brick.maxHealth === 5),
+          "The initial wall has 12 red bricks at 5 health.");
+        assert(new Set(game.bricks.map(brick => brick.index)).size === 12, "Starting positions do not overlap.");
+        game.update(0, 10);
+        assert(game.bricks.length === 12 && game.spawnTimer === 0, "The timer waits for the first launch.");
         game.movePaddle(-100);
         assert(game.paddleX === 0 && game.ball.x === 45, "The paddle and parked ball stop at the left edge.");
         game.movePaddle(999);
@@ -28,20 +36,96 @@
         game.ball = { x: 20, y: 625, vx: 0, vy: 270 };
         game.update(0.05);
         assert(game.state === "ready" && game.ball.x === 315, "A lost ball returns to the paddle.");
-        game.launch();
-        game.ball = { x: 42, y: 158, vx: 0, vy: -270 };
-        game.update(0.02);
-        assert(!game.bricks[24].alive && game.ball.vy > 0, "A brick disappears and the ball bounces.");
         game.reset();
         game.launch();
-        for (const brick of [...game.bricks].reverse()) {
-          game.ball = { x: brick.x + 24, y: brick.y + 27, vx: 0, vy: -270 };
-          game.update(0.02);
-          assert(!brick.alive, "Each brick can be destroyed.");
-        }
-        assert(game.state === "cleared", "The last brick clears the wall.");
+        game.state = "ready";
+        game.update(0, 4.9);
+        assert(game.bricks.length === 12, "The wall does not spawn early.");
+        game.update(0, 0.1);
+        assert(game.bricks.length === 13 && game.spawnTimer < 0.001, "A brick spawns after five seconds, even while awaiting relaunch.");
+        assert(game.bricks[12].spawnAge === 0, "New bricks start their spawn animation.");
+        game.update(0.15, 0);
+        assert(game.bricks[12].spawnAge > 0 && game.bricks[12].spawnAge < 0.3, "The spawn animation progresses.");
         game.reset();
-        assert(game.state === "ready" && game.paddleX === 135 && game.bricks.every(brick => brick.alive), "Reset restores the wall and paddle.");
+        game.launch();
+        const brick = game.bricks[6];
+        hit(brick);
+        assert(brick.health === 3 && game.damage === 2 && game.currency === 0 && game.ball.vy > 0,
+          "The first hit deals two damage and bounces the ball.");
+        hit(brick);
+        assert(brick.health === 1 && game.damage === 4 && game.currency === 0, "The second hit leaves one health.");
+        hit(brick);
+        assert(!game.bricks.includes(brick) && game.damage === 5 && game.currency === 1,
+          "The third hit awards one currency and counts only the remaining health.");
+        assert(game.particles.length === 6, "A destroyed brick produces particles.");
+        game.update(0.4, 0);
+        assert(game.particles.length === 0, "Particles expire.");
+        game.reset();
+        game.launch();
+        const lastBrick = game.bricks[6];
+        game.bricks = [lastBrick];
+        lastBrick.health = 1;
+        hit(lastBrick);
+        assert(game.bricks.length === 1 && game.bricks[0] !== lastBrick && game.state === "playing",
+          "The last brick is immediately replaced without ending the run.");
+        assert(game.damage === 1 && game.currency === 1, "The final hit never counts excess damage.");
+        game.reset();
+        game.launch();
+        game.state = "ready";
+        game.update(0, 100);
+        assert(game.bricks.length === 30 && new Set(game.bricks.map(item => item.index)).size === 30,
+          "Timed spawning respects the 30-brick capacity and unique positions.");
+        game.update(0, 7);
+        assert(game.bricks.length === 30 && game.spawnTimer === 2, "A full wall skips attempts without accumulating a backlog.");
+        game.bricks.pop();
+        game.update(0, 2.9);
+        assert(game.bricks.length === 29, "A free slot waits for the next scheduled attempt.");
+        game.update(0, 0.1);
+        assert(game.bricks.length === 30, "The next scheduled attempt fills a free slot.");
+        const freeSlot = game.bricks.pop();
+        game.ball.x = freeSlot.x + 24;
+        game.ball.y = freeSlot.y + 10;
+        game.update(0, 5);
+        assert(game.bricks.length === 29, "A brick cannot spawn on top of the ball.");
+        game.ball.x = 180;
+        game.ball.y = 580;
+        game.update(0, 5);
+        assert(game.bricks.length === 30, "The blocked position can spawn once the ball moves away.");
+        game.reset();
+        assert(game.state === "ready" && !game.runStarted && game.paddleX === 135 &&
+          game.ball.x === 180 && game.bricks.length === 12 && game.bricks.every(item => item.health === 5) &&
+          game.damage === 0 && game.currency === 0 && game.spawnTimer === 0 && game.particles.length === 0,
+          "Reset restores the entire initial run.");
+
+        const doc = frame.contentDocument;
+        Object.defineProperty(doc, "hidden", { configurable: true, value: false });
+        const originalUpdate = BreakfinityGame.prototype.update;
+        BreakfinityGame.prototype.update = function () {
+          this.launch();
+          const target = this.bricks[6];
+          this.ball = { x: target.x + 24, y: target.y + 27, vx: 0, vy: -270 };
+          originalUpdate.call(this, 0.02, 0);
+          BreakfinityGame.prototype.update = originalUpdate;
+        };
+        await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
+        assert(doc.querySelector("#score").textContent === "2" && doc.querySelector("#damage").textContent === "2" &&
+          doc.querySelector("#currency").textContent === "0", "The HUD immediately reflects actual damage.");
+        BreakfinityGame.prototype.update = function () {
+          const target = this.bricks[6];
+          for (let index = 0; index < 2; index++) {
+            this.ball = { x: target.x + 24, y: target.y + 27, vx: 0, vy: -270 };
+            originalUpdate.call(this, 0.02, 0);
+          }
+          BreakfinityGame.prototype.update = originalUpdate;
+        };
+        await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
+        assert(doc.querySelector("#score").textContent === "5" && doc.querySelector("#damage").textContent === "5" &&
+          doc.querySelector("#currency").textContent === "1", "The HUD reflects a destroyed brick without excess damage.");
+        doc.querySelector(".reset-button").click();
+        await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
+        assert(doc.querySelector("#score").textContent === "0" && doc.querySelector("#damage").textContent === "0" &&
+          doc.querySelector("#currency").textContent === "0" && !doc.querySelector("#message").hidden,
+          "The developer reset restores the HUD and launch prompt.");
         results.textContent = "All Breakfinity regression tests passed.";
       } catch (error) {
         results.textContent = `Breakfinity regression tests failed: ${error.message}`;

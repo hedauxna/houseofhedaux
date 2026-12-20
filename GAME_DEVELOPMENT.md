@@ -53,7 +53,7 @@ For the focused browser regression checks, serve the repository locally and open
 
 ## Breakfinity
 
-Open `breakfinity.html` directly or select Breakfinity in the Games Room. Phase 0 is a standalone portrait brick-breaking prototype: move with the mouse, arrow keys or A/D, or swipe in the control zone below the arena. Click, press Space, or tap the control zone to launch; clear the wall to restart it. Add `?breakfinityDebug=1` to the game URL to show the developer Reset button. The score, damage and currency are placeholders and no progress is saved. Serve the repository locally and open `scripts/breakfinity-tests.html` to run the focused regression checks.
+Open `breakfinity.html` directly or select Breakfinity in the Games Room. Move with the mouse, arrow keys or A/D, or swipe in the control zone below the arena. Click, press Space, or tap the control zone to launch or relaunch after losing the ball. The living wall starts with 12 red bricks of 5 health; the ball deals 2 damage per hit. Score equals actual damage dealt and each destroyed brick awards 1 currency. After the first launch, the visible game attempts to add a brick every five seconds, up to 30; an empty wall is replenished immediately. The timer continues while awaiting a relaunch and pauses when the tab is hidden. Add `?breakfinityDebug=1` to the game URL to show the developer Reset button. There is no spending or saved progress. Serve the repository locally and open `scripts/breakfinity-tests.html` to run the focused regression checks.
 
 ## Pit Wall
 
