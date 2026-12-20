@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
-import { SKILL_BRANCHES, buildSkillBranch, purchasedNodeIdsForLevels, skillBranch } from "./breakfinity-skills.js";
+import { SKILL_BRANCHES, additionalStartingBrickCount, brickProductionInterval, buildSkillBranch, purchasedNodeIdsForLevels, skillBranch } from "./breakfinity-skills.js";
 
 const WIDTH = 360;
 const HEIGHT = 620;
@@ -55,6 +55,7 @@ export class BreakfinityGame {
     this.bricksDestroyed = 0;
     this.timeRemaining = this.runDuration;
     this.spawnTimer = 0;
+    this.brickSpawnInterval = brickProductionInterval(this.runLevels.abundance);
     this.runStarted = false;
     this.state = "ready";
     this.currentRunNumber = this.progress.runCount + 1;
@@ -63,7 +64,11 @@ export class BreakfinityGame {
     this.previousTotalScore = this.progress.totalScore;
     this.completedRunScore = 0;
     this.parkBall();
-    for (let index = 0; index < 6; index++) this.addBrick(index, false);
+    const startingBrickCount = Math.min(
+      BREAKFINITY_CONFIG.maxActiveBricks,
+      6 + additionalStartingBrickCount(this.progress.purchasedNodeIds)
+    );
+    for (let index = 0; index < startingBrickCount; index++) this.addBrick(index, false);
   }
 
   addBrick(index, animate = true, tierId = chooseBrickTier(this.progress.unlockedBrickTiers).id) {
@@ -169,8 +174,8 @@ export class BreakfinityGame {
       this.timeRemaining = Math.max(0, this.timeRemaining - elapsed);
       if (this.runLevels.abundance) {
         this.spawnTimer += activeElapsed;
-        const intervals = Math.floor(this.spawnTimer / BREAKFINITY_CONFIG.brickSpawnInterval);
-        this.spawnTimer -= intervals * BREAKFINITY_CONFIG.brickSpawnInterval;
+        const intervals = Math.floor(this.spawnTimer / this.brickSpawnInterval);
+        this.spawnTimer -= intervals * this.brickSpawnInterval;
         const attempts = intervals - (this.timeRemaining === 0 && this.spawnTimer === 0 ? 1 : 0);
         for (let index = 0; index < attempts * BREAKFINITY_CONFIG.additionalBrickQuantity; index++) {
           if (!this.spawnBrick()) break;
@@ -436,12 +441,18 @@ function mount() {
       selectedSkillId = nodes.find(node => skillState(node) === "available")?.id || nodes[0].id;
     }
     const rowHeight = 84;
-    const height = nodes.length * rowHeight + 50;
     const width = 240;
-    const positions = new Map(nodes.map((node, index) => [node.id, {
-      x: index % 2 === 0 ? 72 : 168,
-      y: 35 + index * rowHeight
-    }]));
+    const pathXs = [38, 92, 148, 202];
+    const positions = new Map(nodes.map(node => {
+      if (node.prerequisites.length === 0) return [node.id, { x: 120, y: 35 }];
+      const firstRowOffset = node.updatesLevel ? 1 : 0;
+      return [node.id, {
+        x: pathXs[node.pathIndex],
+        y: 130 + (node.step - firstRowOffset) * rowHeight
+      }];
+    }));
+    const maxY = Math.max(...Array.from(positions.values(), position => position.y));
+    const height = maxY + 72;
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     svg.setAttribute("preserveAspectRatio", "none");
@@ -483,6 +494,7 @@ function mount() {
       button.addEventListener("click", () => {
         selectedSkillId = node.id;
         renderSkillNetwork();
+        document.querySelector("#skill-inspector").scrollIntoView({ block: "nearest" });
       });
       positionElement.append(button, label);
       positionsElement.append(positionElement);
@@ -540,7 +552,10 @@ function mount() {
   }
 
   function refreshSkillDiagnostics() {
-    const expectedIds = purchasedNodeIdsForLevels(game.progress.levels);
+    const expectedIds = [
+      ...purchasedNodeIdsForLevels(game.progress.levels),
+      ...game.progress.purchasedNodeIds.filter(id => /^abundance-starting-[1-3]$/.test(id))
+    ];
     const ownershipMatches = expectedIds.length === game.progress.purchasedNodeIds.length &&
       expectedIds.every(id => game.progress.purchasedNodeIds.includes(id));
     const migration = `Migration: ${ownershipMatches ? "VALID" : "RECONCILIATION REQUIRED"}`;
@@ -566,13 +581,17 @@ function mount() {
     const updated = {
       ...game.progress,
       currencyUnits: game.progress.currencyUnits - node.cost * CURRENCY_SCALE,
-      levels: { ...game.progress.levels, [selectedBranchId]: level },
+      levels: node.updatesLevel
+        ? { ...game.progress.levels, [selectedBranchId]: level }
+        : game.progress.levels,
       purchasedNodeIds: [...game.progress.purchasedNodeIds, node.id]
     };
     if (!persistProgress(updated)) return;
     game.progress = updated;
     if (!game.runStarted && game.state === "ready") game.reset();
-    selectedSkillId = nodes[level]?.id || node.id;
+    const pathNodes = nodes.filter(item => item.path === node.path);
+    const pathIndex = pathNodes.findIndex(item => item.id === node.id);
+    selectedSkillId = pathNodes[pathIndex + 1]?.id || node.id;
     renderSkillTree();
     refreshSkillDiagnostics();
   });

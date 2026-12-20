@@ -150,24 +150,24 @@ canvas { display: block; width: 100%; height: 100%; }
 .skill-connection { fill: none; stroke: #2a4358; stroke-width: 2; stroke-linecap: round; }
 .skill-connection.available { stroke: var(--branch-color); stroke-dasharray: 5 7; opacity: .65; animation: skill-flow 3s linear infinite; }
 .skill-connection.purchased { stroke: var(--branch-color); stroke-width: 3; filter: drop-shadow(0 0 3px var(--branch-color)); }
-.skill-node-position { position: absolute; width: 104px; transform: translate(-50%, -50%); text-align: center; }
-#upgrades-screen .skill-node { width: 48px; height: 48px; padding: 0; border: 2px solid #496176; border-radius: 50%; background: #10263a; color: #718b9f; cursor: pointer; font-size: 11px; box-shadow: inset 0 0 0 4px #0a1a2d; }
+.skill-node-position { position: absolute; width: 44px; transform: translate(-50%, -22px); text-align: center; }
+#upgrades-screen .skill-node { width: 44px; height: 44px; padding: 0; border: 2px solid #496176; border-radius: 50%; background: #10263a; color: #718b9f; cursor: pointer; font-size: 11px; box-shadow: inset 0 0 0 4px #0a1a2d; }
 #upgrades-screen .skill-node-position.available .skill-node { border-color: var(--branch-color); color: #eef7fc; box-shadow: inset 0 0 0 4px #0a1a2d, 0 0 12px color-mix(in srgb, var(--branch-color), transparent 45%); }
 #upgrades-screen .skill-node-position.purchased .skill-node { border-color: #ffe39b; background: var(--branch-color); color: #071426; box-shadow: 0 0 14px var(--branch-color), inset 0 0 0 4px #ffffff18; }
 #upgrades-screen .skill-node-position.locked .skill-node { border-style: dashed; opacity: .7; }
 #upgrades-screen .skill-node-position.coming-soon .skill-node { border-style: dotted; opacity: .58; }
 #upgrades-screen .skill-node-position.selected .skill-node { outline: 2px solid #f1d38c; outline-offset: 3px; }
-.skill-node-label { display: block; margin-top: 3px; color: #aec1d2; font-size: clamp(7px, 1vh, 9px); line-height: 1.05; }
+.skill-node-label { display: block; width: 42px; margin: 3px 0 0 50%; transform: translateX(-50%); color: #aec1d2; font-size: 6px; line-height: 1.05; overflow-wrap: anywhere; }
 .skill-node-symbol { font-size: 14px; font-weight: 800; }
-.skill-inspector { position: sticky; z-index: 2; top: 0; flex: 0 0 auto; margin: 2px 0 7px; padding: 6px 8px; border: 1px solid #35546e; border-radius: 9px; background: #10283df5; box-shadow: 0 5px 14px #071426cc; }
-.skill-inspector h3 { margin: 2px 0 4px; color: #f7dd9f; font-size: clamp(11px, 1.7vh, 14px); }
+.skill-inspector { flex: 0 0 auto; margin: 2px 0 7px; padding: 6px 8px; border: 1px solid #35546e; border-radius: 9px; background: #10283df5; box-shadow: 0 5px 14px #071426cc; }
+.skill-inspector h3 { margin: 1px 0 2px; padding-right: 58px; color: #f7dd9f; font-size: clamp(11px, 1.7vh, 14px); }
 .skill-inspector > p { margin: 0; color: #a6bdd1; font-size: 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.skill-status { color: var(--branch-color); font-size: 8px; font-weight: 800; letter-spacing: .1em; }
+.skill-status { position: absolute; top: 8px; right: 8px; color: var(--branch-color); font-size: 7px; font-weight: 800; letter-spacing: .08em; }
 .skill-inspector dl { display: grid; grid-template-columns: 1.1fr .55fr 1.35fr; gap: 4px; margin: 5px 0; }
 .skill-inspector dl div { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 3px 0; border-top: 1px solid #284158; font-size: 8px; }
 .skill-inspector dt { color: #7895ab; }
 .skill-inspector dd { margin: 0; color: #d8e5ed; line-height: 1.15; }
-.skill-inspector button { width: 100%; }
+#upgrades-screen .skill-inspector button { width: 100%; padding: 5px 7px; }
 @keyframes skill-flow { to { stroke-dashoffset: -24; } }
 #upgrades-screen button:disabled { opacity: .48; cursor: not-allowed; }
 .upgrades-note { margin-top: auto; padding-top: 6px; }

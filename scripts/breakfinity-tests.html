@@ -33,7 +33,8 @@
         const { BRICK_TIERS, chooseBrickTier, nextBrickTier, spawnDistribution } =
           await frame.contentWindow.Function("url", "return import(url)")(brickUrl);
         const skillUrl = new URL("../games/breakfinity-skills.js", location.href).href;
-        const { SKILL_BRANCHES, buildSkillBranch, purchasedNodeIdsForLevels } =
+        const { ADDITIONAL_STARTING_BRICK_COSTS, SKILL_BRANCHES, additionalStartingBrickCount,
+          brickProductionInterval, buildSkillBranch, purchasedNodeIdsForLevels } =
           await frame.contentWindow.Function("url", "return import(url)")(skillUrl);
         let game = new BreakfinityGame();
         const hit = brick => {
@@ -63,14 +64,27 @@
           "The evolution tracker terminates after Gold.");
         assert(SKILL_BRANCHES.length === 4 &&
           buildSkillBranch("power", 0).filter(node => !node.comingSoon).length === 5 &&
-          buildSkillBranch("abundance", 0).filter(node => !node.comingSoon).length === 1,
+          buildSkillBranch("abundance", 0).filter(node => !node.comingSoon).length === 8,
           "The skill tree exposes four branches with the functional node sequences.");
+        for (const branch of SKILL_BRANCHES) {
+          const nodes = buildSkillBranch(branch.id, 0);
+          const gateway = nodes.find(node => node.prerequisites.length === 0).id;
+          assert(new Set(nodes.filter(node => node.prerequisites.includes(gateway)).map(node => node.pathIndex)).size === 4,
+            `${branch.name} splits into four independent paths immediately after its gateway.`);
+        }
         const damagePath = buildSkillBranch("power", 8);
         assert(damagePath.filter(node => !node.comingSoon).length === 8 &&
-          damagePath.filter(node => node.comingSoon).every(node => node.prerequisites.includes("power-level-8")),
+          damagePath.filter(node => node.comingSoon && node.step === 0)
+            .every(node => node.prerequisites.includes("power-level-1")),
           "Existing levels beyond the initial path generate additional nodes without losing future placeholders.");
         assert(damagePath.filter(node => !node.comingSoon).slice(0, 5).map(node => node.cost).join(",") === "2,3,5,7,10",
           "Skill node costs preserve the existing upgrade formula.");
+        assert(ADDITIONAL_STARTING_BRICK_COSTS.join(",") === "7,12,18" &&
+          [1, 2, 3, 4, 5].map(level => brickProductionInterval(level)).join(",") === "10,9,8,7,6",
+          "New Abundance nodes use their own fixed costs and production intervals.");
+        assert(buildSkillBranch("abundance", 1)
+          .find(node => node.id === "abundance-starting-1").updatesLevel === false,
+          "Additional Starting Bricks never changes the Brick Production level.");
         const migratedNodes = purchasedNodeIdsForLevels({ power: 3, endurance: 2, fortune: 1, abundance: 1 });
         assert(migratedNodes.length === 7 && migratedNodes.includes("power-level-3"),
           "Legacy levels migrate into one purchased node per level.");
@@ -83,6 +97,27 @@
         assert(extendedLegacy.purchasedNodeIds.filter(id => id.startsWith("power-level-")).length === 7 &&
           extendedPower.filter(node => !node.comingSoon).length === 7,
           "Legacy levels beyond the initial path preserve effects and generate matching owned nodes.");
+        const startingBrickProgress = newProgress();
+        startingBrickProgress.levels.abundance = 1;
+        startingBrickProgress.purchasedNodeIds.push(
+          "abundance-level-1", "abundance-starting-1", "abundance-starting-2", "abundance-starting-3"
+        );
+        assert(additionalStartingBrickCount(startingBrickProgress.purchasedNodeIds) === 6 &&
+          new BreakfinityGame(startingBrickProgress).bricks.length === 12,
+          "Additional Starting Bricks expands the weighted starting wall from 6 to 12.");
+        const startingBrickReload = loadProgress({ getItem: () => JSON.stringify(startingBrickProgress) });
+        assert(startingBrickReload.purchasedNodeIds.includes("abundance-starting-3") &&
+          startingBrickReload.levels.abundance === 1,
+          "Additional Starting Brick node ownership persists without changing the production level.");
+        const productionProgress = newProgress();
+        productionProgress.levels.abundance = 2;
+        productionProgress.purchasedNodeIds.push("abundance-level-1", "abundance-level-2");
+        const productionGame = new BreakfinityGame(productionProgress);
+        productionGame.launch();
+        productionGame.update(0, 8.99);
+        assert(productionGame.bricks.length === 6, "Brick Production II does not spawn before nine seconds.");
+        productionGame.update(0, 0.01);
+        assert(productionGame.bricks.length === 7, "Brick Production II spawns at its reduced nine-second interval.");
         assert(scoreTransferValue(155, 260, 0) === 155 &&
           scoreTransferValue(155, 260, 0.5) > 155 &&
           scoreTransferValue(155, 260, 0.5) < 260 &&
@@ -296,8 +331,9 @@
         assert(stagedGame.ballDamage === 3, "Changed upgrade levels apply when the next run starts.");
         assert(upgradeCost("power", 0) === 2 && upgradeCost("power", 1) === 3 &&
           upgradeCost("endurance", 0) === 3 && upgradeCost("fortune", 0) === 4 &&
-          upgradeCost("abundance", 0) === 5 && upgradeCost("abundance", 1) === null,
-          "Costs scale and Abundance has one unlock level.");
+          upgradeCost("abundance", 0) === 5 && upgradeCost("abundance", 4) === 25 &&
+          upgradeCost("abundance", 5) === null,
+          "Costs scale and Brick Production supports five levels.");
         const mockStorage = { getItem: () => JSON.stringify(savedResult) };
         const restored = loadProgress(mockStorage);
         assert(restored.currencyUnits === 15 && restored.totalScore === 0 &&
@@ -374,6 +410,9 @@
           doc.querySelector("#evolution-diagnostics").textContent.includes("Orange at 250") &&
           doc.querySelector("#evolution-diagnostics").textContent.includes("Total score: 15"),
           "Developer diagnostics show active spawn probabilities and the next threshold.");
+        assert(doc.querySelector("#skill-diagnostics").textContent.includes("Migration: VALID") &&
+          doc.querySelector("#skill-diagnostics").textContent.includes("power-level-1"),
+          "Developer tools report migration validity and show node prerequisites and effects.");
         doc.querySelector("#next-run").click();
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
         assert(doc.querySelector("#score").textContent === "0" && doc.querySelector("#damage").textContent === "0" &&
@@ -428,7 +467,7 @@
         assert(reloadedPurchase.levels.power === 1 &&
           reloadedPurchase.purchasedNodeIds.join(",") === "power-level-1",
           "Purchased node ownership survives a reload.");
-        doc.querySelector('[data-skill-id="power-critical-chance"]').click();
+        doc.querySelector('[data-skill-id="power-critical-chance-1"]').click();
         assert(doc.querySelector("#skill-status").textContent === "COMING SOON" &&
           doc.querySelector("#skill-purchase").disabled,
           "Future abilities remain inspectable but cannot be purchased.");

@@ -7,37 +7,33 @@ export const SKILL_BRANCHES = Object.freeze([
   branch("abundance", "ABUNDANCE", "Brick production", "#52c985")
 ]);
 
-const INITIAL_FUNCTIONAL_LEVELS = Object.freeze({ power: 5, endurance: 5, fortune: 5, abundance: 1 });
-const FUTURE_SKILLS = Object.freeze({
+export const ADDITIONAL_STARTING_BRICK_COSTS = Object.freeze([7, 12, 18]);
+export const BRICK_PRODUCTION_INTERVALS = Object.freeze([10, 9, 8, 7, 6]);
+
+const PATHS = Object.freeze({
   power: [
-    future("power-critical-chance", "Critical Chance"),
-    future("power-critical-damage", "Critical Damage"),
-    future("power-lightning", "Lightning"),
-    future("power-chain-lightning", "Chain Lightning"),
-    future("power-flame-ball", "Flame Ball"),
-    future("power-explosive-impact", "Explosive Impact"),
-    future("power-molten-lead", "Molten Lead")
+    mainPath("damage", "Ball Damage", 5),
+    futurePath("critical-chance", "Critical Chance", 5),
+    futurePath("critical-damage", "Critical Damage", 5),
+    futurePath("special-ball", ["Chain Lightning", "Flame Ball", "Explosive Impact", "Molten Lead"])
   ],
   endurance: [
-    future("endurance-paddle-width", "Paddle Width"),
-    future("endurance-ball-recovery", "Ball Recovery"),
-    future("endurance-paddle-assistance", "Paddle Assistance"),
-    future("endurance-additional-balls", "Additional Balls"),
-    future("endurance-multiball", "Multiball")
+    mainPath("duration", "Endurance", 5),
+    futurePath("paddle-width", "Paddle Width", 3),
+    futurePath("ball-recovery", "Ball Recovery", 3),
+    futurePath("paddle-assistance", "Paddle Assistance", 3)
   ],
   fortune: [
-    future("fortune-score-multiplier", "Score Multiplier"),
-    future("fortune-bonus-currency-drops", "Bonus Currency Drops"),
-    future("fortune-power-drop-chance", "Power-up Drop Chance"),
-    future("fortune-rare-brick-rewards", "Rare Brick Rewards"),
-    future("fortune-jackpot-chance", "Jackpot Chance")
+    mainPath("currency", "Fortune", 5),
+    futurePath("score-multiplier", "Score Multiplier", 5),
+    futurePath("bonus-currency", "Bonus Currency Drops", 3),
+    futurePath("power-drop", "Power-up Drop Chance", 3)
   ],
   abundance: [
-    future("abundance-production-ii", "Brick Production II"),
-    future("abundance-multiplication", "Brick Multiplication"),
-    future("abundance-starting-bricks", "Additional Starting Bricks"),
-    future("abundance-tier-attraction", "Higher-Tier Brick Attraction"),
-    future("abundance-capacity", "Increased Brick Capacity")
+    mainPath("production", "Brick Production", 5),
+    additionalStartingBricksPath(),
+    futurePath("brick-multiplication", "Brick Multiplication", 3),
+    futurePath("tier-attraction", "Higher-Tier Attraction", 3)
   ]
 });
 
@@ -45,8 +41,16 @@ function branch(id, name, description, color) {
   return Object.freeze({ id, name, description, color });
 }
 
-function future(id, name) {
-  return Object.freeze({ id, name, comingSoon: true });
+function mainPath(id, name, count) {
+  return Object.freeze({ id, name, count, functional: true });
+}
+
+function futurePath(id, name, count) {
+  return Object.freeze({ id, names: Array.isArray(name) ? name : null, name, count: Array.isArray(name) ? name.length : count, functional: false });
+}
+
+function additionalStartingBricksPath() {
+  return Object.freeze({ id: "starting-bricks", name: "Additional Starting Bricks", count: 3, functional: true, separate: true });
 }
 
 function roman(value) {
@@ -70,51 +74,109 @@ export function functionalNodeId(branchId, level) {
   return `${branchId}-level-${level}`;
 }
 
-function functionalEffect(branchId, level) {
+export function additionalStartingBrickNodeId(level) {
+  return `abundance-starting-${level}`;
+}
+
+export function additionalStartingBrickLevel(purchasedNodeIds) {
+  return purchasedNodeIds.filter(id => /^abundance-starting-[1-3]$/.test(id)).length;
+}
+
+export function additionalStartingBrickCount(purchasedNodeIds) {
+  return additionalStartingBrickLevel(purchasedNodeIds) * 2;
+}
+
+export function brickProductionInterval(level) {
+  return BRICK_PRODUCTION_INTERVALS[Math.max(0, Math.min(level, BRICK_PRODUCTION_INTERVALS.length) - 1)] ?? 10;
+}
+
+function mainEffect(branchId, level) {
   switch (branchId) {
     case "power": return "+1 Permanent Ball Damage";
     case "endurance": return "+5 Seconds Run Duration";
     case "fortune": return "+25% Currency Earnings";
-    case "abundance": return level === 1 ? "Unlock 1 brick spawn every 10 seconds" : "Future brick production";
+    case "abundance": return `${brickProductionInterval(level)}-second brick spawn interval`;
     default: throw new Error(`Unknown skill branch: ${branchId}`);
   }
 }
 
-function functionalName(branchId, level) {
-  if (branchId === "power") return `Ball Damage ${roman(level)}`;
-  if (branchId === "abundance") return "Brick Production I";
-  return `${UPGRADES[branchId].name.charAt(0)}${UPGRADES[branchId].name.slice(1).toLowerCase()} ${roman(level)}`;
+function futureDescription(pathName) {
+  return `${pathName} gameplay is planned for a future Breakfinity phase.`;
+}
+
+function functionalNode(branchId, pathIndex, level, path, prerequisites) {
+  const isMainPath = !path.separate;
+  const id = isMainPath ? functionalNodeId(branchId, level) : additionalStartingBrickNodeId(level);
+  const cost = isMainPath
+    ? upgradeCost(branchId, level - 1)
+    : ADDITIONAL_STARTING_BRICK_COSTS[level - 1];
+  return {
+    id,
+    branch: branchId,
+    path: path.id,
+    pathIndex,
+    step: path.separate ? level - 1 : level - 1,
+    level,
+    updatesLevel: isMainPath,
+    name: path.separate
+      ? `${path.name} ${roman(level)}`
+      : `${path.name} ${roman(level)}`,
+    description: path.separate ? "Increase the weighted starting wall size." : UPGRADES[branchId].description,
+    effect: path.separate ? "+2 Starting Bricks" : mainEffect(branchId, level),
+    cost,
+    prerequisites,
+    comingSoon: false
+  };
 }
 
 export function buildSkillBranch(branchId, ownedLevel) {
-  const configured = UPGRADES[branchId];
-  const visibleLevels = Math.max(INITIAL_FUNCTIONAL_LEVELS[branchId], ownedLevel || 0);
-  const functional = [];
-  for (let level = 1; level <= visibleLevels; level++) {
-    const cost = upgradeCost(branchId, level - 1);
-    if (cost === null) continue;
-    functional.push({
-      id: functionalNodeId(branchId, level),
-      branch: branchId,
-      level,
-      name: functionalName(branchId, level),
-      description: configured.description,
-      effect: functionalEffect(branchId, level),
-      cost,
-      prerequisites: level === 1 ? [] : [functionalNodeId(branchId, level - 1)],
-      comingSoon: false
-    });
+  const paths = PATHS[branchId];
+  const nodes = [];
+  const maxFunctionalLevel = Math.max(paths[0].count, ownedLevel || 0);
+  const gateway = functionalNode(branchId, 0, 1, paths[0], []);
+  nodes.push(gateway);
+
+  for (let pathIndex = 0; pathIndex < paths.length; pathIndex++) {
+    const path = paths[pathIndex];
+    let previousId = gateway.id;
+    if (pathIndex === 0) {
+      const count = maxFunctionalLevel;
+      for (let level = 2; level <= count; level++) {
+        const node = functionalNode(branchId, pathIndex, level, path, [previousId]);
+        nodes.push(node);
+        previousId = node.id;
+      }
+      continue;
+    }
+    if (path.functional && path.separate) {
+      for (let level = 1; level <= path.count; level++) {
+        const node = functionalNode(branchId, pathIndex, level, path, [previousId]);
+        nodes.push(node);
+        previousId = node.id;
+      }
+      continue;
+    }
+    for (let step = 0; step < path.count; step++) {
+      const name = path.names ? path.names[step] : `${path.name} ${roman(step + 1)}`;
+      const id = `${branchId}-${path.id}-${step + 1}`;
+      const node = {
+        id,
+        branch: branchId,
+        path: path.id,
+        pathIndex,
+        step,
+        name,
+        description: futureDescription(name),
+        effect: "Gameplay effect coming soon",
+        cost: null,
+        prerequisites: [previousId],
+        comingSoon: true
+      };
+      nodes.push(node);
+      previousId = id;
+    }
   }
-  const source = functional.length ? functional[functional.length - 1].id : null;
-  const future = FUTURE_SKILLS[branchId].map(item => ({
-    ...item,
-    branch: branchId,
-    description: "Future Breakfinity progression",
-    effect: "Gameplay effect coming soon",
-    cost: null,
-    prerequisites: source ? [source] : []
-  }));
-  return [...functional, ...future];
+  return nodes;
 }
 
 export function purchasedNodeIdsForLevels(levels) {

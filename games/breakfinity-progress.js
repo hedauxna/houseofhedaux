@@ -8,7 +8,7 @@ export const UPGRADES = Object.freeze({
   power: { name: "POWER", description: "Ball Damage", baseCost: 2 },
   endurance: { name: "ENDURANCE", description: "Run Duration", baseCost: 3 },
   fortune: { name: "FORTUNE", description: "Currency Bonus", baseCost: 4 },
-  abundance: { name: "ABUNDANCE", description: "Brick Production", baseCost: 5, maxLevel: 1 }
+  abundance: { name: "ABUNDANCE", description: "Brick Production", baseCost: 5, maxLevel: 5 }
 });
 
 export function newProgress() {
@@ -58,7 +58,13 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   if (!Array.isArray(purchasedInput) || purchasedInput.some(id => typeof id !== "string")) {
     throw new Error("Breakfinity save data contains invalid skill node ownership.");
   }
+  const additionalStartingBricks = new Set();
   for (const id of new Set(purchasedInput)) {
+    const startingBrickMatch = /^abundance-starting-([1-3])$/.exec(id);
+    if (startingBrickMatch) {
+      additionalStartingBricks.add(Number(startingBrickMatch[1]));
+      continue;
+    }
     const match = /^(power|endurance|fortune|abundance)-level-(\d+)$/.exec(id);
     if (!match) throw new Error(`Breakfinity save data contains an unknown skill node: ${id}`);
     const branch = match[1];
@@ -69,9 +75,16 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     }
     levels[branch] = Math.max(levels[branch], level);
   }
-  const purchasedNodeIds = Object.entries(levels).flatMap(([branch, level]) =>
-    Array.from({ length: level }, (_, index) => `${branch}-level-${index + 1}`)
-  );
+  const maxStartingBrickLevel = Math.max(0, ...additionalStartingBricks);
+  if (maxStartingBrickLevel > 0 && levels.abundance < 1) {
+    throw new Error("Breakfinity save data contains starting brick nodes without their Brick Production prerequisite.");
+  }
+  const purchasedNodeIds = [
+    ...Object.entries(levels).flatMap(([branch, level]) =>
+      Array.from({ length: level }, (_, index) => `${branch}-level-${index + 1}`)
+    ),
+    ...Array.from({ length: maxStartingBrickLevel }, (_, index) => `abundance-starting-${index + 1}`)
+  ];
   return {
     version: 1,
     currencyUnits: progress.currencyUnits,
@@ -96,7 +109,7 @@ export function upgradeEffect(name, level, runDuration) {
     case "power": return `${2 + level} damage`;
     case "endurance": return `${runDuration + 5 * level} seconds`;
     case "fortune": return `+${25 * level}% currency`;
-    case "abundance": return level ? "1 brick / 10 sec" : "Disabled";
+    case "abundance": return level ? `1 brick / ${11 - level} sec` : "Disabled";
     default: throw new Error(`Unknown upgrade: ${name}`);
   }
 }
