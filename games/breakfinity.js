@@ -19,7 +19,8 @@ export const BREAKFINITY_CONFIG = Object.freeze({
   runDuration: 60,
   brickSpawnInterval: 10,
   additionalBrickQuantity: 1,
-  maxActiveBricks: 30
+  maxActiveBricks: 30,
+  brickDestroyScore: 10
 });
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -32,6 +33,7 @@ export class BreakfinityGame {
 
   get totalCurrency() { return this.progress.currencyUnits / CURRENCY_SCALE; }
   get runCurrency() { return this.runCurrencyUnits / CURRENCY_SCALE; }
+  get runScore() { return this.damage + this.bricksDestroyed * BREAKFINITY_CONFIG.brickDestroyScore; }
 
   reset() {
     this.runLevels = { ...this.progress.levels };
@@ -47,6 +49,7 @@ export class BreakfinityGame {
     this.spawnTimer = 0;
     this.runStarted = false;
     this.state = "ready";
+    this.currentRunNumber = this.progress.runCount + 1;
     this.parkBall();
     for (let index = 0; index < 6; index++) this.addBrick(index, false);
   }
@@ -110,6 +113,11 @@ export class BreakfinityGame {
 
   launch() {
     if (this.state === "ready") {
+      if (!this.runStarted) {
+        this.progress = { ...this.progress, runCount: this.progress.runCount + 1 };
+        this.currentRunNumber = this.progress.runCount;
+        this.persist(this.progress);
+      }
       this.state = "playing";
       this.runStarted = true;
     }
@@ -317,7 +325,6 @@ function mount() {
   const hint = document.querySelector("#message-hint");
   const summary = document.querySelector("#run-summary");
   const nextRun = document.querySelector("#next-run");
-  const readyUpgrades = document.querySelector("#ready-upgrades");
   const upgradeScreen = document.querySelector("#upgrades-screen");
   const upgradeBalance = document.querySelector("#upgrade-balance");
   const upgradeCards = document.querySelector("#upgrade-cards");
@@ -326,11 +333,14 @@ function mount() {
   const damage = document.querySelector("#damage");
   const currency = document.querySelector("#currency");
   const timeRemaining = document.querySelector("#time-remaining");
+  const runNumber = document.querySelector("#run-number");
   const keys = new Set();
   let pointer = null;
   let previousTime = null;
   let shownState = "";
   let shownDamage = -1;
+  let shownScore = -1;
+  let shownRunNumber = -1;
   let shownCurrency = -1;
   let shownTime = -1;
   let upgradesOpen = false;
@@ -397,9 +407,8 @@ function mount() {
     upgradesOpen = false;
     upgradeScreen.hidden = true;
     message.hidden = false;
-    (game.state === "complete" ? document.querySelector("#open-upgrades") : canvas).focus({ preventScroll: true });
+    document.querySelector("#open-upgrades").focus({ preventScroll: true });
   }
-  readyUpgrades.addEventListener("click", openUpgrades);
   document.querySelector("#open-upgrades").addEventListener("click", openUpgrades);
   document.querySelector("#close-upgrades").addEventListener("click", closeUpgrades);
 
@@ -436,6 +445,13 @@ function mount() {
     game.progress = updated;
     if (upgradesOpen) refreshUpgrades();
     developerMenu.open = false;
+  });
+  document.querySelector("#reset-all").addEventListener("click", () => {
+    if (!window.confirm("Reset ALL Breakfinity progress, including upgrades, currency and run count?")) return;
+    const updated = newProgress();
+    if (!persistProgress(updated)) return;
+    game.progress = updated;
+    resetGame();
   });
   nextRun.addEventListener("click", () => {
     game.reset();
@@ -498,10 +514,9 @@ function mount() {
       title.textContent = complete ? "RUN COMPLETE" : "TAP TO START";
       hint.hidden = complete;
       summary.hidden = !complete;
-      readyUpgrades.hidden = complete || game.runStarted;
       message.classList.toggle("message-complete", complete);
       if (complete) {
-        document.querySelector("#summary-score").textContent = game.damage;
+        document.querySelector("#summary-score").textContent = game.runScore;
         document.querySelector("#summary-damage").textContent = game.damage;
         document.querySelector("#summary-bricks").textContent = game.bricksDestroyed;
         document.querySelector("#summary-currency").textContent = displayCurrency(game.runCurrencyUnits);
@@ -509,9 +524,12 @@ function mount() {
         keys.clear();
       }
     }
+    if (shownScore !== game.runScore) {
+      shownScore = game.runScore;
+      score.textContent = game.runScore;
+    }
     if (shownDamage !== game.damage) {
       shownDamage = game.damage;
-      score.textContent = game.damage;
       damage.textContent = game.damage;
     }
     if (shownCurrency !== game.progress.currencyUnits) {
@@ -522,6 +540,10 @@ function mount() {
     if (shownTime !== displayedTime) {
       shownTime = displayedTime;
       timeRemaining.textContent = formatTime(game.timeRemaining);
+    }
+    if (shownRunNumber !== game.currentRunNumber) {
+      shownRunNumber = game.currentRunNumber;
+      runNumber.textContent = `RUN ${game.currentRunNumber}`;
     }
     render(ctx, game, game.state === "complete" ? 0 : time);
     requestAnimationFrame(frame);

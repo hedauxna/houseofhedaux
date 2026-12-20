@@ -25,6 +25,7 @@
         };
         assert(game.bricks.length === 6 && game.bricks.every(brick => brick.health === 5 && brick.maxHealth === 5),
           "The initial wall has 6 red bricks at 5 health.");
+        assert(game.runScore === 0 && game.currentRunNumber === 1, "A new save starts with zero score on run one.");
         assert(new Set(game.bricks.map(brick => brick.index)).size === 6, "Starting positions do not overlap.");
         game.update(0, 10);
         assert(game.bricks.length === 6 && game.timeRemaining === 60, "The run timer waits for the first launch.");
@@ -58,7 +59,7 @@
         assert(brick.health === 1 && game.damage === 4 && game.runCurrency === 0, "The second hit leaves one health.");
         hit(brick);
         assert(!game.bricks.includes(brick) && game.damage === 5 && game.runCurrency === 1 &&
-          game.totalCurrency === 1 && game.bricksDestroyed === 1,
+          game.totalCurrency === 1 && game.bricksDestroyed === 1 && game.runScore === 15,
           "The third hit awards one currency and counts only the remaining health.");
         assert(game.particles.length === 6, "A destroyed brick produces particles.");
         game.update(0.4, 0);
@@ -101,6 +102,18 @@
         assert(game.runCurrency === 1 && game.totalCurrency === 3, "New earnings accumulate on the retained total.");
         game.reset();
         assert(game.runCurrency === 0 && game.totalCurrency === 3, "Currency persists across multiple runs.");
+        const countedProgress = newProgress();
+        const countedGame = new BreakfinityGame(countedProgress, () => true);
+        countedGame.launch();
+        assert(countedGame.progress.runCount === 1 && countedGame.currentRunNumber === 1,
+          "Launching increments and identifies the first run.");
+        countedGame.reset();
+        assert(countedGame.currentRunNumber === 2, "The next prepared run displays the incremented counter.");
+        countedGame.launch();
+        assert(countedGame.progress.runCount === 2, "Relatively subsequent runs persist sequential run numbers.");
+        const restoredCount = loadProgress({ getItem: () => JSON.stringify(countedGame.progress) });
+        assert(restoredCount.runCount === 2 && new BreakfinityGame(restoredCount).currentRunNumber === 3,
+          "Run count is restored from storage.");
         const saved = newProgress();
         saved.levels = { power: 2, endurance: 2, fortune: 1, abundance: 1 };
         game = new BreakfinityGame(saved);
@@ -112,7 +125,7 @@
         hit(boostedBrick);
         assert(game.damage === 5 && game.runCurrency === 1.25 && game.totalCurrency === 1.25,
           "Fortune awards fractional currency without excess damage.");
-        assert(displayCurrency(saved.currencyUnits) === "1", "Fractional currency is displayed as whole currency.");
+        assert(displayCurrency(game.progress.currencyUnits) === "1", "Fractional currency is displayed as whole currency.");
         game.update(0, 9.9);
         assert(game.bricks.length === 5, "Abundance does not spawn early.");
         game.update(0, 0.1);
@@ -143,8 +156,9 @@
           target.health = 1;
           hit(target);
         }
-        assert(game.runCurrency === 3.75 && game.progress.currencyUnits === 20,
+        assert(game.runCurrency === 3.75 && game.progress.currencyUnits === 15,
           "Fractional earnings accumulate without being rounded per brick.");
+        const savedResult = game.progress;
         const staged = newProgress();
         const stagedGame = new BreakfinityGame(staged);
         stagedGame.launch();
@@ -156,10 +170,16 @@
           upgradeCost("endurance", 0) === 3 && upgradeCost("fortune", 0) === 4 &&
           upgradeCost("abundance", 0) === 5 && upgradeCost("abundance", 1) === null,
           "Costs scale and Abundance has one unlock level.");
-        const mockStorage = { getItem: () => JSON.stringify(saved) };
+        const mockStorage = { getItem: () => JSON.stringify(savedResult) };
         const restored = loadProgress(mockStorage);
-        assert(restored.currencyUnits === 20 && restored.levels.power === 2 && restored.levels.abundance === 1,
+        assert(restored.currencyUnits === 15 && restored.levels.power === 2 && restored.levels.abundance === 1,
           "Saved fractional currency and upgrade levels load correctly.");
+        const migrated = loadProgress({ getItem: () => JSON.stringify({
+          version: 1,
+          currencyUnits: 0,
+          levels: { power: 0, endurance: 0, fortune: 0, abundance: 0 }
+        }) });
+        assert(migrated.runCount === 0, "Existing Phase 2 saves migrate with a zero run count.");
         let rejected = false;
         try { loadProgress({ getItem: () => '{"version":1,"currencyUnits":-1}' }); } catch (error) { rejected = true; }
         assert(rejected, "Invalid progress is rejected rather than overwritten.");
@@ -177,7 +197,7 @@
           BreakfinityGame.prototype.update = originalUpdate;
         };
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
-        assert(doc.querySelector("#score").textContent === "5" && doc.querySelector("#damage").textContent === "5" &&
+        assert(doc.querySelector("#score").textContent === "15" && doc.querySelector("#damage").textContent === "5" &&
           doc.querySelector("#currency").textContent === "1", "The HUD reflects a destroyed brick without excess damage.");
         BreakfinityGame.prototype.update = function () {
           originalUpdate.call(this, 0, this.timeRemaining);
@@ -186,7 +206,7 @@
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
         assert(doc.querySelector("#message-title").textContent === "RUN COMPLETE" &&
           !doc.querySelector("#run-summary").hidden && doc.querySelector("#time-remaining").textContent === "0:00" &&
-          doc.querySelector("#summary-score").textContent === "5" && doc.querySelector("#summary-damage").textContent === "5" &&
+          doc.querySelector("#summary-score").textContent === "15" && doc.querySelector("#summary-damage").textContent === "5" &&
           doc.querySelector("#summary-bricks").textContent === "1" && doc.querySelector("#summary-currency").textContent === "1" &&
           doc.querySelector("#summary-duration").textContent === "1:00", "The summary displays all completed run results.");
         doc.querySelector("#next-run").click();
@@ -195,16 +215,13 @@
           doc.querySelector("#currency").textContent === "1" && doc.querySelector("#time-remaining").textContent === "1:00" &&
           doc.querySelector("#run-summary").hidden && doc.querySelector("#message-title").textContent === "TAP TO START",
           "Starting the next run preserves total currency and resets the HUD.");
+        assert(doc.querySelector("#run-number").textContent === "RUN 2" && !doc.querySelector("#ready-upgrades"),
+          "Run two is displayed and the pre-launch upgrade button is absent.");
         doc.querySelector("#reset-run").click();
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
         assert(doc.querySelector("#score").textContent === "0" && doc.querySelector("#damage").textContent === "0" &&
           doc.querySelector("#currency").textContent === "1" && !doc.querySelector("#message").hidden,
           "The developer run reset preserves currency.");
-        doc.querySelector("#ready-upgrades").click();
-        assert(doc.querySelectorAll(".upgrade-card").length === 4 &&
-          [...doc.querySelectorAll(".upgrade-card button")].every(button => button.disabled),
-          "All four upgrades show and unaffordable purchases are disabled.");
-        doc.querySelector("#close-upgrades").click();
         BreakfinityGame.prototype.update = function () {
           this.launch();
           const target = this.bricks[0];
@@ -216,6 +233,10 @@
         };
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
         doc.querySelector("#open-upgrades").click();
+        assert(doc.querySelectorAll(".upgrade-card").length === 4 &&
+          !doc.querySelector('[data-upgrade="power"]').disabled &&
+          doc.querySelector('[data-upgrade="endurance"]').disabled,
+          "All four upgrades show with affordability reflected by each purchase button.");
         const powerButton = doc.querySelector('[data-upgrade="power"]');
         assert(!powerButton.disabled, "A purchase is enabled when enough currency is available.");
         powerButton.click();
@@ -233,6 +254,20 @@
         };
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
         assert(doc.querySelector("#damage").textContent === "3", "The purchased Power upgrade affects the next run.");
+        const upgradeState = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
+        assert(upgradeState.runCount >= 2 && upgradeState.levels.power === 1,
+          "Run counter and upgrade progress are saved together.");
+        const allReset = doc.querySelector("#reset-all");
+        const oldConfirm = frame.contentWindow.confirm;
+        frame.contentWindow.confirm = () => true;
+        allReset.click();
+        frame.contentWindow.confirm = oldConfirm;
+        await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
+        const resetState = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
+        assert(resetState.runCount === 0 && resetState.currencyUnits === 0 &&
+          Object.values(resetState.levels).every(level => level === 0) &&
+          doc.querySelector("#run-number").textContent === "RUN 1",
+          "Reset all progress clears the run counter, currency and upgrades.");
         Object.defineProperty(doc, "hidden", { configurable: true, value: true });
         localStorage.removeItem("breakfinity.test.v1");
         results.textContent = "All Breakfinity regression tests passed.";

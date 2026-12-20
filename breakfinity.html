@@ -12,9 +12,9 @@
   <main class="game-shell" aria-label="Breakfinity game">
     <header class="game-header">
       <div class="brand">
-        <div>
+        <div class="title-block">
           <p class="eyebrow">HOUSE OF HEDAUX <span> / </span> ARCADE</p>
-          <h1>BREAKFINITY</h1>
+          <div class="title-line"><h1>BREAKFINITY</h1><span class="run-number" id="run-number">RUN 1</span></div>
           <p class="subtitle">An Incremental Brick-Breaking Roguelite</p>
         </div>
         <details class="developer-menu" hidden>
@@ -23,6 +23,7 @@
             <button id="reset-run" type="button">Reset run</button>
             <button id="reset-upgrades" type="button">Reset upgrades</button>
             <button id="reset-currency" type="button">Reset currency</button>
+            <button id="reset-all" type="button">Reset all progress</button>
           </div>
         </details>
       </div>
@@ -38,7 +39,6 @@
       <div class="message" id="message" aria-live="polite">
         <strong id="message-title">TAP TO START</strong>
         <span id="message-hint">CLICK OR PRESS SPACE</span>
-        <button id="ready-upgrades" type="button">UPGRADES</button>
         <div id="run-summary" hidden>
           <dl>
             <div><dt>Run Score</dt><dd id="summary-score">0</dd></div>
@@ -62,9 +62,10 @@
         <p class="upgrades-note">Upgrades apply to your next run.</p>
       </section>
     </section>
-    <div class="control-zone" id="controls" aria-label="Touch control zone: swipe to move the paddle, tap to launch">
+    <div class="control-zone" id="controls" aria-label="Paddle controls: use arrow keys or A and D on desktop, or swipe and tap on mobile">
       <span class="control-mark" aria-hidden="true">‹ <i></i> ›</span>
-      <span>SWIPE TO MOVE</span>
+      <span class="desktop-control-copy">← / → OR A / D TO MOVE</span>
+      <span class="mobile-control-copy">SWIPE TO MOVE</span>
     </div>
     <div id="storage-notice" class="storage-notice" role="alert" hidden>
       <span id="storage-message"></span>
