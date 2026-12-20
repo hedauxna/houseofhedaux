@@ -28,7 +28,8 @@
         };
         assert(game.bricks.length === 6 && game.bricks.every(brick => brick.health === 5 && brick.maxHealth === 5),
           "The initial wall has 6 red bricks at 5 health.");
-        assert(game.runScore === 0 && game.currentRunNumber === 1, "A new save starts with zero score on run one.");
+        assert(game.runScore === 0 && game.currentRunNumber === 1 && game.progress.totalScore === 0,
+          "A new save starts with zero run and lifetime score on run one.");
         assert(game.bricks.every(brick => brick.tier === "red") &&
           BRICK_TIERS.map(tier => tier.health).join(",") === "5,10,20,40,80,160,320",
           "Starting bricks remain red and all tier health values are configured centrally.");
@@ -111,20 +112,34 @@
         milestoneGame.ball = { x: milestoneGame.bricks[0].x + 24, y: milestoneGame.bricks[0].y + 27, vx: 0, vy: -270 };
         milestoneGame.update(0.02, 0);
         assert(milestoneGame.runScore === 255 &&
+          milestoneGame.progress.unlockedBrickTiers.join(",") === "red" &&
+          milestoneGame.pendingUnlocks.length === 0,
+          "Current run score does not unlock tiers before completion.");
+        milestoneGame.update(0, milestoneGame.timeRemaining);
+        assert(milestoneGame.progress.totalScore === 255 &&
           milestoneGame.progress.unlockedBrickTiers.join(",") === "red,orange" &&
           milestoneGame.pendingUnlocks.length === 1 && milestoneGame.pendingUnlocks[0].id === "orange",
-          "Crossing 250 immediately unlocks Orange and queues its notification.");
-        const multiMilestoneGame = new BreakfinityGame(newProgress());
-        multiMilestoneGame.damage = 1000;
-        multiMilestoneGame.checkBrickUnlocks();
+          "Completing a 255-point run unlocks Orange from Total Score and queues its notification.");
+        const restoredLifetime = loadProgress({ getItem: () => JSON.stringify(milestoneGame.progress) });
+        assert(restoredLifetime.totalScore === 255 &&
+          restoredLifetime.unlockedBrickTiers.join(",") === "red,orange",
+          "Total Score and lifetime brick unlocks persist after reload.");
+        milestoneGame.completeRun();
+        assert(milestoneGame.progress.totalScore === 255, "A completed run transfers score only once.");
+        const multiMilestoneProgress = newProgress();
+        multiMilestoneProgress.totalScore = 999;
+        const multiMilestoneGame = new BreakfinityGame(multiMilestoneProgress);
+        multiMilestoneGame.launch();
+        multiMilestoneGame.damage = 1;
+        multiMilestoneGame.update(0, multiMilestoneGame.runDuration);
         assert(multiMilestoneGame.progress.unlockedBrickTiers.join(",") === "red,orange,yellow",
-          "Multiple score thresholds are unlocked in order during one update.");
+          "A completion that crosses multiple total-score thresholds unlocks them in order.");
         const personalBestGame = new BreakfinityGame(newProgress());
         personalBestGame.launch();
         personalBestGame.damage = 123;
         personalBestGame.update(0, personalBestGame.runDuration);
-        assert(personalBestGame.progress.bestRunScore === 123,
-          "Completing a run preserves the current personal best run score.");
+        assert(personalBestGame.progress.bestRunScore === 123 && personalBestGame.progress.totalScore === 123,
+          "Completing a run preserves personal best and transfers run score to Total Score.");
         game = new BreakfinityGame();
         game.launch();
         const lastBrick = game.bricks[0];
@@ -143,6 +158,10 @@
         assert(game.state === "playing" && game.timeRemaining > 0, "The run remains active before 60 seconds.");
         game.update(0, 0.02);
         assert(game.state === "complete" && game.timeRemaining === 0, "The run ends at 60 seconds.");
+        assert(game.progress.totalScore === 22 && game.previousTotalScore === 0 &&
+          game.completedRunScore === 22, "The first completed run transfers its full score exactly once.");
+        game.completeRun();
+        assert(game.progress.totalScore === 22, "Repeated completion cannot duplicate the transfer.");
         const finished = JSON.stringify({ ball: game.ball, bricks: game.bricks, particles: game.particles, damage: game.damage });
         game.movePaddle(0);
         game.launch();
@@ -161,8 +180,13 @@
         nextRunBrick.health = 1;
         hit(nextRunBrick);
         assert(game.runCurrency === 1 && game.totalCurrency === 3, "New earnings accumulate on the retained total.");
+        game.update(0, game.timeRemaining);
+        assert(game.progress.totalScore === 33 && game.completedRunScore === 11,
+          "A later run adds its score to the cumulative total.");
         game.reset();
-        assert(game.runCurrency === 0 && game.totalCurrency === 3, "Currency persists across multiple runs.");
+        assert(game.runCurrency === 0 && game.runScore === 0 && game.totalCurrency === 3 &&
+          game.progress.totalScore === 33,
+          "New runs reset Run Score while preserving currency and Total Score.");
         const countedProgress = newProgress();
         const countedGame = new BreakfinityGame(countedProgress, () => true);
         countedGame.launch();
@@ -233,7 +257,8 @@
           "Costs scale and Abundance has one unlock level.");
         const mockStorage = { getItem: () => JSON.stringify(savedResult) };
         const restored = loadProgress(mockStorage);
-        assert(restored.currencyUnits === 15 && restored.levels.power === 2 && restored.levels.abundance === 1,
+        assert(restored.currencyUnits === 15 && restored.totalScore === 0 &&
+          restored.levels.power === 2 && restored.levels.abundance === 1,
           "Saved fractional currency and upgrade levels load correctly.");
         const migrated = loadProgress({ getItem: () => JSON.stringify({
           version: 1,
@@ -241,8 +266,20 @@
           levels: { power: 0, endurance: 0, fortune: 0, abundance: 0 }
         }) });
         assert(migrated.runCount === 0 && migrated.unlockedBrickTiers.join(",") === "red" &&
-          migrated.bestRunScore === 0,
+          migrated.bestRunScore === 0 && migrated.totalScore === 0,
           "Existing saves migrate with a zero counter and initial brick evolution progress.");
+        const migratedEvolution = loadProgress({ getItem: () => JSON.stringify({
+          version: 1,
+          currencyUnits: 40,
+          runCount: 3,
+          unlockedBrickTiers: ["red", "orange"],
+          bestRunScore: 270,
+          levels: { power: 1, endurance: 0, fortune: 0, abundance: 0 }
+        }) });
+        assert(migratedEvolution.totalScore === 0 &&
+          migratedEvolution.unlockedBrickTiers.join(",") === "red,orange" &&
+          migratedEvolution.bestRunScore === 270 && migratedEvolution.currencyUnits === 40,
+          "Phase 3A progress stays intact without inventing Total Score history.");
         let rejected = false;
         try { loadProgress({ getItem: () => '{"version":1,"currencyUnits":-1}' }); } catch (error) { rejected = true; }
         assert(rejected, "Invalid progress is rejected rather than overwritten.");
@@ -267,6 +304,14 @@
           BreakfinityGame.prototype.update = originalUpdate;
         };
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
+        assert(doc.querySelector("#total-score-previous").textContent === "0" &&
+          Number(doc.querySelector("#total-score-value").textContent) < 15 &&
+          doc.querySelector("#next-run").disabled,
+          "Total Score transfer starts from zero and locks actions during animation.");
+        await new Promise(resolve => frame.contentWindow.setTimeout(resolve, 1500));
+        assert(doc.querySelector("#total-score-value").textContent === "15" &&
+          !doc.querySelector("#next-run").disabled,
+          "The animated transfer finishes exactly at the saved Total Score.");
         assert(doc.querySelector("#message-title").textContent === "RUN COMPLETE" &&
           !doc.querySelector("#run-summary").hidden && doc.querySelector("#time-remaining").textContent === "0:00" &&
           doc.querySelector("#summary-score").textContent === "15" && doc.querySelector("#summary-damage").textContent === "5" &&
@@ -282,7 +327,8 @@
         developerMenu.open = true;
         developerMenu.dispatchEvent(new frame.contentWindow.Event("toggle"));
         assert(doc.querySelector("#evolution-diagnostics").textContent.includes("Red: 100%") &&
-          doc.querySelector("#evolution-diagnostics").textContent.includes("Orange at 250"),
+          doc.querySelector("#evolution-diagnostics").textContent.includes("Orange at 250") &&
+          doc.querySelector("#evolution-diagnostics").textContent.includes("Total score: 15"),
           "Developer diagnostics show active spawn probabilities and the next threshold.");
         doc.querySelector("#next-run").click();
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
@@ -307,6 +353,11 @@
           BreakfinityGame.prototype.update = originalUpdate;
         };
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
+        await new Promise(resolve => frame.contentWindow.setTimeout(resolve, 1500));
+        assert(doc.querySelector("#total-score-previous").textContent === "15" &&
+          doc.querySelector("#total-score-value").textContent === "26" &&
+          doc.querySelector("#evolution-target").textContent.includes("26 / 250"),
+          "A later run adds to Total Score and evolution progress, not Run Score.");
         doc.querySelector("#open-upgrades").click();
         assert(doc.querySelectorAll(".upgrade-card").length === 4 &&
           !doc.querySelector('[data-upgrade="power"]').disabled &&
@@ -318,6 +369,7 @@
         const purchased = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
         assert(purchased.currencyUnits === 0 && purchased.levels.power === 1,
           "Purchasing an upgrade deducts currency and saves the level.");
+        assert(purchased.totalScore === 26, "Currency spending does not reduce Total Score.");
         doc.querySelector("#close-upgrades").click();
         doc.querySelector("#next-run").click();
         BreakfinityGame.prototype.update = function () {
@@ -338,16 +390,26 @@
           target.health = 1;
           this.ball = { x: target.x + 24, y: target.y + 27, vx: 0, vy: -270 };
           originalUpdate.call(this, 0.02, 0);
+          originalUpdate.call(this, 0, this.timeRemaining);
           BreakfinityGame.prototype.update = originalUpdate;
         };
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
+        await new Promise((resolve, reject) => {
+          let attempts = 0;
+          const waitForReveal = () => {
+            if (!doc.querySelector("#brick-unlock").hidden) return resolve();
+            if (attempts++ > 100) return reject(new Error("Unlock reveal did not appear."));
+            frame.contentWindow.setTimeout(waitForReveal, 25);
+          };
+          waitForReveal();
+        });
         assert(!doc.querySelector("#brick-unlock").hidden &&
           doc.querySelector("#unlock-name").textContent === "ORANGE",
-          "Crossing an unlock threshold immediately displays the brick reveal.");
+          "Crossing a Total Score threshold displays the brick reveal after the transfer animation.");
         const unlockedState = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
         assert(unlockedState.unlockedBrickTiers.join(",") === "red,orange" &&
-          unlockedState.bestRunScore === 255,
-          "Brick unlocks and the current best score persist immediately.");
+          unlockedState.bestRunScore === 255 && unlockedState.totalScore === 281,
+          "Brick unlocks, Total Score and personal best persist before the visual reveal.");
         const beforeEvolutionReset = unlockedState;
         const oldConfirm = frame.contentWindow.confirm;
         frame.contentWindow.confirm = () => true;
@@ -355,6 +417,7 @@
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
         const evolutionReset = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
         assert(evolutionReset.unlockedBrickTiers.join(",") === "red" && evolutionReset.bestRunScore === 0 &&
+          evolutionReset.totalScore === 0 &&
           evolutionReset.currencyUnits === beforeEvolutionReset.currencyUnits &&
           evolutionReset.runCount === beforeEvolutionReset.runCount &&
           evolutionReset.levels.power === beforeEvolutionReset.levels.power,
@@ -375,6 +438,7 @@
         assert(newGameState.runCount === 0 && newGameState.currencyUnits === 0 &&
           Object.values(newGameState.levels).every(level => level === 0) &&
           newGameState.unlockedBrickTiers.join(",") === "red" && newGameState.bestRunScore === 0 &&
+          newGameState.totalScore === 0 &&
           doc.querySelector("#run-number").textContent === "RUN 1" &&
           doc.querySelector("#score").textContent === "0" && doc.querySelector("#damage").textContent === "0",
           "New Game resets the run, upgrades, currency and progression counter.");
@@ -387,6 +451,7 @@
         assert(resetState.runCount === 0 && resetState.currencyUnits === 0 &&
           Object.values(resetState.levels).every(level => level === 0) &&
           resetState.unlockedBrickTiers.join(",") === "red" && resetState.bestRunScore === 0 &&
+          resetState.totalScore === 0 &&
           doc.querySelector("#run-number").textContent === "RUN 1",
           "Reset all progress clears the run counter, currency and upgrades.");
         Object.defineProperty(doc, "hidden", { configurable: true, value: true });

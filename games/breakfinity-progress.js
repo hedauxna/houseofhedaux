@@ -16,6 +16,7 @@ export function newProgress() {
     version: 1,
     currencyUnits: 0,
     runCount: 0,
+    totalScore: 0,
     unlockedBrickTiers: ["red"],
     bestRunScore: 0,
     levels: { power: 0, endurance: 0, fortune: 0, abundance: 0 }
@@ -36,6 +37,10 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   if (!Number.isSafeInteger(runCount) || runCount < 0) {
     throw new Error("Breakfinity save data contains an invalid run counter.");
   }
+  const totalScore = progress.totalScore === undefined ? 0 : progress.totalScore;
+  if (!Number.isSafeInteger(totalScore) || totalScore < 0) {
+    throw new Error("Breakfinity save data contains an invalid total score.");
+  }
   const unlockedBrickTiers = progress.unlockedBrickTiers === undefined
     ? ["red"]
     : progress.unlockedBrickTiers;
@@ -51,6 +56,7 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     version: 1,
     currencyUnits: progress.currencyUnits,
     runCount,
+    totalScore,
     unlockedBrickTiers: [...unlockedBrickTiers],
     bestRunScore,
     levels: Object.fromEntries(Object.keys(UPGRADES).map(name => [name, progress.levels[name]]))
