@@ -9,9 +9,9 @@ export const SKILL_BRANCHES = Object.freeze([
 ]);
 export const SKILL_PATH_ORDER = Object.freeze({
   power: Object.freeze(["damage", "critical-chance", "critical-damage", "ricochet", "lightning", "flame", "explosion", "molten"]),
-  endurance: Object.freeze(["duration", "paddle-width", "paddle-assistance", "ball-recovery", "multiball", "ball-speed"]),
-  fortune: Object.freeze(["currency", "score-multiplier", "combo-fortune", "bonus-currency", "power-drop"]),
-  abundance: Object.freeze(["production", "starting-bricks", "replacement", "multiplication", "tier-attraction"])
+  endurance: Object.freeze(["duration", "paddle-width", "paddle-assistance", "ball-recovery", "multiball", "ball-speed", "power-up-duration"]),
+  fortune: Object.freeze(["currency", "score-multiplier", "combo-fortune", "power-up-amplifier", "bonus-currency", "power-drop"]),
+  abundance: Object.freeze(["production", "starting-bricks", "replacement", "multiplication", "expanded-arena", "brick-surge", "tier-attraction"])
 });
 
 export function orderedSkillPaths(branchId, nodes) {
@@ -36,6 +36,17 @@ export const BRICK_MULTIPLICATION_COSTS = Object.freeze([14, 24, 40]);
 export const PADDLE_WIDTH_COSTS = Object.freeze([6, 14, 28]);
 export const BALL_SPEED_COSTS = Object.freeze([10, 22, 45]);
 export const MULTIBALL_COSTS = Object.freeze([35, 80, 160]);
+export const EXPANDED_ARENA_COSTS = Object.freeze([1000, 3000, 8000]);
+export const BRICK_SURGE_COSTS = Object.freeze([1500, 4000, 10000]);
+export const BRICK_SURGE_SETTINGS = Object.freeze([
+  Object.freeze({ amount: 3, cooldown: 10 }),
+  Object.freeze({ amount: 5, cooldown: 8 }),
+  Object.freeze({ amount: 8, cooldown: 6 })
+]);
+export const POWER_UP_AMPLIFIER_COSTS = Object.freeze([2000, 6000, 15000]);
+export const POWER_UP_AMPLIFIERS = Object.freeze([1.5, 2, 3]);
+export const POWER_UP_DURATION_COSTS = Object.freeze([1000, 3000, 8000]);
+export const POWER_UP_DURATION_BONUSES = Object.freeze([0.25, 0.5, 1]);
 
 const PATHS = Object.freeze({
   power: [
@@ -49,6 +60,7 @@ const PATHS = Object.freeze({
     mainPath("duration", "Endurance", 12),
     paddleWidthPath(),
     ballSpeedPath(),
+    powerUpDurationPath(),
     multiballPath(),
     futurePath("ball-recovery", "Ball Recovery", 3),
     futurePath("paddle-assistance", "Paddle Assistance", 3)
@@ -57,6 +69,7 @@ const PATHS = Object.freeze({
     mainPath("currency", "Fortune", 5),
     scoreMultiplierPath(),
     comboFortunePath(),
+    powerUpAmplifierPath(),
     futurePath("bonus-currency", "Bonus Currency Drops", 3),
     futurePath("power-drop", "Power-up Drop Chance", 3)
   ],
@@ -65,6 +78,8 @@ const PATHS = Object.freeze({
     additionalStartingBricksPath(),
     brickReplacementPath(),
     brickMultiplicationPath(),
+    expandedArenaPath(),
+    brickSurgePath(),
     futurePath("tier-attraction", "Higher-Tier Attraction", 3)
   ]
 });
@@ -103,6 +118,22 @@ function paddleWidthPath() {
 
 function ballSpeedPath() {
   return Object.freeze({ id: "ball-speed", name: "Ball Speed", count: 3, functional: true, separate: true });
+}
+
+function powerUpDurationPath() {
+  return Object.freeze({ id: "power-up-duration", name: "Power-up Duration", count: 3, functional: true, separate: true });
+}
+
+function powerUpAmplifierPath() {
+  return Object.freeze({ id: "power-up-amplifier", name: "Power-up Amplifier", count: 3, functional: true, separate: true });
+}
+
+function expandedArenaPath() {
+  return Object.freeze({ id: "expanded-arena", name: "Expanded Arena", count: 3, functional: true, separate: true });
+}
+
+function brickSurgePath() {
+  return Object.freeze({ id: "brick-surge", name: "Brick Surge", count: 3, functional: true, separate: true });
 }
 
 function multiballPath() {
@@ -181,6 +212,29 @@ export function brickMultiplicationChance(purchasedNodeIds) {
     .map(id => /^abundance-multiplication-([1-3])$/.exec(id)?.[1] || 0)
     .map(Number));
   return [0, 0.05, 0.1, 0.15][level];
+}
+
+export function pathLevel(purchasedNodeIds, pattern) {
+  return Math.max(0, ...purchasedNodeIds.map(id => pattern.exec(id)?.[1] || 0).map(Number));
+}
+
+export function expandedArenaRows(purchasedNodeIds) {
+  return 3 + pathLevel(purchasedNodeIds, /^abundance-expanded-arena-([1-3])$/);
+}
+
+export function brickSurgeSettings(purchasedNodeIds) {
+  const level = pathLevel(purchasedNodeIds, /^abundance-brick-surge-([1-3])$/);
+  return level ? BRICK_SURGE_SETTINGS[level - 1] : null;
+}
+
+export function powerUpAmplifier(purchasedNodeIds) {
+  const level = pathLevel(purchasedNodeIds, /^fortune-power-up-amplifier-([1-3])$/);
+  return level ? POWER_UP_AMPLIFIERS[level - 1] : 1;
+}
+
+export function powerUpDurationMultiplier(purchasedNodeIds) {
+  const level = pathLevel(purchasedNodeIds, /^endurance-power-up-duration-([1-3])$/);
+  return 1 + (level ? POWER_UP_DURATION_BONUSES[level - 1] : 0);
 }
 
 export function paddleWidthBonus(purchasedNodeIds) {
@@ -297,23 +351,23 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
       comingSoon: false
     };
   }
-  const id = path.id === "ricochet"
-    ? ricochetNodeId(level)
-    : path.id === "score-multiplier"
-      ? scoreMultiplierNodeId(level)
-      : path.id === "combo-fortune"
-        ? comboFortuneNodeId(level)
-        : path.id === "replacement"
-          ? `abundance-replacement-${level}`
-          : path.id === "multiplication"
-            ? `abundance-multiplication-${level}`
-            : path.id === "paddle-width"
-              ? `endurance-paddle-width-${level}`
-              : path.id === "ball-speed"
-                ? `endurance-ball-speed-${level}`
-                : path.id === "multiball"
-                  ? `endurance-multiball-${level}`
-            : isMainPath ? functionalNodeId(branchId, level) : additionalStartingBrickNodeId(level);
+  const separateNodeId = {
+    ricochet: ricochetNodeId,
+    "score-multiplier": scoreMultiplierNodeId,
+    "combo-fortune": comboFortuneNodeId,
+    replacement: levelValue => `abundance-replacement-${levelValue}`,
+    multiplication: levelValue => `abundance-multiplication-${levelValue}`,
+    "expanded-arena": levelValue => `abundance-expanded-arena-${levelValue}`,
+    "brick-surge": levelValue => `abundance-brick-surge-${levelValue}`,
+    "power-up-amplifier": levelValue => `fortune-power-up-amplifier-${levelValue}`,
+    "power-up-duration": levelValue => `endurance-power-up-duration-${levelValue}`,
+    "paddle-width": levelValue => `endurance-paddle-width-${levelValue}`,
+    "ball-speed": levelValue => `endurance-ball-speed-${levelValue}`,
+    multiball: levelValue => `endurance-multiball-${levelValue}`
+  };
+  const id = isMainPath
+    ? functionalNodeId(branchId, level)
+    : separateNodeId[path.id]?.(level) ?? additionalStartingBrickNodeId(level);
   const cost = isMainPath
     ? upgradeCost(branchId, level - 1)
     : path.id === "ricochet"
@@ -326,6 +380,14 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
             ? BRICK_REPLACEMENT_COSTS[level - 1]
             : path.id === "multiplication"
               ? BRICK_MULTIPLICATION_COSTS[level - 1]
+              : path.id === "expanded-arena"
+                ? EXPANDED_ARENA_COSTS[level - 1]
+                : path.id === "brick-surge"
+                  ? BRICK_SURGE_COSTS[level - 1]
+                  : path.id === "power-up-amplifier"
+                    ? POWER_UP_AMPLIFIER_COSTS[level - 1]
+                    : path.id === "power-up-duration"
+                      ? POWER_UP_DURATION_COSTS[level - 1]
               : path.id === "paddle-width"
                 ? PADDLE_WIDTH_COSTS[level - 1]
                 : path.id === "ball-speed"
@@ -354,6 +416,14 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
             ? "Chance to replace a destroyed brick immediately."
             : path.id === "multiplication"
               ? "Chance to create two bricks when one is destroyed."
+              : path.id === "expanded-arena"
+                ? "Unlock one additional brick placement row."
+                : path.id === "brick-surge"
+                  ? "Spawn extra bricks when the wall falls below three."
+                  : path.id === "power-up-amplifier"
+                    ? "Increase score earned while an elemental ability is active."
+                    : path.id === "power-up-duration"
+                      ? "Extend all temporary elemental ability durations."
               : path.id === "paddle-width"
                 ? "Increase the effective paddle width."
                 : path.id === "ball-speed"
@@ -371,6 +441,14 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
             ? `${[10, 20, 30][level - 1]}% replacement chance`
             : path.id === "multiplication"
               ? `${[5, 10, 15][level - 1]}% chance for two replacements`
+              : path.id === "expanded-arena"
+                ? `${3 + level} available brick rows`
+                : path.id === "brick-surge"
+                  ? `${BRICK_SURGE_SETTINGS[level - 1].amount} bricks, ${BRICK_SURGE_SETTINGS[level - 1].cooldown}s cooldown`
+                  : path.id === "power-up-amplifier"
+                    ? `x${POWER_UP_AMPLIFIERS[level - 1]} active power-up score`
+                    : path.id === "power-up-duration"
+                      ? `+${POWER_UP_DURATION_BONUSES[level - 1] * 100}% power-up duration`
               : path.id === "paddle-width"
                 ? `+${[15, 30, 45][level - 1]}% total paddle width`
                 : path.id === "ball-speed"

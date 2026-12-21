@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
-import { SKILL_BRANCHES, additionalStartingBrickCount, ballDamageForLevel, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, brickReplacementChance, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, elementalAbilityLevel, multiballCount, orderedSkillPaths, paddleWidthBonus, permanentScoreMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
+import { BRICK_SURGE_SETTINGS, POWER_UP_AMPLIFIERS, POWER_UP_DURATION_BONUSES, SKILL_BRANCHES, additionalStartingBrickCount, ballDamageForLevel, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, brickReplacementChance, brickSurgeSettings, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, elementalAbilityLevel, expandedArenaRows, multiballCount, orderedSkillPaths, paddleWidthBonus, permanentScoreMultiplier, powerUpAmplifier, powerUpDurationMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, abilityDefinition, unlockedAbilities } from "./breakfinity-powers.js";
 
 const WIDTH = 360;
@@ -27,6 +27,7 @@ export const BREAKFINITY_CONFIG = Object.freeze({
   brickSpawnInterval: 10,
   additionalBrickQuantity: 1,
   maxActiveBricks: 30,
+  baseBrickRows: 3,
   brickDestroyScore: 10,
   scoreTransferDuration: 1200
 });
@@ -48,7 +49,7 @@ export class BreakfinityGame {
   get totalCurrency() { return this.progress.currencyUnits / CURRENCY_SCALE; }
   get runCurrency() { return this.runCurrencyUnits / CURRENCY_SCALE; }
   get baseScore() { return this.damage + this.bricksDestroyed * BREAKFINITY_CONFIG.brickDestroyScore; }
-  get scoreSubtotal() { return this.baseScore + this.brickScoreBonus + this.comboScoreBonus; }
+  get scoreSubtotal() { return this.baseScore + this.brickScoreBonus + this.comboScoreBonus + this.powerUpScoreBonus; }
   get scoreMultiplier() { return this.runScoreMultiplier; }
   get runScore() { return Number((this.scoreSubtotal * this.scoreMultiplier).toFixed(4)); }
 
@@ -62,6 +63,15 @@ export class BreakfinityGame {
     this.runScoreMultiplier = permanentScoreMultiplier(this.progress.purchasedNodeIds);
     this.runRicochetLevel = ricochetLevel(this.progress.purchasedNodeIds);
     this.runComboFortuneLevel = comboFortuneLevel(this.progress.purchasedNodeIds);
+    this.runPowerUpAmplifier = powerUpAmplifier(this.progress.purchasedNodeIds);
+    this.runPowerUpDurationMultiplier = powerUpDurationMultiplier(this.progress.purchasedNodeIds);
+    this.availableBrickRows = Math.min(
+      BRICK_SLOT_ROWS,
+      BREAKFINITY_CONFIG.baseBrickRows +
+        expandedArenaRows(this.progress.purchasedNodeIds) - 3
+    );
+    this.surgeSettings = brickSurgeSettings(this.progress.purchasedNodeIds);
+    this.surgeCooldownRemaining = 0;
     this.runBallSpeedMultiplier = ballSpeedMultiplier(this.progress.purchasedNodeIds);
     this.runMultiballCount = multiballCount(this.progress.purchasedNodeIds);
     this.paddleWidth = Math.min(WIDTH * 0.48, PADDLE_WIDTH * (1 + paddleWidthBonus(this.progress.purchasedNodeIds)));
@@ -76,6 +86,7 @@ export class BreakfinityGame {
     this.bricksDestroyed = 0;
     this.brickScoreBonus = 0;
     this.comboScoreBonus = 0;
+    this.powerUpScoreBonus = 0;
     this.currentCombo = 0;
     this.bestCombo = 0;
     this.lastHitMultiplier = 1;
@@ -111,7 +122,7 @@ export class BreakfinityGame {
   availableBrickPositions() {
     const occupied = new Set(this.bricks.map(brick => brick.index));
     const candidates = [];
-    for (let row = 0; row < BRICK_SLOT_ROWS; row++) {
+    for (let row = 0; row < this.availableBrickRows; row++) {
       for (let column = 0; column < BRICK_SLOT_COLUMNS; column++) {
         const index = row * BRICK_SLOT_COLUMNS + column;
         if (occupied.has(index)) continue;
@@ -166,6 +177,9 @@ export class BreakfinityGame {
     this.bricks.splice(this.bricks.indexOf(brick), 1);
     this.bricksDestroyed++;
     this.brickScoreBonus += brick.scoreBonus;
+    this.applyPowerUpScoreAmplification(
+      BREAKFINITY_CONFIG.brickDestroyScore + brick.scoreBonus
+    );
     const earned = brick.currencyReward * (CURRENCY_SCALE + this.runLevels.fortune);
     this.runCurrencyUnits += earned;
     this.progress.currencyUnits += earned;
@@ -212,7 +226,11 @@ export class BreakfinityGame {
     this.damage += actual;
     if (countComboScore) {
       const comboMultiplier = comboScoreMultiplier(this.runComboFortuneLevel, this.currentCombo);
-      this.comboScoreBonus += actual * (comboMultiplier - 1);
+      const comboBonus = actual * (comboMultiplier - 1);
+      this.comboScoreBonus += comboBonus;
+      this.applyPowerUpScoreAmplification(actual + comboBonus);
+    } else {
+      this.applyPowerUpScoreAmplification(actual);
     }
     this.floatingFeedback.push({
       x: brick.x + BRICK_WIDTH / 2,
@@ -224,6 +242,11 @@ export class BreakfinityGame {
     });
     if (brick.health <= 0) this.destroyBrick(brick);
     return actual;
+  }
+
+  applyPowerUpScoreAmplification(score) {
+    if (!this.activeAbility || this.runPowerUpAmplifier <= 1 || score <= 0) return;
+    this.powerUpScoreBonus += score * (this.runPowerUpAmplifier - 1);
   }
 
   resetCombo(ball = this.ball) {
@@ -314,7 +337,7 @@ export class BreakfinityGame {
   activateAbility(abilityId) {
     const ability = abilityDefinition(abilityId);
     this.activeAbility = ability;
-    this.abilityRemaining = ability.duration;
+    this.abilityRemaining = ability.duration * this.runPowerUpDurationMultiplier;
     for (const ball of this.balls) ball.penetratedBricks?.clear();
     this.pendingAbilityActivation = ability;
   }
@@ -543,8 +566,17 @@ export class BreakfinityGame {
     this.floatingFeedback = this.floatingFeedback.filter(feedback => feedback.life > 0);
     this.updateEffects(activeDt);
     this.updatePowerUps(activeDt);
+    this.updateBrickSurge(activeDt);
     this.flushBrickSpawns();
     if (this.runStarted && this.timeRemaining === 0) this.completeRun();
+  }
+
+  updateBrickSurge(dt) {
+    this.surgeCooldownRemaining = Math.max(0, this.surgeCooldownRemaining - dt);
+    if (!this.runStarted || this.timeRemaining === 0 || !this.surgeSettings ||
+        this.bricks.length >= 3 || this.surgeCooldownRemaining > 0) return;
+    this.pendingBrickSpawns += this.surgeSettings.amount;
+    this.surgeCooldownRemaining = this.surgeSettings.cooldown;
   }
 }
 
@@ -865,6 +897,10 @@ function mount() {
       case "paddle-width": return `+${level * 15}% Paddle Width`;
       case "ball-speed": return `+${level * 10}% Ball Speed`;
       case "multiball": return `${level + 1} starting balls`;
+      case "expanded-arena": return `${3 + level} brick rows`;
+      case "brick-surge": return `Below 3 bricks: +${BRICK_SURGE_SETTINGS[level - 1].amount}, ${BRICK_SURGE_SETTINGS[level - 1].cooldown}s`;
+      case "power-up-amplifier": return `x${POWER_UP_AMPLIFIERS[level - 1]} active score`;
+      case "power-up-duration": return `+${POWER_UP_DURATION_BONUSES[level - 1] * 100}% duration`;
       case "score-multiplier": return `x${(1 + level * 0.2).toFixed(1)} Final Score`;
       default: return view.lastPurchased.effect;
     }
@@ -1053,7 +1089,7 @@ function mount() {
         /^(abundance-starting|power-ricochet|fortune-combo-fortune)-[1-3]$/.test(id) ||
         /^fortune-score-multiplier-[1-5]$/.test(id) ||
         /^power-(lightning|flame|explosion|molten)(-[1-3])?$/.test(id) ||
-        /^(abundance-replacement|abundance-multiplication|endurance-paddle-width|endurance-ball-speed|endurance-multiball)-[1-3]$/.test(id))
+        /^(abundance-expanded-arena|abundance-brick-surge|abundance-replacement|abundance-multiplication|fortune-power-up-amplifier|endurance-power-up-duration|endurance-paddle-width|endurance-ball-speed|endurance-multiball)-[1-3]$/.test(id))
     ];
     const ownershipMatches = expectedIds.length === game.progress.purchasedNodeIds.length &&
       expectedIds.every(id => game.progress.purchasedNodeIds.includes(id));
@@ -1393,6 +1429,7 @@ function mount() {
         document.querySelector("#summary-base-score").textContent = game.baseScore;
         document.querySelector("#summary-brick-bonus").textContent = `+${game.brickScoreBonus}`;
         document.querySelector("#summary-combo-bonus").textContent = `+${game.comboScoreBonus}`;
+        document.querySelector("#summary-power-up-bonus").textContent = `+${game.powerUpScoreBonus}`;
         document.querySelector("#summary-score-multiplier").textContent = `x${game.scoreMultiplier}`;
         document.querySelector("#summary-final-score").textContent = game.runScore;
         if (game.isPersonalBest) {

@@ -34,10 +34,12 @@
           await frame.contentWindow.Function("url", "return import(url)")(brickUrl);
         const skillUrl = new URL("../games/breakfinity-skills.js", location.href).href;
         const { ADDITIONAL_STARTING_BRICK_COSTS, BRICK_MULTIPLICATION_COSTS, BRICK_REPLACEMENT_COSTS,
+          EXPANDED_ARENA_COSTS, BRICK_SURGE_COSTS, POWER_UP_AMPLIFIER_COSTS, POWER_UP_DURATION_COSTS,
           COMBO_FORTUNE_COSTS, RICOCHET_COSTS, SCORE_MULTIPLIER_COSTS,
           SKILL_BRANCHES, additionalStartingBrickCount, ballDamageForLevel, ballSpeedMultiplier,
           brickMultiplicationChance, brickProductionInterval, brickReplacementChance, buildSkillBranch,
-          comboScoreMultiplier, multiballCount, paddleWidthBonus, permanentScoreMultiplier,
+          brickSurgeSettings, comboScoreMultiplier, expandedArenaRows, multiballCount,
+          paddleWidthBonus, permanentScoreMultiplier, powerUpAmplifier, powerUpDurationMultiplier,
           purchasedNodeIdsForLevels, ricochetMultiplier } =
           await frame.contentWindow.Function("url", "return import(url)")(skillUrl);
         const powerUrl = new URL("../games/breakfinity-powers.js", location.href).href;
@@ -74,15 +76,16 @@
           "The evolution tracker terminates after Gold.");
         assert(SKILL_BRANCHES.length === 4 &&
           buildSkillBranch("power", 0).filter(node => !node.comingSoon).length === 30 &&
-          buildSkillBranch("endurance", 0).filter(node => !node.comingSoon).length === 21 &&
-          buildSkillBranch("abundance", 0).filter(node => !node.comingSoon).length === 14,
+          buildSkillBranch("endurance", 0).filter(node => !node.comingSoon).length === 24 &&
+          buildSkillBranch("abundance", 0).filter(node => !node.comingSoon).length === 20 &&
+          buildSkillBranch("fortune", 0).filter(node => !node.comingSoon).length === 16,
           "The skill tree exposes four branches with the functional node sequences.");
         for (const branch of SKILL_BRANCHES) {
           const nodes = buildSkillBranch(branch.id, 0);
           const gateway = nodes.find(node => node.prerequisites.length === 0).id;
           assert(new Set(nodes.filter(node => node.prerequisites.includes(gateway)).map(node => node.pathIndex)).size ===
-            (branch.id === "power" ? 8 : branch.id === "endurance" ? 6
-              : branch.id === "fortune" || branch.id === "abundance" ? 5 : 4),
+            (branch.id === "power" || branch.id === "endurance" ? branch.id === "power" ? 8 : 7
+              : branch.id === "fortune" ? 6 : branch.id === "abundance" ? 7 : 4),
             `${branch.name} splits into independent paths immediately after its gateway.`);
         }
         const endurancePaths = buildSkillBranch("endurance", 1);
@@ -94,6 +97,16 @@
         assert(abundancePaths.find(node => node.id === "abundance-replacement-1").prerequisites.join() === "abundance-level-1" &&
           abundancePaths.find(node => node.id === "abundance-multiplication-1").prerequisites.join() === "abundance-level-1",
           "Brick Production I unlocks both new spawn paths independently.");
+        assert(abundancePaths.find(node => node.id === "abundance-expanded-arena-1").prerequisites.join() === "abundance-level-1" &&
+          abundancePaths.find(node => node.id === "abundance-brick-surge-1").prerequisites.join() === "abundance-level-1" &&
+          endurancePaths.find(node => node.id === "endurance-power-up-duration-1").prerequisites.join() === "endurance-level-1" &&
+          buildSkillBranch("fortune", 1).find(node => node.id === "fortune-power-up-amplifier-1").prerequisites.join() === "fortune-level-1",
+          "Phase 3C.4 paths require their own gateway and do not cross branches.");
+        assert(EXPANDED_ARENA_COSTS.join(",") === "1000,3000,8000" &&
+          BRICK_SURGE_COSTS.join(",") === "1500,4000,10000" &&
+          POWER_UP_AMPLIFIER_COSTS.join(",") === "2000,6000,15000" &&
+          POWER_UP_DURATION_COSTS.join(",") === "1000,3000,8000",
+          "Late-game skill costs remain centralized and configurable.");
         const damagePath = buildSkillBranch("power", 8);
         assert(damagePath.filter(node => node.path === "damage").length === 15 &&
           damagePath.filter(node => node.comingSoon && node.step === 0)
@@ -181,6 +194,100 @@
           brickReplacementChance(["abundance-replacement-3"]) === 0.3 &&
           brickMultiplicationChance(["abundance-multiplication-3"]) === 0.15,
           "Replacement and multiplication costs and capped chances are configurable.");
+        const lateProgress = newProgress();
+        lateProgress.levels = { power: 1, endurance: 1, fortune: 1, abundance: 1 };
+        lateProgress.purchasedNodeIds.push(
+          "power-level-1", "endurance-level-1", "fortune-level-1", "abundance-level-1",
+          "power-lightning-1",
+          "abundance-expanded-arena-3", "abundance-brick-surge-3",
+          "fortune-power-up-amplifier-3", "endurance-power-up-duration-3"
+        );
+        assert(expandedArenaRows(lateProgress.purchasedNodeIds) === 6 &&
+          brickSurgeSettings(lateProgress.purchasedNodeIds).amount === 8 &&
+          brickSurgeSettings(lateProgress.purchasedNodeIds).cooldown === 6 &&
+          powerUpAmplifier(lateProgress.purchasedNodeIds) === 3 &&
+          powerUpDurationMultiplier(lateProgress.purchasedNodeIds) === 2,
+          "Late-game paths use total arena, surge, amplifier and duration values.");
+        assert(brickSurgeSettings(["abundance-brick-surge-1"]).amount === 3 &&
+          brickSurgeSettings(["abundance-brick-surge-1"]).cooldown === 10 &&
+          brickSurgeSettings(["abundance-brick-surge-2"]).amount === 5 &&
+          brickSurgeSettings(["abundance-brick-surge-2"]).cooldown === 8 &&
+          brickSurgeSettings(["abundance-brick-surge-3"]).amount === 8 &&
+          brickSurgeSettings(["abundance-brick-surge-3"]).cooldown === 6 &&
+          powerUpAmplifier(["fortune-power-up-amplifier-1"]) === 1.5 &&
+          powerUpAmplifier(["fortune-power-up-amplifier-2"]) === 2 &&
+          powerUpAmplifier(["fortune-power-up-amplifier-3"]) === 3,
+          "Each late-game level selects its total value instead of stacking.");
+        const lateRestore = loadProgress({ getItem: () => JSON.stringify(lateProgress) });
+        assert(lateRestore.purchasedNodeIds.filter(id => id.startsWith("abundance-expanded-arena-")).length === 3 &&
+          lateRestore.purchasedNodeIds.filter(id => id.startsWith("abundance-brick-surge-")).length === 3 &&
+          lateRestore.purchasedNodeIds.filter(id => id.startsWith("fortune-power-up-amplifier-")).length === 3 &&
+          lateRestore.purchasedNodeIds.filter(id => id.startsWith("endurance-power-up-duration-")).length === 3 &&
+          lateRestore.currencyUnits === lateProgress.currencyUnits,
+          "All Phase 3C.4 ownership persists while preserving save balances.");
+        const arenaGame = new BreakfinityGame(lateProgress);
+        assert(arenaGame.availableBrickRows === 6 && arenaGame.bricks.length === 6,
+          "Expanded Arena unlocks six placement rows without filling the added rows.");
+        const arenaSlots = [...arenaGame.bricks, ...arenaGame.availableBrickPositions()];
+        assert(arenaSlots.length === 36 &&
+          new Set(arenaSlots.map(item => Math.floor(item.index / 6))).size === 6,
+          "Expanded Arena exposes all six rows as available placement positions.");
+        for (let index = arenaGame.bricks.length; index < BREAKFINITY_CONFIG.maxActiveBricks; index++) {
+          arenaGame.addBrick();
+        }
+        assert(new Set(arenaGame.bricks.map(brick => brick.index)).size === 30,
+          "Expanded placement rows remain non-overlapping and never exceed capacity.");
+        const surgeGame = new BreakfinityGame(lateProgress);
+        surgeGame.launch();
+        surgeGame.bricks = surgeGame.bricks.slice(0, 2);
+        surgeGame.updateBrickSurge(0);
+        assert(surgeGame.pendingBrickSpawns === 8 && surgeGame.surgeCooldownRemaining === 6,
+          "Brick Surge III queues eight bricks and starts its six-second cooldown.");
+        surgeGame.updateBrickSurge(0);
+        assert(surgeGame.pendingBrickSpawns === 8, "Brick Surge cannot trigger twice in the same simulation frame.");
+        surgeGame.flushBrickSpawns();
+        assert(surgeGame.bricks.length === 10, "Brick Surge spawns the queued bricks through the safe spawn path.");
+        surgeGame.bricks = surgeGame.bricks.slice(0, 2);
+        surgeGame.updateBrickSurge(5.99);
+        assert(surgeGame.pendingBrickSpawns === 0, "Brick Surge remains unavailable before cooldown expiry.");
+        surgeGame.updateBrickSurge(0.01);
+        assert(surgeGame.pendingBrickSpawns === 8, "Brick Surge retriggers when its cooldown expires.");
+        surgeGame.bricks = Array.from({ length: 30 }, () => ({}));
+        surgeGame.pendingBrickSpawns = 0;
+        surgeGame.surgeCooldownRemaining = 0;
+        surgeGame.updateBrickSurge(0);
+        assert(surgeGame.pendingBrickSpawns === 0, "Brick Surge does not trigger at maximum brick capacity.");
+        const amplificationProgress = newProgress();
+        amplificationProgress.levels.power = 1;
+        amplificationProgress.levels.fortune = 1;
+        amplificationProgress.purchasedNodeIds.push(
+          "power-level-1", "power-lightning-1", "fortune-level-1", "fortune-power-up-amplifier-1"
+        );
+        const amplificationGame = new BreakfinityGame(amplificationProgress);
+        amplificationGame.activateAbility("lightning");
+        amplificationGame.bricks[0].health = 100;
+        amplificationGame.applyBrickDamage(amplificationGame.bricks[0], 4);
+        assert(amplificationGame.damage === 4 && amplificationGame.powerUpScoreBonus === 2 &&
+          amplificationGame.runScore === 6 && amplificationGame.runCurrency === 0,
+          "Power-up Amplifier changes active score only, not damage or currency.");
+        amplificationGame.bricks[0].health = 1;
+        amplificationGame.applyBrickDamage(amplificationGame.bricks[0], 1);
+        assert(amplificationGame.powerUpScoreBonus === 8 &&
+          amplificationGame.runScore === 24 && amplificationGame.runCurrency === 1.25,
+          "Power-up Amplifier includes damage, destruction and tier score while leaving currency unchanged.");
+        amplificationGame.activeAbility = null;
+        const beforeInactive = amplificationGame.runScore;
+        amplificationGame.applyBrickDamage(amplificationGame.bricks[0], 2);
+        assert(amplificationGame.runScore === beforeInactive + 2,
+          "Power-up Amplifier stops affecting score after the ability expires.");
+        for (const [level, expected] of [[1, 18.75], [2, 22.5], [3, 30]]) {
+          const durationProgress = newProgress();
+          durationProgress.purchasedNodeIds.push(`endurance-power-up-duration-${level}`);
+          const durationGame = new BreakfinityGame(durationProgress);
+          durationGame.activateAbility("lightning");
+          assert(Math.abs(durationGame.abilityRemaining - expected) < 0.001,
+            `Power-up Duration ${level} applies its total duration bonus.`);
+        }
         assert(buildSkillBranch("abundance", 1)
           .find(node => node.id === "abundance-starting-1").updatesLevel === false,
           "Additional Starting Bricks never changes the Brick Production level.");
@@ -239,10 +346,13 @@
         assert(spawningGame.bricks.length === 8 && spawningGame.pendingBrickSpawns === 0,
           "Queued replacements flush once at the update boundary.");
         frame.contentWindow.Math.random = replacementRandom;
-        while (spawningGame.bricks.length < 30) spawningGame.addBrick();
+        for (let index = spawningGame.bricks.length; index < BREAKFINITY_CONFIG.maxActiveBricks; index++) {
+          spawningGame.addBrick();
+        }
         spawningGame.pendingBrickSpawns = 3;
         spawningGame.update(0, 0);
-        assert(spawningGame.bricks.length === 30, "Replacement spawning respects the 30-brick capacity.");
+        assert(spawningGame.bricks.length === 18,
+          "Replacement spawning respects the 30-brick cap and the currently unlocked 18 slots.");
         assert(new Set(productionGame.bricks.map(brick => brick.y)).size > 1 &&
           productionGame.bricks.every(brick => brick.y + 20 <= 217) &&
           productionGame.bricks.every((brick, index, all) => all.every((other, otherIndex) =>
@@ -630,7 +740,13 @@
         assert(game.bricks.length === 11, "Abundance continues spawning during the run.");
         game.update(0, 10);
         assert(game.state === "complete" && game.bricks.length === 11, "No brick spawns at or after run completion.");
-        game.reset();
+        const capacityProgress = newProgress();
+        capacityProgress.levels.abundance = 1;
+        capacityProgress.purchasedNodeIds.push(
+          "abundance-level-1", "abundance-expanded-arena-1", "abundance-expanded-arena-2",
+          "abundance-expanded-arena-3"
+        );
+        game = new BreakfinityGame(capacityProgress);
         game.launch();
         for (let index = 6; index < BREAKFINITY_CONFIG.maxActiveBricks; index++) game.addBrick(index, false);
         game.update(0, 10);
@@ -702,6 +818,10 @@
         try { loadProgress({ getItem: () => '{"version":1,"currencyUnits":-1}' }); } catch (error) { rejected = true; }
         assert(rejected, "Invalid progress is rejected rather than overwritten.");
 
+        if (new URLSearchParams(location.search).has("engine-only")) {
+          results.textContent = "All Breakfinity engine regression tests passed.";
+          return;
+        }
         const doc = frame.contentDocument;
         Object.defineProperty(doc, "hidden", { configurable: true, value: false });
         const originalUpdate = BreakfinityGame.prototype.update;
@@ -739,6 +859,7 @@
           doc.querySelector("#summary-base-score").textContent === "15" &&
           doc.querySelector("#summary-brick-bonus").textContent === "+1" &&
           doc.querySelector("#summary-combo-bonus").textContent === "+0" &&
+          doc.querySelector("#summary-power-up-bonus").textContent === "+0" &&
           doc.querySelector("#summary-score-multiplier").textContent === "x1" &&
           doc.querySelector("#summary-final-score").textContent === "16" &&
           doc.querySelector("#summary-bricks").textContent === "1" && doc.querySelector("#summary-currency").textContent === "1" &&

@@ -74,6 +74,10 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   const paddleWidthNodes = new Set();
   const ballSpeedNodes = new Set();
   const multiballNodes = new Set();
+  const expandedArenaNodes = new Set();
+  const brickSurgeNodes = new Set();
+  const powerUpAmplifierNodes = new Set();
+  const powerUpDurationNodes = new Set();
   for (const id of new Set(purchasedInput)) {
     const startingBrickMatch = /^abundance-starting-([1-3])$/.exec(id);
     if (startingBrickMatch) {
@@ -120,6 +124,26 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
       multiballNodes.add(Number(multiballMatch[1]));
       continue;
     }
+    const expandedArenaMatch = /^abundance-expanded-arena-([1-3])$/.exec(id);
+    if (expandedArenaMatch) {
+      expandedArenaNodes.add(Number(expandedArenaMatch[1]));
+      continue;
+    }
+    const brickSurgeMatch = /^abundance-brick-surge-([1-3])$/.exec(id);
+    if (brickSurgeMatch) {
+      brickSurgeNodes.add(Number(brickSurgeMatch[1]));
+      continue;
+    }
+    const amplifierMatch = /^fortune-power-up-amplifier-([1-3])$/.exec(id);
+    if (amplifierMatch) {
+      powerUpAmplifierNodes.add(Number(amplifierMatch[1]));
+      continue;
+    }
+    const durationMatch = /^endurance-power-up-duration-([1-3])$/.exec(id);
+    if (durationMatch) {
+      powerUpDurationNodes.add(Number(durationMatch[1]));
+      continue;
+    }
     const scoreMultiplierMatch = /^fortune-score-multiplier-([1-5])$/.exec(id);
     if (scoreMultiplierMatch) {
       scoreMultiplierNodes.add(Number(scoreMultiplierMatch[1]));
@@ -149,6 +173,10 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   const maxPaddleWidthLevel = Math.max(0, ...paddleWidthNodes);
   const maxBallSpeedLevel = Math.max(0, ...ballSpeedNodes);
   const maxMultiballLevel = Math.max(0, ...multiballNodes);
+  const maxExpandedArenaLevel = Math.max(0, ...expandedArenaNodes);
+  const maxBrickSurgeLevel = Math.max(0, ...brickSurgeNodes);
+  const maxAmplifierLevel = Math.max(0, ...powerUpAmplifierNodes);
+  const maxPowerUpDurationLevel = Math.max(0, ...powerUpDurationNodes);
   if (maxStartingBrickLevel > 0 && levels.abundance < 1) {
     throw new Error("Breakfinity save data contains starting brick nodes without their Brick Production prerequisite.");
   }
@@ -166,6 +194,15 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   }
   if ((maxPaddleWidthLevel > 0 || maxBallSpeedLevel > 0 || maxMultiballLevel > 0) && levels.endurance < 1) {
     throw new Error("Breakfinity save data contains Endurance branch nodes without Endurance I.");
+  }
+  if ((maxExpandedArenaLevel > 0 || maxBrickSurgeLevel > 0) && levels.abundance < 1) {
+    throw new Error("Breakfinity save data contains late-game Abundance nodes without Brick Production I.");
+  }
+  if (maxAmplifierLevel > 0 && levels.fortune < 1) {
+    throw new Error("Breakfinity save data contains Power-up Amplifier without Fortune I.");
+  }
+  if (maxPowerUpDurationLevel > 0 && levels.endurance < 1) {
+    throw new Error("Breakfinity save data contains Power-up Duration without Endurance I.");
   }
   const purchasedNodeIds = [
     ...Object.entries(levels).flatMap(([branch, level]) =>
@@ -185,7 +222,11 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     ...Array.from({ length: maxMultiplicationLevel }, (_, index) => `abundance-multiplication-${index + 1}`),
     ...Array.from({ length: maxPaddleWidthLevel }, (_, index) => `endurance-paddle-width-${index + 1}`),
     ...Array.from({ length: maxBallSpeedLevel }, (_, index) => `endurance-ball-speed-${index + 1}`),
-    ...Array.from({ length: maxMultiballLevel }, (_, index) => `endurance-multiball-${index + 1}`)
+    ...Array.from({ length: maxMultiballLevel }, (_, index) => `endurance-multiball-${index + 1}`),
+    ...Array.from({ length: maxExpandedArenaLevel }, (_, index) => `abundance-expanded-arena-${index + 1}`),
+    ...Array.from({ length: maxBrickSurgeLevel }, (_, index) => `abundance-brick-surge-${index + 1}`),
+    ...Array.from({ length: maxAmplifierLevel }, (_, index) => `fortune-power-up-amplifier-${index + 1}`),
+    ...Array.from({ length: maxPowerUpDurationLevel }, (_, index) => `endurance-power-up-duration-${index + 1}`)
   ];
   return {
     version: 1,
