@@ -66,6 +66,8 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   }
   const additionalStartingBricks = new Set();
   const ricochetNodes = new Set();
+  const criticalChanceNodes = new Set();
+  const criticalDamageNodes = new Set();
   const scoreMultiplierNodes = new Set();
   const comboFortuneNodes = new Set();
   const elementalNodes = new Set();
@@ -87,6 +89,16 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     const ricochetMatch = /^power-ricochet-([1-3])$/.exec(id);
     if (ricochetMatch) {
       ricochetNodes.add(Number(ricochetMatch[1]));
+      continue;
+    }
+    const criticalChanceMatch = /^power-critical-chance-([1-5])$/.exec(id);
+    if (criticalChanceMatch) {
+      criticalChanceNodes.add(Number(criticalChanceMatch[1]));
+      continue;
+    }
+    const criticalDamageMatch = /^power-critical-damage-([1-5])$/.exec(id);
+    if (criticalDamageMatch) {
+      criticalDamageNodes.add(Number(criticalDamageMatch[1]));
       continue;
     }
     const elementalMatch = /^power-(lightning|flame|explosion|molten)$/.exec(id);
@@ -166,6 +178,8 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   }
   const maxStartingBrickLevel = Math.max(0, ...additionalStartingBricks);
   const maxRicochetLevel = Math.max(0, ...ricochetNodes);
+  const maxCriticalChanceLevel = Math.max(0, ...criticalChanceNodes);
+  const maxCriticalDamageLevel = Math.max(0, ...criticalDamageNodes);
   const maxScoreMultiplierLevel = Math.max(0, ...scoreMultiplierNodes);
   const maxComboFortuneLevel = Math.max(0, ...comboFortuneNodes);
   const maxReplacementLevel = Math.max(0, ...replacementNodes);
@@ -182,6 +196,9 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   }
   if (maxRicochetLevel > 0 && levels.power < 1) {
     throw new Error("Breakfinity save data contains ricochet nodes without the Ball Damage I prerequisite.");
+  }
+  if ((maxCriticalChanceLevel > 0 || maxCriticalDamageLevel > 0) && levels.power < 1) {
+    throw new Error("Breakfinity save data contains critical hit nodes without the Ball Damage I prerequisite.");
   }
   if (elementalNodes.size > 0 && levels.power < 1) {
     throw new Error("Breakfinity save data contains elemental nodes without the Ball Damage I prerequisite.");
@@ -209,6 +226,8 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
       Array.from({ length: level }, (_, index) => `${branch}-level-${index + 1}`)
     ),
     ...Array.from({ length: maxRicochetLevel }, (_, index) => `power-ricochet-${index + 1}`),
+    ...Array.from({ length: maxCriticalChanceLevel }, (_, index) => `power-critical-chance-${index + 1}`),
+    ...Array.from({ length: maxCriticalDamageLevel }, (_, index) => `power-critical-damage-${index + 1}`),
     ...["power-lightning", "power-flame", "power-explosion", "power-molten"]
       .flatMap(id => {
         if (elementalNodes.has(id)) return [`${id}-1`];

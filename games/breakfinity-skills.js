@@ -47,13 +47,17 @@ export const POWER_UP_AMPLIFIER_COSTS = Object.freeze([2000, 6000, 15000]);
 export const POWER_UP_AMPLIFIERS = Object.freeze([1.5, 2, 3]);
 export const POWER_UP_DURATION_COSTS = Object.freeze([1000, 3000, 8000]);
 export const POWER_UP_DURATION_BONUSES = Object.freeze([0.25, 0.5, 1]);
+export const CRITICAL_CHANCE_COSTS = Object.freeze([18, 35, 60, 100, 160]);
+export const CRITICAL_DAMAGE_COSTS = Object.freeze([22, 42, 75, 130, 220]);
+export const CRITICAL_CHANCES = Object.freeze([0.05, 0.1, 0.15, 0.2, 0.25]);
+export const CRITICAL_DAMAGE_MULTIPLIERS = Object.freeze([2, 2.5, 3, 4, 5]);
 
 const PATHS = Object.freeze({
   power: [
     mainPath("damage", "Ball Damage", 15),
     ricochetPath(),
-    futurePath("critical-chance", "Critical Chance", 5),
-    futurePath("critical-damage", "Critical Damage", 5),
+    criticalPath("critical-chance", "Critical Chance"),
+    criticalPath("critical-damage", "Critical Damage"),
     ...ELEMENTAL_ABILITIES.map(elementalAbilityPath)
   ],
   endurance: [
@@ -102,6 +106,10 @@ function additionalStartingBricksPath() {
 
 function ricochetPath() {
   return Object.freeze({ id: "ricochet", name: "Ricochet Combo", count: 3, functional: true, separate: true });
+}
+
+function criticalPath(id, name) {
+  return Object.freeze({ id, name, count: 5, functional: true, separate: true });
 }
 
 function scoreMultiplierPath() {
@@ -219,7 +227,7 @@ export function pathLevel(purchasedNodeIds, pattern) {
 }
 
 export function expandedArenaRows(purchasedNodeIds) {
-  return 3 + pathLevel(purchasedNodeIds, /^abundance-expanded-arena-([1-3])$/);
+  return 5 + pathLevel(purchasedNodeIds, /^abundance-expanded-arena-([1-3])$/);
 }
 
 export function brickSurgeSettings(purchasedNodeIds) {
@@ -267,6 +275,16 @@ export function ballDamageForLevel(level) {
 
 export function ricochetLevel(purchasedNodeIds) {
   return purchasedNodeIds.filter(id => /^power-ricochet-[1-3]$/.test(id)).length;
+}
+
+export function criticalChance(purchasedNodeIds) {
+  const level = pathLevel(purchasedNodeIds, /^power-critical-chance-([1-5])$/);
+  return level ? CRITICAL_CHANCES[level - 1] : 0;
+}
+
+export function criticalDamageMultiplier(purchasedNodeIds) {
+  const level = pathLevel(purchasedNodeIds, /^power-critical-damage-([1-5])$/);
+  return level ? CRITICAL_DAMAGE_MULTIPLIERS[level - 1] : 1.5;
 }
 
 export function ricochetMultiplier(level, combo) {
@@ -355,6 +373,8 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
     ricochet: ricochetNodeId,
     "score-multiplier": scoreMultiplierNodeId,
     "combo-fortune": comboFortuneNodeId,
+    "critical-chance": levelValue => `power-critical-chance-${levelValue}`,
+    "critical-damage": levelValue => `power-critical-damage-${levelValue}`,
     replacement: levelValue => `abundance-replacement-${levelValue}`,
     multiplication: levelValue => `abundance-multiplication-${levelValue}`,
     "expanded-arena": levelValue => `abundance-expanded-arena-${levelValue}`,
@@ -394,6 +414,10 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
                   ? BALL_SPEED_COSTS[level - 1]
                   : path.id === "multiball"
                     ? MULTIBALL_COSTS[level - 1]
+                    : path.id === "critical-chance"
+                      ? CRITICAL_CHANCE_COSTS[level - 1]
+                      : path.id === "critical-damage"
+                        ? CRITICAL_DAMAGE_COSTS[level - 1]
       : ADDITIONAL_STARTING_BRICK_COSTS[level - 1];
   return {
     id,
@@ -430,6 +454,10 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
                   ? "Increase ball speed without changing direction."
                   : path.id === "multiball"
                     ? "Start each run with an additional ball."
+                    : path.id === "critical-chance"
+                      ? "Increase the chance for direct ball collisions to critically hit."
+                      : path.id === "critical-damage"
+                        ? "Increase the total damage multiplier applied by critical hits."
       : path.separate ? "Increase the weighted starting wall size." : UPGRADES[branchId].description,
     effect: path.id === "ricochet"
       ? `Ricochet damage ${ricochetMultiplier(level, 2)}x on hit 2; maximum ${[5, 8, 12][level - 1]}x`
@@ -442,7 +470,7 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
             : path.id === "multiplication"
               ? `${[5, 10, 15][level - 1]}% chance for two replacements`
               : path.id === "expanded-arena"
-                ? `${3 + level} available brick rows`
+                ? `${5 + level} available brick rows`
                 : path.id === "brick-surge"
                   ? `${BRICK_SURGE_SETTINGS[level - 1].amount} bricks, ${BRICK_SURGE_SETTINGS[level - 1].cooldown}s cooldown`
                   : path.id === "power-up-amplifier"
@@ -455,6 +483,10 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
                   ? `+${[10, 20, 30][level - 1]}% total ball speed`
                   : path.id === "multiball"
                     ? `Start with ${level + 1} balls`
+                    : path.id === "critical-chance"
+                      ? `${CRITICAL_CHANCES[level - 1] * 100}% direct collision critical chance`
+                      : path.id === "critical-damage"
+                        ? `x${CRITICAL_DAMAGE_MULTIPLIERS[level - 1]} critical damage`
       : path.separate ? "+2 Starting Bricks" : mainEffect(branchId, level),
     cost,
     prerequisites,

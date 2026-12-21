@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
-import { BRICK_SURGE_SETTINGS, POWER_UP_AMPLIFIERS, POWER_UP_DURATION_BONUSES, SKILL_BRANCHES, additionalStartingBrickCount, ballDamageForLevel, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, brickReplacementChance, brickSurgeSettings, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, elementalAbilityLevel, expandedArenaRows, multiballCount, orderedSkillPaths, paddleWidthBonus, permanentScoreMultiplier, powerUpAmplifier, powerUpDurationMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
+import { BRICK_SURGE_SETTINGS, CRITICAL_CHANCES, CRITICAL_DAMAGE_MULTIPLIERS, POWER_UP_AMPLIFIERS, POWER_UP_DURATION_BONUSES, SKILL_BRANCHES, additionalStartingBrickCount, ballDamageForLevel, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, brickReplacementChance, brickSurgeSettings, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, criticalChance, criticalDamageMultiplier, elementalAbilityLevel, expandedArenaRows, multiballCount, orderedSkillPaths, paddleWidthBonus, permanentScoreMultiplier, powerUpAmplifier, powerUpDurationMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, abilityDefinition, unlockedAbilities } from "./breakfinity-powers.js";
 
 const WIDTH = 360;
@@ -15,9 +15,9 @@ const BRICK_HEIGHT = 20;
 const BALL_DAMAGE = 2;
 const SPAWN_ANIMATION = 0.3;
 const BRICK_AREA_TOP = 16;
-const BRICK_AREA_HEIGHT = Math.floor(HEIGHT * 0.35);
+const BRICK_AREA_HEIGHT = Math.floor(HEIGHT * 0.47);
 const BRICK_SLOT_COLUMNS = 6;
-const BRICK_SLOT_ROWS = 6;
+const BRICK_SLOT_ROWS = 8;
 const BRICK_COLUMN_STEP = 61;
 const BRICK_ROW_STEP = 36;
 const BRICK_LEFT = (WIDTH - (BRICK_SLOT_COLUMNS - 1) * BRICK_COLUMN_STEP - BRICK_WIDTH) / 2;
@@ -27,7 +27,7 @@ export const BREAKFINITY_CONFIG = Object.freeze({
   brickSpawnInterval: 10,
   additionalBrickQuantity: 1,
   maxActiveBricks: 30,
-  baseBrickRows: 3,
+  baseBrickRows: 5,
   brickDestroyScore: 10,
   scoreTransferDuration: 1200
 });
@@ -65,10 +65,12 @@ export class BreakfinityGame {
     this.runComboFortuneLevel = comboFortuneLevel(this.progress.purchasedNodeIds);
     this.runPowerUpAmplifier = powerUpAmplifier(this.progress.purchasedNodeIds);
     this.runPowerUpDurationMultiplier = powerUpDurationMultiplier(this.progress.purchasedNodeIds);
+    this.runCriticalChance = criticalChance(this.progress.purchasedNodeIds);
+    this.runCriticalDamageMultiplier = criticalDamageMultiplier(this.progress.purchasedNodeIds);
     this.availableBrickRows = Math.min(
       BRICK_SLOT_ROWS,
       BREAKFINITY_CONFIG.baseBrickRows +
-        expandedArenaRows(this.progress.purchasedNodeIds) - 3
+        expandedArenaRows(this.progress.purchasedNodeIds) - 5
     );
     this.surgeSettings = brickSurgeSettings(this.progress.purchasedNodeIds);
     this.surgeCooldownRemaining = 0;
@@ -219,7 +221,7 @@ export class BreakfinityGame {
     }
   }
 
-  applyBrickDamage(brick, amount, { countComboScore = false } = {}) {
+  applyBrickDamage(brick, amount, { countComboScore = false, critical = false } = {}) {
     if (!this.bricks.includes(brick) || amount <= 0) return 0;
     const actual = Math.min(amount, brick.health);
     brick.health -= actual;
@@ -238,6 +240,7 @@ export class BreakfinityGame {
       damage: actual,
       combo: countComboScore ? this.currentCombo : 0,
       multiplier: countComboScore ? this.lastHitMultiplier : 1,
+      critical,
       life: 0.85
     });
     if (brick.health <= 0) this.destroyBrick(brick);
@@ -268,10 +271,12 @@ export class BreakfinityGame {
     const damageMultiplier = this.activeAbility?.id === "molten"
       ? 1 + POWER_UP_BALANCE.molten.damageBonus[moltenLevel - 1]
       : 1;
+    const critical = this.runCriticalChance > 0 && Math.random() < this.runCriticalChance;
     const damage = this.applyBrickDamage(
       brick,
-      this.ballDamage * this.lastHitMultiplier * damageMultiplier,
-      { countComboScore: true }
+      this.ballDamage * this.lastHitMultiplier * damageMultiplier *
+        (critical ? this.runCriticalDamageMultiplier : 1),
+      { countComboScore: true, critical }
     );
     this.applyElementalCollision(brick, damage);
     return damage;
@@ -719,16 +724,33 @@ function render(ctx, game, time) {
     ctx.save();
     ctx.globalAlpha = clamp(feedback.life / 0.6, 0, 1);
     ctx.textAlign = "center";
-    ctx.shadowBlur = 8;
-    ctx.shadowColor = "#0b1526";
-    ctx.fillStyle = "#fff";
-    ctx.font = "700 12px Segoe UI, Arial";
-    ctx.fillText(`${feedback.damage}`, feedback.x, feedback.y);
+    const criticalScale = feedback.critical ? 1 + 0.16 * clamp(feedback.life / 0.85, 0, 1) : 1;
+    ctx.translate(feedback.x, feedback.y);
+    ctx.scale(criticalScale, criticalScale);
+    ctx.shadowBlur = feedback.critical ? 14 : 8;
+    ctx.shadowColor = feedback.critical ? "#f1d38c" : "#0b1526";
+    ctx.fillStyle = feedback.critical ? "#ffe39b" : "#fff";
+    ctx.font = feedback.critical ? "800 17px Segoe UI, Arial" : "700 12px Segoe UI, Arial";
+    if (feedback.critical) {
+      ctx.strokeStyle = "#f7dd9f";
+      ctx.lineWidth = 1.5;
+      ctx.globalAlpha *= 0.55;
+      ctx.beginPath();
+      ctx.arc(0, -5, 10 + (1 - feedback.life / 0.85) * 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = clamp(feedback.life / 0.6, 0, 1);
+    }
+    ctx.fillText(`${feedback.damage}`, 0, 0);
+    if (feedback.critical) {
+      ctx.fillStyle = "#f7c94d";
+      ctx.font = "800 8px Segoe UI, Arial";
+      ctx.fillText("CRITICAL!", 0, 11);
+    }
     if (feedback.combo > 1) {
       ctx.fillStyle = feedback.multiplier > 1 ? "#f1d38c" : "#8fd8ff";
       ctx.font = "700 8px Segoe UI, Arial";
       const multiplier = feedback.multiplier > 1 ? ` · x${feedback.multiplier} DAMAGE` : "";
-      ctx.fillText(`${feedback.combo} HIT COMBO${multiplier}`, feedback.x, feedback.y + 11);
+      ctx.fillText(`${feedback.combo} HIT COMBO${multiplier}`, 0, feedback.critical ? 22 : 11);
     }
     ctx.restore();
   }
@@ -885,7 +907,11 @@ function mount() {
 
   function currentPathEffect(pathNodes, view) {
     const level = view.purchased.length;
-    if (!level) return "Not purchased";
+    if (!level) {
+      if (pathNodes[0].path === "critical-chance") return "0% critical chance";
+      if (pathNodes[0].path === "critical-damage") return "x1.5 base critical damage";
+      return "Not purchased";
+    }
     switch (pathNodes[0].path) {
       case "damage": return `+${ballDamageForLevel(level) - 2} Damage`;
       case "duration": return `+${level * 5} Seconds`;
@@ -897,7 +923,9 @@ function mount() {
       case "paddle-width": return `+${level * 15}% Paddle Width`;
       case "ball-speed": return `+${level * 10}% Ball Speed`;
       case "multiball": return `${level + 1} starting balls`;
-      case "expanded-arena": return `${3 + level} brick rows`;
+      case "expanded-arena": return `${5 + level} brick rows`;
+      case "critical-chance": return `${CRITICAL_CHANCES[level - 1] * 100}% critical chance`;
+      case "critical-damage": return `x${CRITICAL_DAMAGE_MULTIPLIERS[level - 1]} critical damage`;
       case "brick-surge": return `Below 3 bricks: +${BRICK_SURGE_SETTINGS[level - 1].amount}, ${BRICK_SURGE_SETTINGS[level - 1].cooldown}s`;
       case "power-up-amplifier": return `x${POWER_UP_AMPLIFIERS[level - 1]} active score`;
       case "power-up-duration": return `+${POWER_UP_DURATION_BONUSES[level - 1] * 100}% duration`;
@@ -1087,6 +1115,7 @@ function mount() {
       ...purchasedNodeIdsForLevels(game.progress.levels),
       ...game.progress.purchasedNodeIds.filter(id =>
         /^(abundance-starting|power-ricochet|fortune-combo-fortune)-[1-3]$/.test(id) ||
+        /^power-critical-(chance|damage)-[1-5]$/.test(id) ||
         /^fortune-score-multiplier-[1-5]$/.test(id) ||
         /^power-(lightning|flame|explosion|molten)(-[1-3])?$/.test(id) ||
         /^(abundance-expanded-arena|abundance-brick-surge|abundance-replacement|abundance-multiplication|fortune-power-up-amplifier|endurance-power-up-duration|endurance-paddle-width|endurance-ball-speed|endurance-multiball)-[1-3]$/.test(id))
@@ -1308,7 +1337,7 @@ function mount() {
   });
   document.querySelector("#reset-run").addEventListener("click", resetGame);
   document.querySelector("#reset-upgrades").addEventListener("click", () => {
-    if (!window.confirm("Reset all skill-tree purchases? Currency will be kept.")) return;
+    if (!window.confirm("Reset all upgrade purchases? Currency will be kept.")) return;
     const updated = { ...game.progress, levels: newProgress().levels, purchasedNodeIds: [] };
     if (!persistProgress(updated)) return;
     game.progress = updated;

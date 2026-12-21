@@ -4,7 +4,7 @@
 <body>
   <h1>Breakfinity regression tests</h1>
   <pre id="results">Running...</pre>
-  <iframe id="game" title="Breakfinity test game"></iframe>
+  <iframe id="game" title="Breakfinity test game" style="width:390px;height:760px;border:0"></iframe>
   <script>
     const results = document.querySelector("#results");
     const frame = document.querySelector("#game");
@@ -35,10 +35,12 @@
         const skillUrl = new URL("../games/breakfinity-skills.js", location.href).href;
         const { ADDITIONAL_STARTING_BRICK_COSTS, BRICK_MULTIPLICATION_COSTS, BRICK_REPLACEMENT_COSTS,
           EXPANDED_ARENA_COSTS, BRICK_SURGE_COSTS, POWER_UP_AMPLIFIER_COSTS, POWER_UP_DURATION_COSTS,
+          CRITICAL_CHANCE_COSTS, CRITICAL_DAMAGE_COSTS,
           COMBO_FORTUNE_COSTS, RICOCHET_COSTS, SCORE_MULTIPLIER_COSTS,
           SKILL_BRANCHES, additionalStartingBrickCount, ballDamageForLevel, ballSpeedMultiplier,
           brickMultiplicationChance, brickProductionInterval, brickReplacementChance, buildSkillBranch,
-          brickSurgeSettings, comboScoreMultiplier, expandedArenaRows, multiballCount,
+          brickSurgeSettings, comboScoreMultiplier, criticalChance, criticalDamageMultiplier,
+          expandedArenaRows, multiballCount,
           paddleWidthBonus, permanentScoreMultiplier, powerUpAmplifier, powerUpDurationMultiplier,
           purchasedNodeIdsForLevels, ricochetMultiplier } =
           await frame.contentWindow.Function("url", "return import(url)")(skillUrl);
@@ -52,6 +54,9 @@
         };
         assert(game.bricks.length === 6 && game.bricks.every(brick => brick.health === 5 && brick.maxHealth === 5),
           "The initial wall has 6 red bricks at 5 health.");
+        assert(game.availableBrickRows === 5 &&
+          game.bricks.length + game.availableBrickPositions().length === 30,
+          "The restored base arena exposes 6 columns by 5 rows without changing the starting brick count.");
         assert(game.runScore === 0 && game.baseScore === 0 && game.brickScoreBonus === 0 &&
           game.currentRunNumber === 1 && game.progress.totalScore === 0,
           "A new save starts with zero run and lifetime score on run one.");
@@ -75,11 +80,11 @@
         assert(nextBrickTier(BRICK_TIERS.map(tier => tier.id)) === null,
           "The evolution tracker terminates after Gold.");
         assert(SKILL_BRANCHES.length === 4 &&
-          buildSkillBranch("power", 0).filter(node => !node.comingSoon).length === 30 &&
+          buildSkillBranch("power", 0).filter(node => !node.comingSoon).length === 40 &&
           buildSkillBranch("endurance", 0).filter(node => !node.comingSoon).length === 24 &&
           buildSkillBranch("abundance", 0).filter(node => !node.comingSoon).length === 20 &&
           buildSkillBranch("fortune", 0).filter(node => !node.comingSoon).length === 16,
-          "The skill tree exposes four branches with the functional node sequences.");
+          "The upgrades screen exposes four branches with the functional node sequences.");
         for (const branch of SKILL_BRANCHES) {
           const nodes = buildSkillBranch(branch.id, 0);
           const gateway = nodes.find(node => node.prerequisites.length === 0).id;
@@ -107,6 +112,17 @@
           POWER_UP_AMPLIFIER_COSTS.join(",") === "2000,6000,15000" &&
           POWER_UP_DURATION_COSTS.join(",") === "1000,3000,8000",
           "Late-game skill costs remain centralized and configurable.");
+        assert(CRITICAL_CHANCE_COSTS.join(",") === "18,35,60,100,160" &&
+          CRITICAL_DAMAGE_COSTS.join(",") === "22,42,75,130,220" &&
+          criticalChance(["power-critical-chance-5"]) === 0.25 &&
+          criticalDamageMultiplier(["power-critical-damage-5"]) === 5 &&
+          criticalDamageMultiplier([]) === 1.5,
+          "Critical paths use configurable total chance and damage values with a 1.5x base.");
+        const criticalPaths = buildSkillBranch("power", 1);
+        assert(criticalPaths.find(node => node.id === "power-critical-chance-1").prerequisites.join() === "power-level-1" &&
+          criticalPaths.find(node => node.id === "power-critical-damage-1").prerequisites.join() === "power-level-1" &&
+          !criticalPaths.find(node => node.id === "power-critical-chance-1").comingSoon,
+          "Critical Chance and Critical Damage are purchasable Power paths behind Ball Damage I.");
         const damagePath = buildSkillBranch("power", 8);
         assert(damagePath.filter(node => node.path === "damage").length === 15 &&
           damagePath.filter(node => node.comingSoon && node.step === 0)
@@ -194,6 +210,71 @@
           brickReplacementChance(["abundance-replacement-3"]) === 0.3 &&
           brickMultiplicationChance(["abundance-multiplication-3"]) === 0.15,
           "Replacement and multiplication costs and capped chances are configurable.");
+        const criticalProgress = newProgress();
+        criticalProgress.levels.power = 1;
+        criticalProgress.purchasedNodeIds.push(
+          "power-level-1", "power-ricochet-1",
+          "power-lightning-1",
+          "power-critical-chance-1", "power-critical-damage-3"
+        );
+        const criticalRestore = loadProgress({ getItem: () => JSON.stringify(criticalProgress) });
+        assert(criticalRestore.purchasedNodeIds.includes("power-critical-chance-1") &&
+          criticalRestore.purchasedNodeIds.includes("power-critical-damage-3") &&
+          criticalRestore.purchasedNodeIds.filter(id => id.startsWith("power-critical-damage-")).length === 3,
+          "Critical ownership persists and reconstructs sequential prerequisites.");
+        const criticalGame = new BreakfinityGame(criticalProgress);
+        const criticalRandom = frame.contentWindow.Math.random;
+        frame.contentWindow.Math.random = () => 0;
+        criticalGame.bricks[0].health = 100;
+        criticalGame.ball.combo = 1;
+        const criticalDamage = criticalGame.registerBrickHit(criticalGame.bricks[0], criticalGame.ball);
+        assert(criticalDamage === 13.5 && criticalGame.damage === 13.5 &&
+          criticalGame.floatingFeedback.at(-1).critical &&
+          criticalGame.floatingFeedback.at(-1).damage === 13.5,
+          "Critical damage applies after base and Ricochet multipliers and creates marked feedback.");
+        criticalGame.activateAbility("lightning");
+        frame.contentWindow.Math.random = () => 0;
+        const criticalSource = criticalGame.bricks[0];
+        const criticalTarget = criticalGame.bricks[1];
+        criticalSource.health = 100;
+        criticalTarget.health = 100;
+        criticalGame.bricks = [criticalSource, criticalTarget];
+        criticalGame.registerBrickHit(criticalSource, criticalGame.ball);
+        assert(criticalGame.floatingFeedback.filter(item => item.critical).length === 2,
+          "Elemental collateral damage does not duplicate critical feedback.");
+        assert(criticalGame.floatingFeedback.at(-1).critical === false,
+          "Elemental collateral damage is explicitly non-critical.");
+        assert(criticalTarget.health < 100, "Elemental collateral damage remains functional after a critical collision.");
+        criticalGame.activeAbility = null;
+        frame.contentWindow.Math.random = () => 0.99;
+        const normalTarget = criticalGame.bricks[1];
+        const normalDamageBefore = criticalGame.damage;
+        const normalCombo = criticalGame.ball.combo;
+        const normalDamage = criticalGame.registerBrickHit(normalTarget, criticalGame.ball);
+        assert(!criticalGame.floatingFeedback.at(-1).critical &&
+          normalDamage === 3 * ricochetMultiplier(1, normalCombo + 1) &&
+          criticalGame.damage === normalDamageBefore + normalDamage,
+          "Failed critical rolls preserve ordinary Ricochet damage and scoring.");
+        frame.contentWindow.Math.random = criticalRandom;
+        const multiballCriticalProgress = newProgress();
+        multiballCriticalProgress.levels.power = 1;
+        multiballCriticalProgress.levels.endurance = 1;
+        multiballCriticalProgress.purchasedNodeIds.push(
+          "power-level-1", "endurance-level-1",
+          "power-critical-chance-5", "power-critical-damage-1",
+          "endurance-multiball-1"
+        );
+        const multiballCriticalGame = new BreakfinityGame(multiballCriticalProgress);
+        multiballCriticalGame.launch();
+        multiballCriticalGame.bricks[0].health = 100;
+        const multiballRandom = frame.contentWindow.Math.random;
+        frame.contentWindow.Math.random = () => 0;
+        multiballCriticalGame.registerBrickHit(multiballCriticalGame.bricks[0], multiballCriticalGame.balls[0]);
+        multiballCriticalGame.registerBrickHit(multiballCriticalGame.bricks[0], multiballCriticalGame.balls[1]);
+        assert(multiballCriticalGame.floatingFeedback.every(item => item.critical) &&
+          multiballCriticalGame.floatingFeedback.map(item => item.damage).join(",") === "6,6",
+          "Multiball gives every ball an independent critical roll on its direct collision.");
+        frame.contentWindow.Math.random = multiballRandom;
         const lateProgress = newProgress();
         lateProgress.levels = { power: 1, endurance: 1, fortune: 1, abundance: 1 };
         lateProgress.purchasedNodeIds.push(
@@ -202,7 +283,7 @@
           "abundance-expanded-arena-3", "abundance-brick-surge-3",
           "fortune-power-up-amplifier-3", "endurance-power-up-duration-3"
         );
-        assert(expandedArenaRows(lateProgress.purchasedNodeIds) === 6 &&
+        assert(expandedArenaRows(lateProgress.purchasedNodeIds) === 8 &&
           brickSurgeSettings(lateProgress.purchasedNodeIds).amount === 8 &&
           brickSurgeSettings(lateProgress.purchasedNodeIds).cooldown === 6 &&
           powerUpAmplifier(lateProgress.purchasedNodeIds) === 3 &&
@@ -226,12 +307,12 @@
           lateRestore.currencyUnits === lateProgress.currencyUnits,
           "All Phase 3C.4 ownership persists while preserving save balances.");
         const arenaGame = new BreakfinityGame(lateProgress);
-        assert(arenaGame.availableBrickRows === 6 && arenaGame.bricks.length === 6,
-          "Expanded Arena unlocks six placement rows without filling the added rows.");
+        assert(arenaGame.availableBrickRows === 8 && arenaGame.bricks.length === 6,
+          "Expanded Arena III unlocks eight placement rows without filling the added rows.");
         const arenaSlots = [...arenaGame.bricks, ...arenaGame.availableBrickPositions()];
-        assert(arenaSlots.length === 36 &&
-          new Set(arenaSlots.map(item => Math.floor(item.index / 6))).size === 6,
-          "Expanded Arena exposes all six rows as available placement positions.");
+        assert(arenaSlots.length === 48 &&
+          new Set(arenaSlots.map(item => Math.floor(item.index / 6))).size === 8,
+          "Expanded Arena exposes all eight rows as available placement positions.");
         for (let index = arenaGame.bricks.length; index < BREAKFINITY_CONFIG.maxActiveBricks; index++) {
           arenaGame.addBrick();
         }
@@ -351,8 +432,8 @@
         }
         spawningGame.pendingBrickSpawns = 3;
         spawningGame.update(0, 0);
-        assert(spawningGame.bricks.length === 18,
-          "Replacement spawning respects the 30-brick cap and the currently unlocked 18 slots.");
+        assert(spawningGame.bricks.length === 30,
+          "Replacement spawning respects the 30-brick cap on the restored 30-position grid.");
         assert(new Set(productionGame.bricks.map(brick => brick.y)).size > 1 &&
           productionGame.bricks.every(brick => brick.y + 20 <= 217) &&
           productionGame.bricks.every((brick, index, all) => all.every((other, otherIndex) =>
@@ -367,8 +448,8 @@
         assert(new Set(game.bricks.map(brick => brick.index)).size === 6 &&
           new Set(game.bricks.map(brick => brick.y)).size > 1 &&
           game.bricks.every(brick => brick.x >= 0 && brick.x + 48 <= 360 &&
-            brick.y >= 0 && brick.y + 20 <= 217),
-          "Starting bricks use non-overlapping, varied positions within the upper 35%.");
+            brick.y >= 0 && brick.y + 20 <= 307),
+          "Starting bricks use non-overlapping, varied positions in the expanded upper grid.");
         game.update(0, 10);
         assert(game.bricks.length === 6 && game.timeRemaining === 60, "The run timer waits for the first launch.");
         game.movePaddle(-100);
@@ -871,6 +952,14 @@
           doc.querySelector("#personal-best").textContent === "Best: 16" &&
           doc.querySelector(".evolution-progress").getAttribute("aria-valuenow") === "6",
           "The summary displays results and brick evolution progress.");
+        const summaryPanel = doc.querySelector("#run-summary");
+        const arenaPanel = doc.querySelector(".arena");
+        const summaryBounds = summaryPanel.getBoundingClientRect();
+        const arenaBounds = arenaPanel.getBoundingClientRect();
+        assert(summaryPanel.scrollHeight <= summaryPanel.clientHeight + 1 &&
+          summaryBounds.bottom <= arenaBounds.bottom &&
+          doc.querySelector("#next-run").getBoundingClientRect().bottom <= summaryBounds.bottom,
+          "Run Complete fits inside the arena with every summary row and action fully visible.");
         const developerMenu = doc.querySelector(".developer-menu");
         developerMenu.open = true;
         developerMenu.dispatchEvent(new frame.contentWindow.Event("toggle"));
@@ -922,7 +1011,10 @@
           [...doc.querySelectorAll(".skill-path-name")].some(node => node.textContent === "Ball Damage") &&
           doc.querySelector(".skill-tree-scroll").scrollWidth <= 320 &&
           doc.querySelector(".available-currency-label").textContent.includes("AVAILABLE CURRENCY"),
-          "The replacement interface shows four branch tabs and compact path cards.");
+          "The upgrades interface shows four branch tabs and compact path cards.");
+        assert(doc.querySelector("#upgrades-title").textContent === "UPGRADES" &&
+          doc.querySelector("#open-upgrades").textContent === "UPGRADES",
+          "All player-facing upgrade entry points use the UPGRADES name.");
         const damagePathCard = doc.querySelector('[data-skill-path="damage"]');
         assert(damagePathCard.querySelector(".skill-path-status").textContent === "AVAILABLE" &&
           damagePathCard.querySelector(".path-detail-grid").textContent.includes("None") &&
@@ -956,9 +1048,10 @@
           reloadedPurchase.purchasedNodeIds.join(",") === "power-level-1",
           "Purchased node ownership survives a reload.");
         doc.querySelector('[data-skill-path="critical-chance"] .skill-path-header').click();
-        assert(doc.querySelector('[data-skill-path="critical-chance"] .skill-path-status').textContent === "COMING SOON" &&
+        assert(doc.querySelector('[data-skill-path="critical-chance"] .skill-path-status').textContent === "INSUFFICIENT CURRENCY" &&
+          !doc.querySelector('[data-skill-path="critical-chance"]').textContent.includes("COMING SOON") &&
           doc.querySelector('[data-skill-path="critical-chance"] .path-purchase').disabled,
-          "Future abilities remain inspectable but cannot be purchased.");
+          "Critical Chance is purchasable after its gateway and exposes normal affordability feedback.");
         assert(purchased.totalScore === 28, "Currency spending does not reduce Total Score.");
         doc.querySelector("#close-upgrades").click();
         doc.querySelector("#next-run").click();
