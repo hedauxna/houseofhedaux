@@ -158,6 +158,36 @@ canvas { display: block; width: 100%; height: 100%; }
 .tree-evolution-progress span { display: block; width: 0; height: 100%; background: linear-gradient(90deg, #3f96c5, #f1d38c); }
 .tree-evolution p { grid-column: 1 / -1; margin: 0; color: #a6bdd1; font-size: 8px; text-align: center; }
 .skill-tree-scroll { min-height: 0; display: flex; flex: 1 1 auto; flex-direction: column; overflow-y: auto; margin-top: 6px; padding-right: 2px; overscroll-behavior: contain; }
+.skill-paths { display: flex; flex-direction: column; gap: 7px; }
+.skill-path { border: 1px solid #29445c; border-radius: 9px; background: #0d2135; overflow: hidden; }
+.skill-path.expanded { border-color: color-mix(in srgb, var(--branch-color), #35546e 42%); box-shadow: 0 0 14px color-mix(in srgb, var(--branch-color), transparent 78%); }
+#upgrades-screen .skill-path-header { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; padding: 9px; border: 0; border-radius: 0; background: transparent; color: inherit; text-align: left; }
+#upgrades-screen .skill-path-header:hover { background: #122c43; }
+.skill-path-heading { min-width: 0; }
+.skill-path-name { display: block; color: #f1d38c; font-size: clamp(10px, 1.6vh, 13px); font-weight: 800; letter-spacing: .04em; }
+.skill-path-effect { display: block; margin-top: 3px; overflow: hidden; color: #9fb7ca; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.skill-path-status { align-self: start; padding: 3px 5px; border: 1px solid #476177; border-radius: 999px; color: #8da6ba; font-size: 6px; font-weight: 800; letter-spacing: .05em; white-space: nowrap; }
+.skill-path-status.available { border-color: var(--branch-color); color: var(--branch-color); }
+.skill-path-status.purchased { border-color: #a98a48; color: #f7dd9f; }
+.skill-path-status.maxed { border-color: #f1d38c; color: #f7dd9f; box-shadow: 0 0 8px #f1d38c22; }
+.skill-path-status.coming-soon { border-style: dotted; }
+.path-progress-row { grid-column: 1 / -1; display: flex; align-items: center; gap: 5px; min-width: 0; }
+.path-level-text { flex: 0 0 auto; color: #7f99ae; font-size: 7px; }
+.path-node-row { flex: 1 1 80px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.path-progress-node { flex: 0 0 auto; width: 17px; height: 17px; display: inline-grid; place-items: center; border: 1px solid #496176; border-radius: 50%; background: #10263a; color: #718b9f; font-size: 6px; box-shadow: inset 0 0 0 2px #0a1a2d; }
+.path-progress-node.purchased { border-color: #ffe39b; background: var(--branch-color); color: #071426; box-shadow: 0 0 10px color-mix(in srgb, var(--branch-color), transparent 40%); }
+.path-progress-node.available { border-color: var(--branch-color); color: #f5fbff; box-shadow: 0 0 9px color-mix(in srgb, var(--branch-color), transparent 42%); }
+.path-progress-node.coming-soon { border-style: dotted; opacity: .6; }
+.path-next-cost { margin-left: auto; color: #f1d38c; font-size: 8px; font-weight: 800; white-space: nowrap; }
+.skill-path-details { padding: 0 9px 9px; border-top: 1px solid #223d53; }
+.skill-path-description { margin: 7px 0; color: #a9bfd0; font-size: 9px; line-height: 1.35; }
+.path-detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 7px 0; }
+.path-detail-grid div { padding: 6px; border: 1px solid #284158; border-radius: 6px; background: #0a1c2e; }
+.path-detail-grid small { display: block; color: #7895ab; font-size: 7px; letter-spacing: .04em; }
+.path-detail-grid strong { display: block; margin-top: 3px; color: #e8f0f5; font-size: 9px; line-height: 1.3; }
+.path-purchase-row { display: flex; align-items: center; gap: 8px; }
+.path-purchase-copy { flex: 1; color: #89a2b5; font-size: 8px; }
+#upgrades-screen .path-purchase { flex: 0 0 auto; min-width: 82px; }
 .skill-network { position: relative; flex: 0 0 auto; width: 100%; min-height: 260px; }
 .skill-node-layer { position: absolute; inset: 0; }
 .skill-network svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }

@@ -7,6 +7,23 @@ export const SKILL_BRANCHES = Object.freeze([
   branch("fortune", "FORTUNE", "Currency earnings", "#e8bd4d"),
   branch("abundance", "ABUNDANCE", "Brick production", "#52c985")
 ]);
+export const SKILL_PATH_ORDER = Object.freeze({
+  power: Object.freeze(["damage", "critical-chance", "critical-damage", "ricochet", "lightning", "flame", "explosion", "molten"]),
+  endurance: Object.freeze(["duration", "paddle-width", "paddle-assistance", "ball-recovery", "multiball", "ball-speed"]),
+  fortune: Object.freeze(["currency", "score-multiplier", "combo-fortune", "bonus-currency", "power-drop"]),
+  abundance: Object.freeze(["production", "starting-bricks", "replacement", "multiplication", "tier-attraction"])
+});
+
+export function orderedSkillPaths(branchId, nodes) {
+  const groups = new Map();
+  for (const node of nodes) {
+    if (!groups.has(node.path)) groups.set(node.path, []);
+    groups.get(node.path).push(node);
+  }
+  return SKILL_PATH_ORDER[branchId]
+    .map(pathId => groups.get(pathId))
+    .filter(Boolean);
+}
 
 export const ADDITIONAL_STARTING_BRICK_COSTS = Object.freeze([7, 12, 18]);
 export const BRICK_PRODUCTION_INTERVALS = Object.freeze([10, 9, 8, 7, 6]);

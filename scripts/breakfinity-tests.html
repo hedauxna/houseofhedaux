@@ -793,55 +793,50 @@
           "A later run adds to Total Score and evolution progress, not Run Score.");
         doc.querySelector("#open-upgrades").click();
         assert(doc.querySelectorAll(".skill-tab").length === 4 &&
-          doc.querySelectorAll(".skill-node").length > 5 &&
+          doc.querySelectorAll(".skill-path").length === 8 &&
+          doc.querySelectorAll(".skill-path.expanded").length === 1 &&
           doc.querySelector("#tree-total-score").textContent === "28" &&
-          doc.querySelectorAll(".skill-node-cost").length === doc.querySelectorAll(".skill-node").length &&
-          doc.querySelectorAll(".skill-lane-label").length >= 5 &&
+          doc.querySelectorAll(".path-next-cost").length === 8 &&
+          doc.querySelectorAll(".skill-connection").length === 0 &&
+          [...doc.querySelectorAll(".skill-path-name")].some(node => node.textContent === "Ball Damage") &&
           doc.querySelector(".skill-tree-scroll").scrollWidth <= 320 &&
           doc.querySelector(".available-currency-label").textContent.includes("AVAILABLE CURRENCY"),
-          "The replacement interface shows four branch tabs and a connected node network.");
-        doc.querySelector('[data-skill-id="power-level-2"]').click();
-        assert(doc.querySelector("#skill-status").textContent === "LOCKED" &&
-          doc.querySelector("#skill-prerequisites").textContent.includes("Ball Damage I") &&
-          doc.querySelector("#skill-purchase").disabled,
-          "Locked nodes show and enforce their prerequisite.");
-        doc.querySelector('[data-skill-id="power-level-1"]').click();
-        assert(doc.querySelector("#skill-status").textContent === "AVAILABLE" &&
-          !doc.querySelector("#skill-purchase").disabled,
+          "The replacement interface shows four branch tabs and compact path cards.");
+        const damagePathCard = doc.querySelector('[data-skill-path="damage"]');
+        assert(damagePathCard.querySelector(".skill-path-status").textContent === "AVAILABLE" &&
+          damagePathCard.querySelector(".path-detail-grid").textContent.includes("None") &&
+          !damagePathCard.querySelector(".path-purchase").disabled,
           "A prerequisite-free node becomes available with sufficient currency.");
-        doc.querySelector("#skill-purchase").click();
+        damagePathCard.querySelector(".path-purchase").click();
         const purchased = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
         assert(purchased.currencyUnits === 0 && purchased.levels.power === 1,
           "Purchasing an upgrade deducts currency and saves the level.");
         assert(purchased.purchasedNodeIds.includes("power-level-1") &&
-          !doc.querySelector('[data-skill-id="power-level-1"]').closest(".skill-node-position").classList.contains("available"),
+          doc.querySelector('[data-skill-id="power-level-1"]').classList.contains("purchased"),
           "A purchased node is saved once and changes to the purchased visual state.");
-        assert(doc.querySelector('[data-skill-id="power-ricochet-1"]')
-          .getAttribute("aria-label").includes("available") &&
-          doc.querySelector('[data-skill-id="power-level-2"]')
-            .getAttribute("aria-label").includes("locked") === false,
+        assert(doc.querySelector('[data-skill-path="ricochet"] .skill-path-status').textContent === "INSUFFICIENT CURRENCY" &&
+          doc.querySelector('[data-skill-path="damage"] .skill-path-status').textContent === "INSUFFICIENT CURRENCY",
           "Ball Damage I unlocks Ricochet Combo I and Ball Damage II independently.");
-        assert(doc.querySelector('[data-skill-id="power-lightning-1"]')
-          .getAttribute("aria-label").includes("available") &&
+        assert(doc.querySelector('[data-skill-path="lightning"] .skill-path-status').textContent === "INSUFFICIENT CURRENCY" &&
           doc.querySelector("#skill-diagnostics").textContent.includes("power-lightning"),
           "Elemental nodes become available from the Power gateway and appear in diagnostics.");
         doc.querySelector(".skill-tab:nth-child(3)").click();
-        doc.querySelector('[data-skill-id="fortune-score-multiplier-1"]').click();
-        assert(doc.querySelector("#skill-status").textContent === "LOCKED" &&
-          doc.querySelector("#skill-prerequisites").textContent.includes("Fortune I"),
+        doc.querySelector('[data-skill-path="score-multiplier"] .skill-path-header').click();
+        assert(doc.querySelector('[data-skill-path="score-multiplier"] .skill-path-status').textContent === "LOCKED" &&
+          doc.querySelector('[data-skill-path="score-multiplier"]').textContent.includes("Fortune I"),
           "Score Multiplier remains gated behind Fortune I.");
-        doc.querySelector('[data-skill-id="fortune-combo-fortune-1"]').click();
-        assert(doc.querySelector("#skill-status").textContent === "LOCKED" &&
-          doc.querySelector("#skill-effect").textContent.includes("4x"),
+        doc.querySelector('[data-skill-path="combo-fortune"] .skill-path-header').click();
+        assert(doc.querySelector('[data-skill-path="combo-fortune"] .skill-path-status').textContent === "LOCKED" &&
+          doc.querySelector('[data-skill-path="combo-fortune"]').textContent.includes("4x"),
           "Combo Fortune has a visible score-only effect and prerequisite.");
         doc.querySelector(".skill-tab:nth-child(1)").click();
         const reloadedPurchase = loadProgress({ getItem: () => JSON.stringify(purchased) });
         assert(reloadedPurchase.levels.power === 1 &&
           reloadedPurchase.purchasedNodeIds.join(",") === "power-level-1",
           "Purchased node ownership survives a reload.");
-        doc.querySelector('[data-skill-id="power-critical-chance-1"]').click();
-        assert(doc.querySelector("#skill-status").textContent === "COMING SOON" &&
-          doc.querySelector("#skill-purchase").disabled,
+        doc.querySelector('[data-skill-path="critical-chance"] .skill-path-header').click();
+        assert(doc.querySelector('[data-skill-path="critical-chance"] .skill-path-status').textContent === "COMING SOON" &&
+          doc.querySelector('[data-skill-path="critical-chance"] .path-purchase').disabled,
           "Future abilities remain inspectable but cannot be purchased.");
         assert(purchased.totalScore === 28, "Currency spending does not reduce Total Score.");
         doc.querySelector("#close-upgrades").click();

@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
-import { SKILL_BRANCHES, additionalStartingBrickCount, ballDamageForLevel, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, brickReplacementChance, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, elementalAbilityLevel, multiballCount, paddleWidthBonus, permanentScoreMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
+import { SKILL_BRANCHES, additionalStartingBrickCount, ballDamageForLevel, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, brickReplacementChance, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, elementalAbilityLevel, multiballCount, orderedSkillPaths, paddleWidthBonus, permanentScoreMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, abilityDefinition, unlockedAbilities } from "./breakfinity-powers.js";
 
 const WIDTH = 360;
@@ -789,7 +789,7 @@ function mount() {
   const upgradeScreen = document.querySelector("#upgrades-screen");
   const upgradeBalance = document.querySelector("#upgrade-balance");
   const skillTabs = document.querySelector("#skill-tabs");
-  const skillNetwork = document.querySelector("#skill-network");
+  const skillPathsElement = document.querySelector("#skill-paths");
   const skillDiagnostics = document.querySelector("#skill-diagnostics");
   const developerMenu = document.querySelector(".developer-menu");
   const score = document.querySelector("#score");
@@ -818,7 +818,7 @@ function mount() {
   let scoreAnimationToken = 0;
   const unlockQueue = [];
   let selectedBranchId = "power";
-  let selectedSkillId = null;
+  let selectedPathId = null;
 
   function branchNodes(branchId) {
     return buildSkillBranch(branchId, game.progress.levels[branchId]);
@@ -831,118 +831,173 @@ function mount() {
     return node.prerequisites.every(id => owned.has(id)) ? "available" : "locked";
   }
 
-  function renderSkillInspector(node, nodes) {
-    const state = skillState(node);
-    const branch = skillBranch(selectedBranchId);
-    const inspector = document.querySelector("#skill-inspector");
-    inspector.style.setProperty("--branch-color", branch.color);
-    document.querySelector("#skill-status").textContent =
-      node.id === "endurance-level-12" && state === "purchased"
-        ? "MAX DURATION"
-        : state.replace("-", " ").toUpperCase();
-    document.querySelector("#skill-name").textContent = node.name;
-    document.querySelector("#skill-description").textContent = node.description;
-    document.querySelector("#skill-current-effect").textContent =
-      state === "purchased" ? node.effect : "Not purchased";
-    document.querySelector("#skill-effect").textContent = node.effect;
-    document.querySelector("#skill-cost").textContent = node.cost === null ? "—" : `${node.cost}`;
-    document.querySelector("#skill-prerequisites").textContent = node.prerequisites.length
-      ? node.prerequisites.map(id => nodes.find(item => item.id === id)?.name || id).join(", ")
-      : "None";
-    const purchase = document.querySelector("#skill-purchase");
-    const affordable = node.cost !== null && game.progress.currencyUnits >= node.cost * CURRENCY_SCALE;
-    purchase.disabled = state !== "available" || !affordable;
-    purchase.textContent = state === "purchased" ? "PURCHASED"
-      : state === "coming-soon" ? "COMING SOON"
-        : state === "locked" ? "LOCKED"
-          : affordable ? "PURCHASE" : `NEED ${node.cost}`;
+  function pathName(pathNodes) {
+    const name = pathNodes[0].name.replace(/\s[IVXLCDM]+$/, "");
+    return pathNodes[0].path === "duration" ? "Run Duration" : name;
   }
 
-  function renderSkillNetwork() {
+  function pathView(pathNodes, allNodes) {
+    const purchasable = pathNodes.filter(node => !node.comingSoon);
+    const purchased = purchasable.filter(node => skillState(node) === "purchased");
+    const next = pathNodes.find(node => !node.comingSoon && skillState(node) !== "purchased");
+    const lastPurchased = purchased[purchased.length - 1] || null;
+    const state = !next ? (purchasable.length > 0 && purchased.length === purchasable.length ? "maxed" : "coming-soon")
+      : skillState(next) === "available"
+        ? (game.progress.currencyUnits >= next.cost * CURRENCY_SCALE ? "available" : "insufficient")
+        : "locked";
+    const prerequisites = next?.prerequisites.length
+      ? next.prerequisites.map(id => allNodes.find(node => node.id === id)?.name || id).join(", ")
+      : next ? "None" : "";
+    return { purchasable, purchased, next, lastPurchased, state, prerequisites };
+  }
+
+  function currentPathEffect(pathNodes, view) {
+    const level = view.purchased.length;
+    if (!level) return "Not purchased";
+    switch (pathNodes[0].path) {
+      case "damage": return `+${ballDamageForLevel(level) - 2} Damage`;
+      case "duration": return `+${level * 5} Seconds`;
+      case "currency": return `+${level * 25}% Currency`;
+      case "production": return `${brickProductionInterval(level)}-second interval`;
+      case "starting-bricks": return `+${level * 2} Starting Bricks`;
+      case "replacement": return `${level * 10}% replacement chance`;
+      case "multiplication": return `${level * 5}% two-brick chance`;
+      case "paddle-width": return `+${level * 15}% Paddle Width`;
+      case "ball-speed": return `+${level * 10}% Ball Speed`;
+      case "multiball": return `${level + 1} starting balls`;
+      case "score-multiplier": return `x${(1 + level * 0.2).toFixed(1)} Final Score`;
+      default: return view.lastPurchased.effect;
+    }
+  }
+
+  function purchaseSkillNode(node) {
+    if (!node || node.cost === null || skillState(node) !== "available" ||
+        game.progress.currencyUnits < node.cost * CURRENCY_SCALE) return false;
+    const updated = {
+      ...game.progress,
+      currencyUnits: game.progress.currencyUnits - node.cost * CURRENCY_SCALE,
+      levels: node.updatesLevel
+        ? { ...game.progress.levels, [selectedBranchId]: node.level }
+        : game.progress.levels,
+      purchasedNodeIds: [...game.progress.purchasedNodeIds, node.id]
+    };
+    if (!persistProgress(updated)) return false;
+    game.progress = updated;
+    if (!game.runStarted && game.state === "ready") game.reset();
+    renderSkillTree();
+    refreshSkillDiagnostics();
+    return true;
+  }
+
+  function renderSkillPathCards() {
     const branch = skillBranch(selectedBranchId);
     const nodes = branchNodes(selectedBranchId);
-    const owned = new Set(game.progress.purchasedNodeIds);
-    if (!selectedSkillId || !nodes.some(node => node.id === selectedSkillId)) {
-      selectedSkillId = nodes.find(node => skillState(node) === "available")?.id || nodes[0].id;
-    }
-    const rowHeight = 84;
-    const width = 240;
-    const pathXs = [28, 88, 148, 208];
-    const positions = new Map(nodes.map(node => {
-      if (node.prerequisites.length === 0) return [node.id, { x: 120, y: 35 }];
-      const firstRowOffset = node.updatesLevel ? 1 : 0;
-      const pathGroup = Math.floor(node.pathIndex / pathXs.length);
-      return [node.id, {
-        x: pathXs[node.pathIndex % pathXs.length],
-        y: 130 + pathGroup * 470 + (node.step - firstRowOffset) * rowHeight
-      }];
-    }));
-    const maxY = Math.max(...Array.from(positions.values(), position => position.y));
-    const height = maxY + 72;
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-    svg.setAttribute("preserveAspectRatio", "none");
-    for (const node of nodes) {
-      const target = positions.get(node.id);
-      const prerequisiteId = node.prerequisites[0];
-      const source = prerequisiteId ? positions.get(prerequisiteId) : { x: 120, y: 0 };
-      if (!source) continue;
-      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("d", `M ${source.x} ${source.y} C ${source.x} ${source.y + 32}, ${target.x} ${target.y - 32}, ${target.x} ${target.y}`);
-      const state = skillState(node);
-      path.classList.add("skill-connection");
-      if (owned.has(node.id)) path.classList.add("purchased");
-      else if (state === "available") path.classList.add("available");
-      svg.append(path);
-    }
-    const positionsElement = document.createElement("div");
-    positionsElement.className = "skill-node-layer";
-    for (const node of nodes) {
-      const position = positions.get(node.id);
-      const state = skillState(node);
-      const positionElement = document.createElement("div");
-      positionElement.className = `skill-node-position ${state}`;
-      if (node.id === selectedSkillId) positionElement.classList.add("selected");
-      positionElement.style.left = `${position.x / width * 100}%`;
-      positionElement.style.top = `${position.y}px`;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "skill-node";
-      button.dataset.skillId = node.id;
-      button.setAttribute("aria-label", `${node.name}, ${state.replace("-", " ")}`);
-      const symbol = document.createElement("span");
-      symbol.className = "skill-node-symbol";
-      symbol.textContent = state === "purchased" ? "✓" : node.level ? `L${node.level}` : "•";
-      button.append(symbol);
-      const label = document.createElement("span");
-      label.className = "skill-node-label";
-      label.textContent = node.name;
-      const cost = document.createElement("span");
-      cost.className = "skill-node-cost";
-      cost.textContent = node.cost === null ? "" : `${node.cost}`;
-      button.addEventListener("click", () => {
-        selectedSkillId = node.id;
-        renderSkillNetwork();
-        document.querySelector("#skill-inspector").scrollIntoView({ block: "nearest" });
+    const paths = orderedSkillPaths(selectedBranchId, nodes);
+    if (!paths.some(path => path[0].path === selectedPathId)) selectedPathId = paths[0][0].path;
+    skillPathsElement.replaceChildren(...paths.map(pathNodes => {
+      const pathId = pathNodes[0].path;
+      const view = pathView(pathNodes, nodes);
+      const expanded = pathId === selectedPathId;
+      const article = document.createElement("article");
+      article.className = `skill-path ${expanded ? "expanded" : ""}`;
+      article.style.setProperty("--branch-color", branch.color);
+      article.dataset.skillPath = pathId;
+
+      const header = document.createElement("button");
+      header.type = "button";
+      header.className = "skill-path-header";
+      header.setAttribute("aria-expanded", String(expanded));
+      const heading = document.createElement("span");
+      heading.className = "skill-path-heading";
+      const name = document.createElement("span");
+      name.className = "skill-path-name";
+      name.textContent = pathName(pathNodes);
+      const effect = document.createElement("span");
+      effect.className = "skill-path-effect";
+      effect.textContent = view.lastPurchased?.effect || pathNodes[0].effect;
+      heading.append(name, effect);
+      const status = document.createElement("span");
+      status.className = `skill-path-status ${view.state}`;
+      status.textContent = view.state === "insufficient" ? "INSUFFICIENT CURRENCY"
+        : view.state === "coming-soon" ? "COMING SOON"
+          : view.state === "locked" ? "LOCKED"
+            : view.state === "maxed" ? "MAXED"
+              : view.state === "purchased" ? "PURCHASED" : "AVAILABLE";
+      header.append(heading, status);
+      const progress = document.createElement("span");
+      progress.className = "path-progress-row";
+      const level = document.createElement("span");
+      level.className = "path-level-text";
+      level.textContent = `${view.purchased.length} / ${view.purchasable.length || pathNodes.length}`;
+      const circles = document.createElement("span");
+      circles.className = "path-node-row";
+      for (const node of pathNodes) {
+        const nodeState = skillState(node);
+        const circle = document.createElement("span");
+        circle.className = `path-progress-node ${nodeState}`;
+        circle.dataset.skillId = node.id;
+        circle.textContent = nodeState === "purchased" ? "✓" : node.level || "•";
+        circle.title = `${node.name} · ${nodeState.replace("-", " ")}${node.cost === null ? "" : ` · Cost ${node.cost}`}`;
+        circles.append(circle);
+      }
+      const nextCost = document.createElement("span");
+      nextCost.className = "path-next-cost";
+      nextCost.textContent = view.state === "coming-soon" || view.next?.cost === null ? "COMING SOON"
+        : view.next ? `NEXT ${view.next.cost.toLocaleString()}`
+          : "MAXED";
+      progress.append(level, circles, nextCost);
+      header.append(progress);
+      header.addEventListener("click", () => {
+        selectedPathId = pathId;
+        renderSkillPathCards();
       });
-      positionElement.append(button, label, cost);
-      positionsElement.append(positionElement);
-    }
-    const paths = [...new Set(nodes.map(node => node.path))];
-    for (const pathId of paths) {
-      const node = nodes.find(item => item.path === pathId);
-      const position = positions.get(node.prerequisites.length ? node.id : node.id);
-      const lane = document.createElement("span");
-      lane.className = "skill-lane-label";
-      lane.style.left = `${position.x / width * 100}%`;
-      lane.style.top = `${node.prerequisites.length ? Math.max(93, position.y - 34) : 86}px`;
-      lane.textContent = pathId.replaceAll("-", " ");
-      positionsElement.append(lane);
-    }
-    skillNetwork.replaceChildren(svg, positionsElement);
-    skillNetwork.style.height = `${height}px`;
-    skillNetwork.style.setProperty("--branch-color", branch.color);
-    renderSkillInspector(nodes.find(node => node.id === selectedSkillId), nodes);
+      article.append(header);
+      if (expanded) {
+        const details = document.createElement("div");
+        details.className = "skill-path-details";
+        const description = document.createElement("p");
+        description.className = "skill-path-description";
+        description.textContent = view.next?.description || view.lastPurchased?.description || pathNodes[0].description;
+        const grid = document.createElement("div");
+        grid.className = "path-detail-grid";
+        grid.append(
+          detailBlock("CURRENT", currentPathEffect(pathNodes, view)),
+          detailBlock("NEXT", view.next?.effect || "Path complete"),
+          detailBlock("COST", view.next?.cost === null ? "—" : view.next ? view.next.cost.toLocaleString() : "—"),
+          detailBlock("PREREQUISITES", view.prerequisites || "None")
+        );
+        const purchaseRow = document.createElement("div");
+        purchaseRow.className = "path-purchase-row";
+        const copy = document.createElement("span");
+        copy.className = "path-purchase-copy";
+        copy.textContent = view.state === "insufficient"
+          ? `${Math.max(0, view.next.cost - Math.floor(game.progress.currencyUnits / CURRENCY_SCALE)).toLocaleString()} more currency needed`
+          : view.state === "locked" ? `Requires ${view.prerequisites}`
+            : view.state === "maxed" ? "All functional levels purchased"
+              : view.state === "coming-soon" ? "Future gameplay upgrade"
+                : "Ready to purchase";
+        const purchase = document.createElement("button");
+        purchase.type = "button";
+        purchase.className = "path-purchase";
+        purchase.textContent = view.state === "available" ? "PURCHASE" : view.state === "insufficient" ? "INSUFFICIENT" : view.state === "maxed" ? "MAXED" : view.state === "coming-soon" ? "COMING SOON" : "LOCKED";
+        purchase.disabled = view.state !== "available";
+        purchase.addEventListener("click", () => purchaseSkillNode(view.next));
+        purchaseRow.append(copy, purchase);
+        details.append(description, grid, purchaseRow);
+        article.append(details);
+      }
+      return article;
+    }));
+  }
+
+  function detailBlock(label, value) {
+    const block = document.createElement("div");
+    const small = document.createElement("small");
+    small.textContent = label;
+    const strong = document.createElement("strong");
+    strong.textContent = value;
+    block.append(small, strong);
+    return block;
   }
 
   function renderTreeEvolution() {
@@ -973,7 +1028,7 @@ function mount() {
       button.setAttribute("aria-pressed", String(branch.id === selectedBranchId));
       button.addEventListener("click", () => {
         selectedBranchId = branch.id;
-        selectedSkillId = null;
+        selectedPathId = null;
         renderSkillTree();
       });
       return button;
@@ -983,7 +1038,7 @@ function mount() {
   function refreshSkillTree() {
     renderSkillTabs();
     renderTreeEvolution();
-    renderSkillNetwork();
+    renderSkillPathCards();
     upgradeBalance.textContent = displayCurrency(game.progress.currencyUnits);
   }
 
@@ -997,7 +1052,8 @@ function mount() {
       ...game.progress.purchasedNodeIds.filter(id =>
         /^(abundance-starting|power-ricochet|fortune-combo-fortune)-[1-3]$/.test(id) ||
         /^fortune-score-multiplier-[1-5]$/.test(id) ||
-        /^power-(lightning|flame|explosion|molten)$/.test(id))
+        /^power-(lightning|flame|explosion|molten)(-[1-3])?$/.test(id) ||
+        /^(abundance-replacement|abundance-multiplication|endurance-paddle-width|endurance-ball-speed|endurance-multiball)-[1-3]$/.test(id))
     ];
     const ownershipMatches = expectedIds.length === game.progress.purchasedNodeIds.length &&
       expectedIds.every(id => game.progress.purchasedNodeIds.includes(id));
@@ -1014,35 +1070,11 @@ function mount() {
       ].join("\n");
     }), `Elemental balancing:
   Drop chance: ${POWER_UP_BALANCE.dropChance * 100}%
-  Lightning: ${POWER_UP_BALANCE.lightning.damagePercent * 100}% damage, ${POWER_UP_BALANCE.lightning.duration}s
-  Flame: ${POWER_UP_BALANCE.flame.damagePerSecond} HP/s for ${POWER_UP_BALANCE.flame.burnDuration}s, ability ${POWER_UP_BALANCE.flame.duration}s
-  Explosion: ${POWER_UP_BALANCE.explosion.damagePercent * 100}% damage, radius ${POWER_UP_BALANCE.explosion.radius}
-  Molten Lead: +${POWER_UP_BALANCE.molten.damageBonus * 100}% damage, ${POWER_UP_BALANCE.molten.duration}s`].join("\n\n");
+  Lightning: ${POWER_UP_BALANCE.lightning.damagePercent.map(value => value * 100).join("/")}% damage, targets ${POWER_UP_BALANCE.lightning.targetCount.join("/")}, ${POWER_UP_BALANCE.lightning.duration}s
+  Flame: ${POWER_UP_BALANCE.flame.damagePerSecond.join("/")} HP/s for ${POWER_UP_BALANCE.flame.burnDuration}s, ability ${POWER_UP_BALANCE.flame.duration}s
+  Explosion: ${POWER_UP_BALANCE.explosion.damagePercent.map(value => value * 100).join("/")}% damage, radius ${POWER_UP_BALANCE.explosion.radius.join("/")}
+  Molten Lead: +${POWER_UP_BALANCE.molten.damageBonus.map(value => value * 100).join("/")}% damage, ${POWER_UP_BALANCE.molten.duration}s`].join("\n\n");
   }
-
-  document.querySelector("#skill-purchase").addEventListener("click", () => {
-    const nodes = branchNodes(selectedBranchId);
-    const node = nodes.find(item => item.id === selectedSkillId);
-    if (!node || skillState(node) !== "available" || node.cost === null) return;
-    if (game.progress.currencyUnits < node.cost * CURRENCY_SCALE) return;
-    const level = node.level;
-    const updated = {
-      ...game.progress,
-      currencyUnits: game.progress.currencyUnits - node.cost * CURRENCY_SCALE,
-      levels: node.updatesLevel
-        ? { ...game.progress.levels, [selectedBranchId]: level }
-        : game.progress.levels,
-      purchasedNodeIds: [...game.progress.purchasedNodeIds, node.id]
-    };
-    if (!persistProgress(updated)) return;
-    game.progress = updated;
-    if (!game.runStarted && game.state === "ready") game.reset();
-    const pathNodes = nodes.filter(item => item.path === node.path);
-    const pathIndex = pathNodes.findIndex(item => item.id === node.id);
-    selectedSkillId = pathNodes[pathIndex + 1]?.id || node.id;
-    renderSkillTree();
-    refreshSkillDiagnostics();
-  });
 
   function openUpgrades() {
     upgradesOpen = true;
@@ -1050,7 +1082,7 @@ function mount() {
     message.hidden = true;
     upgradeScreen.hidden = false;
     selectedBranchId = "power";
-    selectedSkillId = null;
+    selectedPathId = null;
     refreshSkillTree();
     document.querySelector("#close-upgrades").focus();
   }
