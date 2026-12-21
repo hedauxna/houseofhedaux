@@ -1,4 +1,5 @@
 import { UPGRADES, upgradeCost } from "./breakfinity-progress.js";
+import { ELEMENTAL_ABILITIES } from "./breakfinity-powers.js";
 
 export const SKILL_BRANCHES = Object.freeze([
   branch("power", "POWER", "Ball damage", "#ef5967"),
@@ -20,7 +21,7 @@ const PATHS = Object.freeze({
     ricochetPath(),
     futurePath("critical-chance", "Critical Chance", 5),
     futurePath("critical-damage", "Critical Damage", 5),
-    futurePath("special-ball", ["Chain Lightning", "Flame Ball", "Explosive Impact", "Molten Lead"])
+    elementalPath()
   ],
   endurance: [
     mainPath("duration", "Endurance", 5),
@@ -65,6 +66,10 @@ function ricochetPath() {
 
 function scoreMultiplierPath() {
   return Object.freeze({ id: "score-multiplier", name: "Score Multiplier", count: 5, functional: true, separate: true });
+}
+
+function elementalPath() {
+  return Object.freeze({ id: "elemental", name: "Elemental Balls", count: ELEMENTAL_ABILITIES.length, functional: true, separate: true, elemental: true });
 }
 
 function comboFortunePath() {
@@ -166,6 +171,27 @@ function futureDescription(pathName) {
 
 function functionalNode(branchId, pathIndex, level, path, prerequisites) {
   const isMainPath = !path.separate;
+  if (path.elemental) {
+    const ability = ELEMENTAL_ABILITIES[level - 1];
+    return {
+      id: ability.nodeId,
+      branch: branchId,
+      path: path.id,
+      pathIndex,
+      step: level - 1,
+      level,
+      updatesLevel: false,
+      name: ability.name,
+      description: `Permanently unlock ${ability.name} in the temporary power-up drop pool. Catch a drop to activate it for ${ability.duration} seconds.`,
+      effect: ability.id === "lightning" ? "Chain lightning on brick collisions"
+        : ability.id === "flame" ? "Burn bricks over time"
+          : ability.id === "explosion" ? "Explosive area damage"
+            : "Penetrate bricks with +25% damage",
+      cost: ability.cost,
+      prerequisites,
+      comingSoon: false
+    };
+  }
   const id = path.id === "ricochet"
     ? ricochetNodeId(level)
     : path.id === "score-multiplier"

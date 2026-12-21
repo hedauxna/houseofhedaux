@@ -42,6 +42,11 @@
     </header>
     <section class="arena" aria-label="Brick-breaking arena">
       <canvas id="arena" width="360" height="620" tabindex="-1" aria-label="Breakfinity arena"></canvas>
+      <div class="ability-status" id="ability-status" aria-live="polite" hidden>
+        <span class="ability-dot" aria-hidden="true"></span>
+        <strong id="ability-name">LIGHTNING</strong>
+        <span id="ability-time">15s</span>
+      </div>
       <div class="message" id="message" aria-live="polite">
         <strong id="message-title">TAP TO START</strong>
         <span id="message-hint">CLICK OR PRESS SPACE</span>
@@ -82,6 +87,7 @@
           <div><small>NEW BRICK UNLOCKED!</small><strong id="unlock-name">ORANGE</strong><p id="unlock-details">10 HP · 3 Base Currency</p></div>
           <i></i><i></i><i></i><i></i>
         </div>
+        <div class="ability-activation-notice" id="ability-activation" role="status" aria-live="polite" hidden></div>
       </div>
       <section id="upgrades-screen" aria-labelledby="upgrades-title" hidden>
         <header class="upgrades-header">

@@ -1,6 +1,7 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
 import { SKILL_BRANCHES, additionalStartingBrickCount, brickProductionInterval, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, permanentScoreMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
+import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, abilityDefinition, unlockedAbilities } from "./breakfinity-powers.js";
 
 const WIDTH = 360;
 const HEIGHT = 620;
@@ -69,6 +70,15 @@ export class BreakfinityGame {
     this.bestCombo = 0;
     this.lastHitMultiplier = 1;
     this.floatingFeedback = [];
+    this.powerUps = [];
+    this.activeAbility = null;
+    this.abilityRemaining = 0;
+    this.arcs = [];
+    this.shockwaves = [];
+    this.penetratedBricks = new Set();
+    this.ballTrail = [];
+    this.pendingAbilityActivation = null;
+    this.suppressEmptyRespawn = false;
     this.timeRemaining = this.runDuration;
     this.spawnTimer = 0;
     this.brickSpawnInterval = brickProductionInterval(this.runLevels.abundance);
@@ -129,6 +139,8 @@ export class BreakfinityGame {
       health: definition.health,
       currencyReward: definition.baseCurrency,
       scoreBonus: definition.scoreBonus,
+      burnRemaining: 0,
+      burnAccumulator: 0,
       spawnAge: animate ? 0 : SPAWN_ANIMATION
     });
     return true;
@@ -140,6 +152,7 @@ export class BreakfinityGame {
   }
 
   destroyBrick(brick) {
+    if (!this.bricks.includes(brick)) return;
     this.bricks.splice(this.bricks.indexOf(brick), 1);
     this.bricksDestroyed++;
     this.brickScoreBonus += brick.scoreBonus;
@@ -147,6 +160,7 @@ export class BreakfinityGame {
     this.runCurrencyUnits += earned;
     this.progress.currencyUnits += earned;
     this.persist(this.progress);
+    this.maybeDropPowerUp(brick);
     for (let index = 0; index < 6; index++) {
       const angle = index * Math.PI / 3;
       this.particles.push({
@@ -158,7 +172,28 @@ export class BreakfinityGame {
         color: brickTier(brick.tier).highlight
       });
     }
-    if (this.bricks.length === 0) this.spawnBrick();
+    if (this.bricks.length === 0 && !this.suppressEmptyRespawn) this.spawnBrick();
+  }
+
+  applyBrickDamage(brick, amount, { countComboScore = false } = {}) {
+    if (!this.bricks.includes(brick) || amount <= 0) return 0;
+    const actual = Math.min(amount, brick.health);
+    brick.health -= actual;
+    this.damage += actual;
+    if (countComboScore) {
+      const comboMultiplier = comboScoreMultiplier(this.runComboFortuneLevel, this.currentCombo);
+      this.comboScoreBonus += actual * (comboMultiplier - 1);
+    }
+    this.floatingFeedback.push({
+      x: brick.x + BRICK_WIDTH / 2,
+      y: brick.y,
+      damage: actual,
+      combo: countComboScore ? this.currentCombo : 0,
+      multiplier: countComboScore ? this.lastHitMultiplier : 1,
+      life: 0.85
+    });
+    if (brick.health <= 0) this.destroyBrick(brick);
+    return actual;
   }
 
   resetCombo() {
@@ -174,23 +209,122 @@ export class BreakfinityGame {
       this.persist(this.progress);
     }
     this.lastHitMultiplier = ricochetMultiplier(this.runRicochetLevel, this.currentCombo);
-    const damage = Math.min(this.ballDamage * this.lastHitMultiplier, brick.health);
-    brick.health -= damage;
-    this.damage += damage;
-    const comboMultiplier = comboScoreMultiplier(
-      this.runComboFortuneLevel,
-      this.currentCombo
+    const damageMultiplier = this.activeAbility?.id === "molten"
+      ? 1 + POWER_UP_BALANCE.molten.damageBonus
+      : 1;
+    this.suppressEmptyRespawn = Boolean(this.activeAbility);
+    const damage = this.applyBrickDamage(
+      brick,
+      this.ballDamage * this.lastHitMultiplier * damageMultiplier,
+      { countComboScore: true }
     );
-    this.comboScoreBonus += damage * (comboMultiplier - 1);
-    this.floatingFeedback.push({
-      x: brick.x + BRICK_WIDTH / 2,
-      y: brick.y,
-      damage,
-      combo: this.currentCombo,
-      multiplier: this.lastHitMultiplier,
-      life: 0.85
-    });
+    this.applyElementalCollision(brick, damage);
+    this.suppressEmptyRespawn = false;
+    if (this.bricks.length === 0) this.spawnBrick();
     return damage;
+  }
+
+  applyElementalCollision(brick, collisionDamage) {
+    if (!this.activeAbility) return;
+    const balance = POWER_UP_BALANCE[this.activeAbility.id];
+    if (this.activeAbility.id === "lightning") this.applyLightning(brick, collisionDamage);
+    if (this.activeAbility.id === "flame" && this.bricks.includes(brick)) {
+      brick.burnRemaining = Math.max(brick.burnRemaining, balance.burnDuration);
+    }
+    if (this.activeAbility.id === "explosion") this.applyExplosion(brick, collisionDamage);
+  }
+
+  applyLightning(source, originalDamage) {
+    const amount = Math.max(POWER_UP_BALANCE.lightning.minimumDamage,
+      originalDamage * POWER_UP_BALANCE.lightning.damagePercent);
+    const targets = this.bricks
+      .filter(brick => brick !== source)
+      .sort((a, b) => Math.hypot(a.x - source.x, a.y - source.y) - Math.hypot(b.x - source.x, b.y - source.y))
+      .slice(0, POWER_UP_BALANCE.lightning.targetCount);
+    for (const target of targets) {
+      this.arcs.push({
+        x1: source.x + BRICK_WIDTH / 2, y1: source.y + BRICK_HEIGHT / 2,
+        x2: target.x + BRICK_WIDTH / 2, y2: target.y + BRICK_HEIGHT / 2,
+        life: 0.18
+      });
+      this.applyBrickDamage(target, amount);
+    }
+  }
+
+  applyExplosion(source, originalDamage) {
+    const radius = POWER_UP_BALANCE.explosion.radius;
+    const x = source.x + BRICK_WIDTH / 2;
+    const y = source.y + BRICK_HEIGHT / 2;
+    const amount = Math.max(POWER_UP_BALANCE.explosion.minimumDamage,
+      originalDamage * POWER_UP_BALANCE.explosion.damagePercent);
+    this.shockwaves.push({ x, y, life: 0.32 });
+    for (const target of [...this.bricks]) {
+      if (target === source) continue;
+      if (Math.hypot(target.x + BRICK_WIDTH / 2 - x, target.y + BRICK_HEIGHT / 2 - y) <= radius) {
+        this.applyBrickDamage(target, amount);
+      }
+    }
+  }
+
+  maybeDropPowerUp(brick) {
+    const unlocked = unlockedAbilities(this.progress.purchasedNodeIds);
+    if (!unlocked.length || Math.random() >= POWER_UP_BALANCE.dropChance) return;
+    const ability = unlocked[Math.floor(Math.random() * unlocked.length)];
+    this.powerUps.push({
+      abilityId: ability.id,
+      x: brick.x + BRICK_WIDTH / 2,
+      y: brick.y + BRICK_HEIGHT / 2,
+      vy: POWER_UP_BALANCE.fallSpeed
+    });
+  }
+
+  activateAbility(abilityId) {
+    const ability = abilityDefinition(abilityId);
+    this.activeAbility = ability;
+    this.abilityRemaining = ability.duration;
+    this.penetratedBricks.clear();
+    this.pendingAbilityActivation = ability;
+  }
+
+  updateEffects(dt) {
+    if (this.activeAbility) {
+      this.abilityRemaining = Math.max(0, this.abilityRemaining - dt);
+      if (this.abilityRemaining === 0) {
+        this.activeAbility = null;
+        this.penetratedBricks.clear();
+      }
+    }
+    for (const brick of [...this.bricks]) {
+      if (brick.burnRemaining <= 0) continue;
+      brick.burnRemaining = Math.max(0, brick.burnRemaining - dt);
+      brick.burnAccumulator += dt;
+      const ticks = Math.floor(brick.burnAccumulator);
+      if (ticks > 0) {
+        brick.burnAccumulator -= ticks;
+        this.applyBrickDamage(brick, ticks * POWER_UP_BALANCE.flame.damagePerSecond);
+      }
+    }
+    for (const arc of this.arcs) arc.life -= dt;
+    this.arcs = this.arcs.filter(arc => arc.life > 0);
+    for (const wave of this.shockwaves) wave.life -= dt;
+    this.shockwaves = this.shockwaves.filter(wave => wave.life > 0);
+    this.ballTrail.push({ x: this.ball.x, y: this.ball.y, life: 0.16 });
+    if (this.ballTrail.length > 12) this.ballTrail.shift();
+    for (const point of this.ballTrail) point.life -= dt;
+    this.ballTrail = this.ballTrail.filter(point => point.life > 0);
+  }
+
+  updatePowerUps(dt) {
+    for (const powerUp of this.powerUps) {
+      powerUp.y += powerUp.vy * dt;
+      const half = POWER_UP_BALANCE.pickupSize / 2;
+      if (powerUp.y + half >= PADDLE_Y && powerUp.y - half <= PADDLE_Y + PADDLE_HEIGHT &&
+          powerUp.x + half >= this.paddleX && powerUp.x - half <= this.paddleX + PADDLE_WIDTH) {
+        this.activateAbility(powerUp.abilityId);
+        powerUp.caught = true;
+      }
+    }
+    this.powerUps = this.powerUps.filter(powerUp => !powerUp.caught && powerUp.y < HEIGHT + POWER_UP_BALANCE.pickupSize);
   }
 
   completeRun() {
@@ -212,6 +346,10 @@ export class BreakfinityGame {
     };
     this.pendingUnlocks.push(...unlocked);
     this.state = "complete";
+    this.activeAbility = null;
+    this.abilityRemaining = 0;
+    this.powerUps.length = 0;
+    this.pendingAbilityActivation = null;
     this.persist(this.progress);
   }
 
@@ -284,11 +422,15 @@ export class BreakfinityGame {
         this.resetCombo();
       }
 
-      for (const brick of this.bricks) {
+      for (const brick of [...this.bricks]) {
         if (ball.x + BALL_RADIUS < brick.x || ball.x - BALL_RADIUS > brick.x + BRICK_WIDTH ||
             ball.y + BALL_RADIUS < brick.y || ball.y - BALL_RADIUS > brick.y + BRICK_HEIGHT) continue;
+        if (this.activeAbility?.id === "molten" && this.penetratedBricks.has(brick.index)) continue;
         this.registerBrickHit(brick);
-        if (brick.health === 0) this.destroyBrick(brick);
+        if (this.activeAbility?.id === "molten") {
+          this.penetratedBricks.add(brick.index);
+          continue;
+        }
         if (previousY + BALL_RADIUS <= brick.y || previousY - BALL_RADIUS >= brick.y + BRICK_HEIGHT) {
           ball.vy = -ball.vy;
           ball.y = previousY;
@@ -301,6 +443,16 @@ export class BreakfinityGame {
         }
         break;
       }
+      if (this.activeAbility?.id === "molten") {
+        for (const index of this.penetratedBricks) {
+          const brick = this.bricks.find(item => item.index === index);
+          const overlapping = brick && ball.x + BALL_RADIUS >= brick.x &&
+            ball.x - BALL_RADIUS <= brick.x + BRICK_WIDTH &&
+            ball.y + BALL_RADIUS >= brick.y &&
+            ball.y - BALL_RADIUS <= brick.y + BRICK_HEIGHT;
+          if (!overlapping) this.penetratedBricks.delete(index);
+        }
+      }
       if (ball.y - BALL_RADIUS > HEIGHT) {
         this.state = "ready";
         this.resetCombo();
@@ -312,6 +464,8 @@ export class BreakfinityGame {
       feedback.life -= dt;
     }
     this.floatingFeedback = this.floatingFeedback.filter(feedback => feedback.life > 0);
+    this.updateEffects(activeDt);
+    this.updatePowerUps(activeDt);
     if (this.runStarted && this.timeRemaining === 0) this.completeRun();
   }
 }
@@ -368,6 +522,65 @@ function render(ctx, game, time) {
       }
       ctx.stroke();
     }
+    if (brick.burnRemaining > 0) {
+      ctx.strokeStyle = "#ff8b32";
+      ctx.lineWidth = 2;
+      ctx.shadowColor = "#ff7a1a";
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.moveTo(-BRICK_WIDTH / 2 + 4, -BRICK_HEIGHT / 2 + 2);
+      ctx.lineTo(BRICK_WIDTH / 2 - 4, -BRICK_HEIGHT / 2 + 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  for (const arc of game.arcs) {
+    ctx.save();
+    ctx.globalAlpha = clamp(arc.life / 0.18, 0, 1);
+    ctx.strokeStyle = "#7de6ff";
+    ctx.shadowColor = "#44c9ff";
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(arc.x1, arc.y1);
+    const midX = (arc.x1 + arc.x2) / 2 + Math.sin(time / 15) * 6;
+    const midY = (arc.y1 + arc.y2) / 2 + Math.cos(time / 17) * 4;
+    ctx.lineTo(midX, midY);
+    ctx.lineTo(arc.x2, arc.y2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  for (const wave of game.shockwaves) {
+    const progress = 1 - wave.life / 0.32;
+    ctx.save();
+    ctx.globalAlpha = 1 - progress;
+    ctx.strokeStyle = "#ff764e";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(wave.x, wave.y, 8 + progress * 42, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  for (const powerUp of game.powerUps) {
+    const definition = abilityDefinition(powerUp.abilityId);
+    const size = POWER_UP_BALANCE.pickupSize;
+    ctx.save();
+    ctx.translate(powerUp.x, powerUp.y);
+    ctx.rotate(time / 700);
+    ctx.shadowColor = definition.color;
+    ctx.shadowBlur = 12;
+    ctx.strokeStyle = definition.color;
+    ctx.fillStyle = "#0b1a2b";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.rect(-size / 2, -size / 2, size, size);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = definition.color;
+    ctx.font = "700 9px Segoe UI, Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(definition.shortName[0], 0, 1);
     ctx.restore();
   }
   for (const particle of game.particles) {
@@ -394,14 +607,29 @@ function render(ctx, game, time) {
     }
     ctx.restore();
   }
+  const abilityId = game.activeAbility?.id;
+  if (abilityId === "flame") {
+    for (const point of game.ballTrail) {
+      ctx.save();
+      ctx.globalAlpha = clamp(point.life / 0.16, 0, 1);
+      ctx.fillStyle = "#ff8b32";
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, BALL_RADIUS * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
   ctx.save();
   ctx.shadowBlur = 17;
-  ctx.shadowColor = "#37bfff";
+  ctx.shadowColor = abilityId ? abilityDefinition(abilityId).color : "#37bfff";
   ctx.fillStyle = "#5ed1ff";
   roundedRect(ctx, game.paddleX, PADDLE_Y, PADDLE_WIDTH, PADDLE_HEIGHT, 6);
-  ctx.shadowColor = "#fff";
-  ctx.shadowBlur = 14;
-  ctx.fillStyle = "#fff";
+  ctx.shadowColor = abilityId ? abilityDefinition(abilityId).color : "#fff";
+  ctx.shadowBlur = abilityId ? 18 : 14;
+  ctx.fillStyle = abilityId === "lightning" ? "#7de6ff"
+    : abilityId === "flame" ? "#ff9b3d"
+      : abilityId === "explosion" ? "#ff6048"
+        : abilityId === "molten" ? "#b7654c" : "#fff";
   ctx.beginPath();
   ctx.arc(game.ball.x, game.ball.y, BALL_RADIUS, 0, Math.PI * 2);
   ctx.fill();
@@ -475,6 +703,8 @@ function mount() {
   const timeRemaining = document.querySelector("#time-remaining");
   const runNumber = document.querySelector("#run-number");
   const unlockNotice = document.querySelector("#brick-unlock");
+  const abilityStatus = document.querySelector("#ability-status");
+  const abilityActivation = document.querySelector("#ability-activation");
   const evolutionDiagnostics = document.querySelector("#evolution-diagnostics");
   const keys = new Set();
   let pointer = null;
@@ -485,6 +715,7 @@ function mount() {
   let shownRunNumber = -1;
   let shownCurrency = -1;
   let shownTime = -1;
+  let shownAbility = "";
   let upgradesOpen = false;
   let unlockNotificationActive = false;
   let unlockNoticeTimer = 0;
@@ -650,7 +881,8 @@ function mount() {
       ...purchasedNodeIdsForLevels(game.progress.levels),
       ...game.progress.purchasedNodeIds.filter(id =>
         /^(abundance-starting|power-ricochet|fortune-combo-fortune)-[1-3]$/.test(id) ||
-        /^fortune-score-multiplier-[1-5]$/.test(id))
+        /^fortune-score-multiplier-[1-5]$/.test(id) ||
+        /^power-(lightning|flame|explosion|molten)$/.test(id))
     ];
     const ownershipMatches = expectedIds.length === game.progress.purchasedNodeIds.length &&
       expectedIds.every(id => game.progress.purchasedNodeIds.includes(id));
@@ -665,7 +897,12 @@ function mount() {
         `  Available: ${available.map(node => node.id).join(", ") || "none"}`,
         ...nodes.map(node => `  ${node.id} <- [${node.prerequisites.join(", ") || "root"}] => ${node.effect}`)
       ].join("\n");
-    })].join("\n\n");
+    }), `Elemental balancing:
+  Drop chance: ${POWER_UP_BALANCE.dropChance * 100}%
+  Lightning: ${POWER_UP_BALANCE.lightning.damagePercent * 100}% damage, ${POWER_UP_BALANCE.lightning.duration}s
+  Flame: ${POWER_UP_BALANCE.flame.damagePerSecond} HP/s for ${POWER_UP_BALANCE.flame.burnDuration}s, ability ${POWER_UP_BALANCE.flame.duration}s
+  Explosion: ${POWER_UP_BALANCE.explosion.damagePercent * 100}% damage, radius ${POWER_UP_BALANCE.explosion.radius}
+  Molten Lead: +${POWER_UP_BALANCE.molten.damageBonus * 100}% damage, ${POWER_UP_BALANCE.molten.duration}s`].join("\n\n");
   }
 
   document.querySelector("#skill-purchase").addEventListener("click", () => {
@@ -767,7 +1004,8 @@ function mount() {
       `  Combo bonuses: ${game.comboScoreBonus}`,
       `  Permanent multiplier: x${game.scoreMultiplier}`,
       `  Final run score: ${game.runScore}`,
-      `  Saved total score: ${game.progress.totalScore}`
+      `  Saved total score: ${game.progress.totalScore}`,
+      `  Active ability: ${game.activeAbility?.name || "none"}`
     ].join("\n");
   }
 
@@ -840,6 +1078,33 @@ function mount() {
     unlockNotice.hidden = true;
     unlockNotificationActive = false;
     setSummaryActionsEnabled(true);
+  }
+
+  function refreshAbilityStatus() {
+    const ability = game.activeAbility;
+    if (!ability) {
+      abilityStatus.hidden = true;
+      shownAbility = "";
+      return;
+    }
+    const seconds = Math.ceil(game.abilityRemaining);
+    const key = `${ability.id}:${seconds}`;
+    if (shownAbility === key) return;
+    shownAbility = key;
+    abilityStatus.hidden = false;
+    abilityStatus.style.setProperty("--ability-color", ability.color);
+    document.querySelector("#ability-name").textContent = ability.shortName;
+    document.querySelector("#ability-time").textContent = `${seconds}s`;
+  }
+
+  function showAbilityActivation() {
+    const ability = game.pendingAbilityActivation;
+    if (!ability) return;
+    game.pendingAbilityActivation = null;
+    abilityActivation.style.setProperty("--ability-color", ability.color);
+    abilityActivation.textContent = `${ability.name.toUpperCase()} ACTIVATED`;
+    abilityActivation.hidden = false;
+    window.setTimeout(() => { abilityActivation.hidden = true; }, 1250);
   }
 
   function resetGame() {
@@ -959,6 +1224,8 @@ function mount() {
     const direction = Number(keys.has("arrowright") || keys.has("d")) - Number(keys.has("arrowleft") || keys.has("a"));
     if (direction) game.movePaddle(game.paddleX + direction * 360 * dt);
     game.update(dt, elapsed);
+    refreshAbilityStatus();
+    showAbilityActivation();
     if (shownState !== game.state) {
       shownState = game.state;
       message.hidden = upgradesOpen || game.state === "playing";

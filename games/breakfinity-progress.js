@@ -67,6 +67,7 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   const ricochetNodes = new Set();
   const scoreMultiplierNodes = new Set();
   const comboFortuneNodes = new Set();
+  const elementalNodes = new Set();
   for (const id of new Set(purchasedInput)) {
     const startingBrickMatch = /^abundance-starting-([1-3])$/.exec(id);
     if (startingBrickMatch) {
@@ -76,6 +77,11 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     const ricochetMatch = /^power-ricochet-([1-3])$/.exec(id);
     if (ricochetMatch) {
       ricochetNodes.add(Number(ricochetMatch[1]));
+      continue;
+    }
+    const elementalMatch = /^power-(lightning|flame|explosion|molten)$/.exec(id);
+    if (elementalMatch) {
+      elementalNodes.add(id);
       continue;
     }
     const scoreMultiplierMatch = /^fortune-score-multiplier-([1-5])$/.exec(id);
@@ -108,6 +114,9 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   if (maxRicochetLevel > 0 && levels.power < 1) {
     throw new Error("Breakfinity save data contains ricochet nodes without the Ball Damage I prerequisite.");
   }
+  if (elementalNodes.size > 0 && levels.power < 1) {
+    throw new Error("Breakfinity save data contains elemental nodes without the Ball Damage I prerequisite.");
+  }
   if ((maxScoreMultiplierLevel > 0 || maxComboFortuneLevel > 0) && levels.fortune < 1) {
     throw new Error("Breakfinity save data contains score nodes without the Fortune I prerequisite.");
   }
@@ -116,6 +125,7 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
       Array.from({ length: level }, (_, index) => `${branch}-level-${index + 1}`)
     ),
     ...Array.from({ length: maxRicochetLevel }, (_, index) => `power-ricochet-${index + 1}`),
+    ...["power-lightning", "power-flame", "power-explosion", "power-molten"].filter(id => elementalNodes.has(id)),
     ...Array.from({ length: maxScoreMultiplierLevel }, (_, index) => `fortune-score-multiplier-${index + 1}`),
     ...Array.from({ length: maxComboFortuneLevel }, (_, index) => `fortune-combo-fortune-${index + 1}`),
     ...Array.from({ length: maxStartingBrickLevel }, (_, index) => `abundance-starting-${index + 1}`)

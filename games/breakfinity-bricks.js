@@ -8,26 +8,8 @@ export const BRICK_TIERS = Object.freeze([
   tier("gold", "Gold", 320, 625000, 300, 300, "#d0a72c", "#9c7b1c", "#725812", "#ffe78b", "#fffbe0")
 ]);
 
-export const SPAWN_DISTRIBUTIONS = Object.freeze({
-  red: weights({ red: 100 }),
-  orange: weights({ red: 80, orange: 20 }),
-  yellow: weights({ red: 65, orange: 25, yellow: 10 }),
-  green: weights({ red: 55, orange: 25, yellow: 15, green: 5 }),
-  blue: weights({ red: 48, orange: 24, yellow: 16, green: 8, blue: 4 }),
-  purple: weights({ red: 42, orange: 22, yellow: 16, green: 10, blue: 7, purple: 3 }),
-  gold: weights({ red: 38, orange: 21, yellow: 16, green: 11, blue: 7, purple: 5, gold: 2 })
-});
-
 function tier(id, name, health, unlockScore, baseCurrency, scoreBonus, color, damaged, critical, highlight, crack) {
   return Object.freeze({ id, name, health, unlockScore, baseCurrency, scoreBonus, color, damaged, critical, highlight, crack });
-}
-
-function weights(entries) {
-  const normalized = Object.entries(entries).map(([id, weight]) => Object.freeze({ id, weight }));
-  if (normalized.reduce((sum, entry) => sum + entry.weight, 0) !== 100) {
-    throw new Error(`Spawn weights for ${normalized[normalized.length - 1].id} must total 100%.`);
-  }
-  return Object.freeze(normalized);
 }
 
 export function brickTier(id) {
@@ -41,7 +23,12 @@ export function highestUnlockedTier(unlockedTierIds) {
 }
 
 export function spawnDistribution(unlockedTierIds) {
-  return SPAWN_DISTRIBUTIONS[highestUnlockedTier(unlockedTierIds).id];
+  const count = unlockedTierIds.length;
+  const wholeWeight = Math.floor(100 / count);
+  const remainder = 100 - wholeWeight * count;
+  return Object.freeze(unlockedTierIds.map((id, index) =>
+    Object.freeze({ id, weight: wholeWeight + (index < remainder ? 1 : 0) })
+  ));
 }
 
 export function chooseBrickTier(unlockedTierIds, random = Math.random) {

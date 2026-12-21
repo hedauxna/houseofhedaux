@@ -37,6 +37,9 @@
           SKILL_BRANCHES, additionalStartingBrickCount, brickProductionInterval, buildSkillBranch,
           comboScoreMultiplier, permanentScoreMultiplier, purchasedNodeIdsForLevels, ricochetMultiplier } =
           await frame.contentWindow.Function("url", "return import(url)")(skillUrl);
+        const powerUrl = new URL("../games/breakfinity-powers.js", location.href).href;
+        const { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, unlockedAbilities } =
+          await frame.contentWindow.Function("url", "return import(url)")(powerUrl);
         let game = new BreakfinityGame();
         const hit = brick => {
           game.ball = { x: brick.x + 24, y: brick.y - 7, vx: 0, vy: 270 };
@@ -60,13 +63,14 @@
             `Spawn weights total 100% when ${tier.name} is unlocked.`);
         }
         assert(chooseBrickTier(["red"], () => 0.999).id === "red", "Red is the only starting spawn tier.");
-        assert(chooseBrickTier(["red", "orange"], () => 0.79).id === "red" &&
-          chooseBrickTier(["red", "orange"], () => 0.81).id === "orange",
-          "Orange enters the weighted pool without replacing red.");
+        assert(chooseBrickTier(["red", "orange"], () => 0.49).id === "red" &&
+          chooseBrickTier(["red", "orange"], () => 0.51).id === "orange" &&
+          spawnDistribution(["red", "orange", "yellow"]).every(entry => entry.weight >= 33 && entry.weight <= 34),
+          "Unlocked brick colours now receive equal probabilities.");
         assert(nextBrickTier(BRICK_TIERS.map(tier => tier.id)) === null,
           "The evolution tracker terminates after Gold.");
         assert(SKILL_BRANCHES.length === 4 &&
-          buildSkillBranch("power", 0).filter(node => !node.comingSoon).length === 8 &&
+          buildSkillBranch("power", 0).filter(node => !node.comingSoon).length === 12 &&
           buildSkillBranch("abundance", 0).filter(node => !node.comingSoon).length === 8,
           "The skill tree exposes four branches with the functional node sequences.");
         for (const branch of SKILL_BRANCHES) {
@@ -77,7 +81,7 @@
             `${branch.name} splits into independent paths immediately after its gateway.`);
         }
         const damagePath = buildSkillBranch("power", 8);
-        assert(damagePath.filter(node => !node.comingSoon).length === 11 &&
+        assert(damagePath.filter(node => !node.comingSoon).length === 15 &&
           damagePath.filter(node => node.comingSoon && node.step === 0)
             .every(node => node.prerequisites.includes("power-level-1")),
           "Existing levels beyond the initial path generate additional nodes without losing future placeholders.");
@@ -95,6 +99,12 @@
           permanentScoreMultiplier(["fortune-score-multiplier-1"]) === 1.2 &&
           permanentScoreMultiplier(["fortune-score-multiplier-1", "fortune-score-multiplier-2"]) === 1.4,
           "Permanent Score Multiplier nodes use fixed costs and additive 0.2x steps.");
+        assert(ELEMENTAL_ABILITIES.map(ability => ability.cost).join(",") === "100,125,175,250" &&
+          POWER_UP_BALANCE.dropChance === 0.1 && POWER_UP_BALANCE.lightning.duration === 15 &&
+          POWER_UP_BALANCE.flame.burnDuration === 5 && POWER_UP_BALANCE.molten.duration === 10,
+          "Elemental node costs and balance values are centralized.");
+        assert(unlockedAbilities(["power-level-1", "power-flame"]).map(ability => ability.id).join(",") === "flame",
+          "Only permanently unlocked elemental abilities enter the drop pool.");
         assert(COMBO_FORTUNE_COSTS.join(",") === "10,18,30" &&
           comboScoreMultiplier(1, 3) === 2 && comboScoreMultiplier(2, 4) === 4 &&
           comboScoreMultiplier(3, 4) === 8 && comboScoreMultiplier(3, 5) === 12,
@@ -207,7 +217,7 @@
         const evolvedProgress = newProgress();
         evolvedProgress.unlockedBrickTiers.push("orange");
         evolvedProgress.levels.fortune = 1;
-        const oldRandom = frame.contentWindow.Math.random;
+        const dropRandom = frame.contentWindow.Math.random;
         frame.contentWindow.Math.random = () => 0.99;
         const evolvedGame = new BreakfinityGame(evolvedProgress);
         evolvedGame.launch();
@@ -216,7 +226,7 @@
         frame.contentWindow.Math.random = () => 0.99;
         assert(evolvedGame.spawnBrick() && evolvedGame.bricks.at(-1).tier === "orange",
           "An unlocked orange tier enters subsequent weighted spawns.");
-        frame.contentWindow.Math.random = oldRandom;
+        frame.contentWindow.Math.random = dropRandom;
         const orange = evolvedGame.bricks.at(-1);
         assert(orange.maxHealth === 10 && orange.health === 10 && orange.currencyReward === 3,
           "Orange bricks use their configured health and reward.");
@@ -367,7 +377,6 @@
         scoreGame.registerBrickHit(scoreGame.bricks[0]);
         scoreGame.bricks[0].health = 1;
         scoreGame.registerBrickHit(scoreGame.bricks[0]);
-        scoreGame.destroyBrick(scoreGame.bricks[0]);
         assert(scoreGame.damage === 5 && scoreGame.baseScore === 15 &&
           scoreGame.brickScoreBonus === 1 && scoreGame.comboScoreBonus === 2 &&
           scoreGame.scoreSubtotal === 18 && scoreGame.scoreMultiplier === 1.2 &&
@@ -376,6 +385,93 @@
         scoreGame.update(0, scoreGame.runDuration);
         assert(scoreGame.progress.totalScore === 21.6 && scoreGame.completedRunScore === 21.6,
           "Brick Evolution receives the Final Run Score exactly once.");
+        const elementalProgress = newProgress();
+        elementalProgress.levels.power = 1;
+        elementalProgress.purchasedNodeIds.push(
+          "power-level-1", "power-lightning", "power-flame", "power-explosion", "power-molten"
+        );
+        const elementalGame = new BreakfinityGame(elementalProgress);
+        elementalGame.launch();
+        elementalGame.activateAbility("lightning");
+        const lightningSource = elementalGame.bricks[0];
+        const lightningTarget = elementalGame.bricks[1];
+        lightningSource.health = 100;
+        lightningTarget.health = 100;
+        elementalGame.bricks = [lightningSource, lightningTarget];
+        elementalGame.registerBrickHit(lightningSource);
+        assert(lightningTarget.health === 98.5 && elementalGame.damage === 4.5 &&
+          elementalGame.currentCombo === 1 && elementalGame.arcs.length === 1,
+          "Lightning deals half direct damage to a nearby brick without increasing the combo.");
+        elementalGame.activateAbility("flame");
+        const flameTarget = elementalGame.bricks[0];
+        flameTarget.health = 100;
+        elementalGame.registerBrickHit(flameTarget);
+        assert(flameTarget.burnRemaining === 5, "Flame applies a five-second burn without stacking.");
+        const beforeBurn = elementalGame.damage;
+        elementalGame.updateEffects(2);
+        assert(elementalGame.damage === beforeBurn + 2, "Burn deals one damage per elapsed second.");
+        elementalGame.activateAbility("explosion");
+        const explosionSource = elementalGame.bricks[0];
+        const explosionTarget = elementalGame.bricks[1];
+        explosionSource.x = 100; explosionSource.y = 100;
+        explosionTarget.x = 145; explosionTarget.y = 110;
+        explosionSource.health = 100; explosionTarget.health = 100;
+        const beforeExplosion = elementalGame.damage;
+        elementalGame.registerBrickHit(explosionSource);
+        assert(elementalGame.shockwaves.length === 1 &&
+          elementalGame.damage === beforeExplosion + 4.5 && explosionTarget.health === 98.5,
+          "Explosion damages nearby bricks with half direct damage once.");
+        const elementalSave = loadProgress({ getItem: () => JSON.stringify(elementalProgress) });
+        assert(elementalSave.purchasedNodeIds.includes("power-molten") &&
+          elementalSave.purchasedNodeIds.filter(id => /^power-(lightning|flame|explosion|molten)$/.test(id)).length === 4,
+          "All elemental unlock nodes persist after reload.");
+        elementalGame.activateAbility("molten");
+        const moltenTarget = elementalGame.bricks[0];
+        moltenTarget.health = 100;
+        elementalGame.currentCombo = 0;
+        const moltenVelocity = elementalGame.ball.vx = 100;
+        elementalGame.registerBrickHit(moltenTarget);
+        assert(moltenTarget.health === 96.25 && elementalGame.ball.vx === moltenVelocity,
+          "Molten Lead adds 25% damage and preserves ball direction.");
+        const penetrationTarget = elementalGame.bricks[0];
+        penetrationTarget.health = 100;
+        elementalGame.bricks = [penetrationTarget];
+        elementalGame.ball = { x: penetrationTarget.x + 24, y: penetrationTarget.y - 7, vx: 0, vy: 270 };
+        elementalGame.update(0.02, 0);
+        assert(elementalGame.ball.vy > 0, "Molten Lead penetrates instead of bouncing from the brick.");
+        const afterPenetration = penetrationTarget.health;
+        elementalGame.ball.x = penetrationTarget.x + 24;
+        elementalGame.ball.y = penetrationTarget.y + 10;
+        elementalGame.update(0.01, 0);
+        assert(penetrationTarget.health === afterPenetration,
+          "Molten Lead does not damage the same brick repeatedly while overlapping it.");
+        elementalGame.powerUps.push({ abilityId: "lightning", x: elementalGame.paddleX + 45, y: 582, vy: 0 });
+        elementalGame.updatePowerUps(0);
+        assert(elementalGame.activeAbility.id === "lightning" && elementalGame.powerUps.length === 0,
+          "Catching a temporary drop activates its ability and consumes the collectible.");
+        elementalGame.abilityRemaining = 0.01;
+        elementalGame.updateEffects(0.02);
+        assert(elementalGame.activeAbility === null, "Temporary abilities expire on gameplay time.");
+        const dropGame = new BreakfinityGame(elementalProgress);
+        dropGame.launch();
+        const oldRandom = frame.contentWindow.Math.random;
+        frame.contentWindow.Math.random = () => 0.05;
+        dropGame.destroyBrick(dropGame.bricks[0]);
+        frame.contentWindow.Math.random = oldRandom;
+        assert(dropGame.powerUps.length === 1 &&
+          unlockedAbilities(elementalProgress.purchasedNodeIds).some(item => item.id === dropGame.powerUps[0].abilityId),
+          "A successful destruction rolls only from unlocked elemental abilities.");
+        const rewardGame = new BreakfinityGame(elementalProgress);
+        rewardGame.launch();
+        rewardGame.bricks = rewardGame.bricks.slice(0, 2);
+        rewardGame.activateAbility("lightning");
+        rewardGame.bricks[0].health = 1;
+        rewardGame.bricks[1].health = 1;
+        const rewardCurrency = rewardGame.runCurrencyUnits;
+        rewardGame.registerBrickHit(rewardGame.bricks[0]);
+        assert(rewardGame.bricksDestroyed === 2 && rewardGame.runCurrencyUnits - rewardCurrency === 2 * 4 &&
+          rewardGame.brickScoreBonus === 2,
+          "Ability collateral destruction awards currency and destruction score exactly once per brick.");
         ricochetGame.ball = { x: 180, y: 575, vx: 0, vy: 270 };
         ricochetGame.update(0.05, 0);
         assert(ricochetGame.currentCombo === 0, "Paddle contact resets the ricochet combo.");
@@ -588,6 +684,10 @@
           doc.querySelector('[data-skill-id="power-level-2"]')
             .getAttribute("aria-label").includes("locked") === false,
           "Ball Damage I unlocks Ricochet Combo I and Ball Damage II independently.");
+        assert(doc.querySelector('[data-skill-id="power-lightning"]')
+          .getAttribute("aria-label").includes("available") &&
+          doc.querySelector("#skill-diagnostics").textContent.includes("power-lightning"),
+          "Elemental nodes become available from the Power gateway and appear in diagnostics.");
         doc.querySelector(".skill-tab:nth-child(3)").click();
         doc.querySelector('[data-skill-id="fortune-score-multiplier-1"]').click();
         assert(doc.querySelector("#skill-status").textContent === "LOCKED" &&
