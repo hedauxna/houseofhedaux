@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
-import { SKILL_BRANCHES, additionalStartingBrickCount, brickProductionInterval, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, permanentScoreMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
+import { SKILL_BRANCHES, additionalStartingBrickCount, brickMultiplicationChance, brickProductionInterval, brickReplacementChance, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, elementalAbilityLevel, permanentScoreMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, abilityDefinition, unlockedAbilities } from "./breakfinity-powers.js";
 
 const WIDTH = 360;
@@ -23,6 +23,7 @@ const BRICK_ROW_STEP = 36;
 const BRICK_LEFT = (WIDTH - (BRICK_SLOT_COLUMNS - 1) * BRICK_COLUMN_STEP - BRICK_WIDTH) / 2;
 export const BREAKFINITY_CONFIG = Object.freeze({
   runDuration: 60,
+  maxRunDuration: 120,
   brickSpawnInterval: 10,
   additionalBrickQuantity: 1,
   maxActiveBricks: 30,
@@ -54,10 +55,16 @@ export class BreakfinityGame {
   reset() {
     this.runLevels = { ...this.progress.levels };
     this.ballDamage = BALL_DAMAGE + this.runLevels.power;
-    this.runDuration = BREAKFINITY_CONFIG.runDuration + 5 * this.runLevels.endurance;
+    this.runDuration = Math.min(
+      BREAKFINITY_CONFIG.maxRunDuration,
+      BREAKFINITY_CONFIG.runDuration + 5 * this.runLevels.endurance
+    );
     this.runScoreMultiplier = permanentScoreMultiplier(this.progress.purchasedNodeIds);
     this.runRicochetLevel = ricochetLevel(this.progress.purchasedNodeIds);
     this.runComboFortuneLevel = comboFortuneLevel(this.progress.purchasedNodeIds);
+    this.runElementalLevels = Object.fromEntries(
+      ELEMENTAL_ABILITIES.map(ability => [ability.id, elementalAbilityLevel(this.progress.purchasedNodeIds, ability.id)])
+    );
     this.paddleX = (WIDTH - PADDLE_WIDTH) / 2;
     this.bricks = [];
     this.particles = [];
@@ -78,7 +85,7 @@ export class BreakfinityGame {
     this.penetratedBricks = new Set();
     this.ballTrail = [];
     this.pendingAbilityActivation = null;
-    this.suppressEmptyRespawn = false;
+    this.pendingBrickSpawns = 0;
     this.timeRemaining = this.runDuration;
     this.spawnTimer = 0;
     this.brickSpawnInterval = brickProductionInterval(this.runLevels.abundance);
@@ -161,6 +168,7 @@ export class BreakfinityGame {
     this.progress.currencyUnits += earned;
     this.persist(this.progress);
     this.maybeDropPowerUp(brick);
+    this.pendingBrickSpawns += this.replacementSpawnCount();
     for (let index = 0; index < 6; index++) {
       const angle = index * Math.PI / 3;
       this.particles.push({
@@ -172,7 +180,26 @@ export class BreakfinityGame {
         color: brickTier(brick.tier).highlight
       });
     }
-    if (this.bricks.length === 0 && !this.suppressEmptyRespawn) this.spawnBrick();
+    if (this.bricks.length === 0 && this.pendingBrickSpawns === 0) {
+      this.pendingBrickSpawns = 1;
+    }
+  }
+
+  replacementSpawnCount() {
+    const replacementChance = brickReplacementChance(this.progress.purchasedNodeIds);
+    const multiplicationChance = brickMultiplicationChance(this.progress.purchasedNodeIds);
+    const replacement = replacementChance > 0 && Math.random() < replacementChance ? 1 : 0;
+    const multiplication = multiplicationChance > 0 && Math.random() < multiplicationChance ? 2 : 0;
+    return replacement + multiplication;
+  }
+
+  flushBrickSpawns() {
+    if (this.pendingBrickSpawns === 0 && this.bricks.length > 0) return;
+    const requested = this.pendingBrickSpawns || (this.bricks.length === 0 ? 1 : 0);
+    this.pendingBrickSpawns = 0;
+    for (let index = 0; index < requested; index++) {
+      if (!this.spawnBrick()) break;
+    }
   }
 
   applyBrickDamage(brick, amount, { countComboScore = false } = {}) {
@@ -209,18 +236,16 @@ export class BreakfinityGame {
       this.persist(this.progress);
     }
     this.lastHitMultiplier = ricochetMultiplier(this.runRicochetLevel, this.currentCombo);
+    const moltenLevel = this.runElementalLevels.molten;
     const damageMultiplier = this.activeAbility?.id === "molten"
-      ? 1 + POWER_UP_BALANCE.molten.damageBonus
+      ? 1 + POWER_UP_BALANCE.molten.damageBonus[moltenLevel - 1]
       : 1;
-    this.suppressEmptyRespawn = Boolean(this.activeAbility);
     const damage = this.applyBrickDamage(
       brick,
       this.ballDamage * this.lastHitMultiplier * damageMultiplier,
       { countComboScore: true }
     );
     this.applyElementalCollision(brick, damage);
-    this.suppressEmptyRespawn = false;
-    if (this.bricks.length === 0) this.spawnBrick();
     return damage;
   }
 
@@ -235,29 +260,32 @@ export class BreakfinityGame {
   }
 
   applyLightning(source, originalDamage) {
+    const level = this.runElementalLevels.lightning;
     const amount = Math.max(POWER_UP_BALANCE.lightning.minimumDamage,
-      originalDamage * POWER_UP_BALANCE.lightning.damagePercent);
+      originalDamage * POWER_UP_BALANCE.lightning.damagePercent[level - 1]);
     const targets = this.bricks
       .filter(brick => brick !== source)
       .sort((a, b) => Math.hypot(a.x - source.x, a.y - source.y) - Math.hypot(b.x - source.x, b.y - source.y))
-      .slice(0, POWER_UP_BALANCE.lightning.targetCount);
+      .slice(0, POWER_UP_BALANCE.lightning.targetCount[level - 1]);
     for (const target of targets) {
       this.arcs.push({
         x1: source.x + BRICK_WIDTH / 2, y1: source.y + BRICK_HEIGHT / 2,
         x2: target.x + BRICK_WIDTH / 2, y2: target.y + BRICK_HEIGHT / 2,
-        life: 0.18
+        life: 0.18,
+        level
       });
       this.applyBrickDamage(target, amount);
     }
   }
 
   applyExplosion(source, originalDamage) {
-    const radius = POWER_UP_BALANCE.explosion.radius;
+    const level = this.runElementalLevels.explosion;
+    const radius = POWER_UP_BALANCE.explosion.radius[level - 1];
     const x = source.x + BRICK_WIDTH / 2;
     const y = source.y + BRICK_HEIGHT / 2;
     const amount = Math.max(POWER_UP_BALANCE.explosion.minimumDamage,
-      originalDamage * POWER_UP_BALANCE.explosion.damagePercent);
-    this.shockwaves.push({ x, y, life: 0.32 });
+      originalDamage * POWER_UP_BALANCE.explosion.damagePercent[level - 1]);
+    this.shockwaves.push({ x, y, life: 0.32, level });
     for (const target of [...this.bricks]) {
       if (target === source) continue;
       if (Math.hypot(target.x + BRICK_WIDTH / 2 - x, target.y + BRICK_HEIGHT / 2 - y) <= radius) {
@@ -301,7 +329,8 @@ export class BreakfinityGame {
       const ticks = Math.floor(brick.burnAccumulator);
       if (ticks > 0) {
         brick.burnAccumulator -= ticks;
-        this.applyBrickDamage(brick, ticks * POWER_UP_BALANCE.flame.damagePerSecond);
+        const flameLevel = this.runElementalLevels.flame;
+        this.applyBrickDamage(brick, ticks * POWER_UP_BALANCE.flame.damagePerSecond[flameLevel - 1]);
       }
     }
     for (const arc of this.arcs) arc.life -= dt;
@@ -466,6 +495,7 @@ export class BreakfinityGame {
     this.floatingFeedback = this.floatingFeedback.filter(feedback => feedback.life > 0);
     this.updateEffects(activeDt);
     this.updatePowerUps(activeDt);
+    this.flushBrickSpawns();
     if (this.runStarted && this.timeRemaining === 0) this.completeRun();
   }
 }
@@ -523,14 +553,29 @@ function render(ctx, game, time) {
       ctx.stroke();
     }
     if (brick.burnRemaining > 0) {
+      ctx.fillStyle = "#35120a55";
+      roundedRect(ctx, -BRICK_WIDTH / 2, -BRICK_HEIGHT / 2, BRICK_WIDTH, BRICK_HEIGHT, 4);
       ctx.strokeStyle = "#ff8b32";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.5 + arc.level;
       ctx.shadowColor = "#ff7a1a";
       ctx.shadowBlur = 8;
       ctx.beginPath();
       ctx.moveTo(-BRICK_WIDTH / 2 + 4, -BRICK_HEIGHT / 2 + 2);
       ctx.lineTo(BRICK_WIDTH / 2 - 4, -BRICK_HEIGHT / 2 + 2);
       ctx.stroke();
+      for (let index = 0; index < 2; index++) {
+        const lift = (time / 40 + index * 7) % 13;
+        ctx.globalAlpha = 0.6 * (1 - lift / 13);
+        ctx.fillStyle = index ? "#ffcf70" : "#ff6b2a";
+        ctx.beginPath();
+        ctx.arc(-10 + index * 17, -BRICK_HEIGHT / 2 - lift, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.25;
+        ctx.fillStyle = "#8fa0aa";
+        ctx.beginPath();
+        ctx.arc(-7 + index * 15, -BRICK_HEIGHT / 2 - lift - 4, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -555,7 +600,7 @@ function render(ctx, game, time) {
     ctx.save();
     ctx.globalAlpha = 1 - progress;
     ctx.strokeStyle = "#ff764e";
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2 + wave.level;
     ctx.beginPath();
     ctx.arc(wave.x, wave.y, 8 + progress * 42, 0, Math.PI * 2);
     ctx.stroke();
@@ -741,7 +786,10 @@ function mount() {
     const branch = skillBranch(selectedBranchId);
     const inspector = document.querySelector("#skill-inspector");
     inspector.style.setProperty("--branch-color", branch.color);
-    document.querySelector("#skill-status").textContent = state.replace("-", " ").toUpperCase();
+    document.querySelector("#skill-status").textContent =
+      node.id === "endurance-level-12" && state === "purchased"
+        ? "MAX DURATION"
+        : state.replace("-", " ").toUpperCase();
     document.querySelector("#skill-name").textContent = node.name;
     document.querySelector("#skill-description").textContent = node.description;
     document.querySelector("#skill-effect").textContent = node.effect;
@@ -767,13 +815,14 @@ function mount() {
     }
     const rowHeight = 84;
     const width = 240;
-    const pathXs = [30, 75, 120, 165, 210];
+    const pathXs = [28, 88, 148, 208];
     const positions = new Map(nodes.map(node => {
       if (node.prerequisites.length === 0) return [node.id, { x: 120, y: 35 }];
       const firstRowOffset = node.updatesLevel ? 1 : 0;
+      const pathGroup = Math.floor(node.pathIndex / pathXs.length);
       return [node.id, {
-        x: pathXs[node.pathIndex],
-        y: 130 + (node.step - firstRowOffset) * rowHeight
+        x: pathXs[node.pathIndex % pathXs.length],
+        y: 130 + pathGroup * 470 + (node.step - firstRowOffset) * rowHeight
       }];
     }));
     const maxY = Math.max(...Array.from(positions.values(), position => position.y));

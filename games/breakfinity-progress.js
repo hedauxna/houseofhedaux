@@ -3,10 +3,11 @@ import { BRICK_TIERS } from "./breakfinity-bricks.js";
 export const PROGRESS_KEY = "breakfinity.progress.v1";
 export const CURRENCY_SCALE = 4;
 export const UPGRADE_COST_MULTIPLIER = 1.5;
+export const UPGRADE_COST_FACTORS = Object.freeze([1, 1.5, 2.25, 3.4, 5.2, 8.5, 14, 23, 38, 62, 96, 150]);
 
 export const UPGRADES = Object.freeze({
   power: { name: "POWER", description: "Ball Damage", baseCost: 2 },
-  endurance: { name: "ENDURANCE", description: "Run Duration", baseCost: 3 },
+  endurance: { name: "ENDURANCE", description: "Run Duration", baseCost: 3, maxLevel: 12 },
   fortune: { name: "FORTUNE", description: "Currency Bonus", baseCost: 4 },
   abundance: { name: "ABUNDANCE", description: "Brick Production", baseCost: 5, maxLevel: 5 }
 });
@@ -68,6 +69,8 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   const scoreMultiplierNodes = new Set();
   const comboFortuneNodes = new Set();
   const elementalNodes = new Set();
+  const replacementNodes = new Set();
+  const multiplicationNodes = new Set();
   for (const id of new Set(purchasedInput)) {
     const startingBrickMatch = /^abundance-starting-([1-3])$/.exec(id);
     if (startingBrickMatch) {
@@ -82,6 +85,21 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     const elementalMatch = /^power-(lightning|flame|explosion|molten)$/.exec(id);
     if (elementalMatch) {
       elementalNodes.add(id);
+      continue;
+    }
+    const elementalLevelMatch = /^power-(lightning|flame|explosion|molten)-([1-3])$/.exec(id);
+    if (elementalLevelMatch) {
+      elementalNodes.add(elementalLevelMatch[0]);
+      continue;
+    }
+    const replacementMatch = /^abundance-replacement-([1-3])$/.exec(id);
+    if (replacementMatch) {
+      replacementNodes.add(Number(replacementMatch[1]));
+      continue;
+    }
+    const multiplicationMatch = /^abundance-multiplication-([1-3])$/.exec(id);
+    if (multiplicationMatch) {
+      multiplicationNodes.add(Number(multiplicationMatch[1]));
       continue;
     }
     const scoreMultiplierMatch = /^fortune-score-multiplier-([1-5])$/.exec(id);
@@ -108,6 +126,8 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   const maxRicochetLevel = Math.max(0, ...ricochetNodes);
   const maxScoreMultiplierLevel = Math.max(0, ...scoreMultiplierNodes);
   const maxComboFortuneLevel = Math.max(0, ...comboFortuneNodes);
+  const maxReplacementLevel = Math.max(0, ...replacementNodes);
+  const maxMultiplicationLevel = Math.max(0, ...multiplicationNodes);
   if (maxStartingBrickLevel > 0 && levels.abundance < 1) {
     throw new Error("Breakfinity save data contains starting brick nodes without their Brick Production prerequisite.");
   }
@@ -120,15 +140,25 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   if ((maxScoreMultiplierLevel > 0 || maxComboFortuneLevel > 0) && levels.fortune < 1) {
     throw new Error("Breakfinity save data contains score nodes without the Fortune I prerequisite.");
   }
+  if ((maxReplacementLevel > 0 || maxMultiplicationLevel > 0) && levels.abundance < 1) {
+    throw new Error("Breakfinity save data contains brick spawning nodes without Brick Production I.");
+  }
   const purchasedNodeIds = [
     ...Object.entries(levels).flatMap(([branch, level]) =>
       Array.from({ length: level }, (_, index) => `${branch}-level-${index + 1}`)
     ),
     ...Array.from({ length: maxRicochetLevel }, (_, index) => `power-ricochet-${index + 1}`),
-    ...["power-lightning", "power-flame", "power-explosion", "power-molten"].filter(id => elementalNodes.has(id)),
+    ...["power-lightning", "power-flame", "power-explosion", "power-molten"]
+      .flatMap(id => {
+        if (elementalNodes.has(id)) return [`${id}-1`];
+        const levels = [1, 2, 3].filter(level => elementalNodes.has(`${id}-${level}`));
+        return levels.length ? Array.from({ length: Math.max(...levels) }, (_, index) => `${id}-${index + 1}`) : [];
+      }),
     ...Array.from({ length: maxScoreMultiplierLevel }, (_, index) => `fortune-score-multiplier-${index + 1}`),
     ...Array.from({ length: maxComboFortuneLevel }, (_, index) => `fortune-combo-fortune-${index + 1}`),
-    ...Array.from({ length: maxStartingBrickLevel }, (_, index) => `abundance-starting-${index + 1}`)
+    ...Array.from({ length: maxStartingBrickLevel }, (_, index) => `abundance-starting-${index + 1}`),
+    ...Array.from({ length: maxReplacementLevel }, (_, index) => `abundance-replacement-${index + 1}`),
+    ...Array.from({ length: maxMultiplicationLevel }, (_, index) => `abundance-multiplication-${index + 1}`)
   ];
   return {
     version: 1,
@@ -146,7 +176,8 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
 export function upgradeCost(name, level) {
   const upgrade = UPGRADES[name];
   if (upgrade.maxLevel !== undefined && level >= upgrade.maxLevel) return null;
-  const cost = Math.round(upgrade.baseCost * UPGRADE_COST_MULTIPLIER ** level);
+  const factor = UPGRADE_COST_FACTORS[level] ?? UPGRADE_COST_FACTORS.at(-1) * 1.55 ** (level - UPGRADE_COST_FACTORS.length + 1);
+  const cost = Math.round(upgrade.baseCost * factor);
   return Number.isSafeInteger(cost) ? cost : null;
 }
 

@@ -33,9 +33,11 @@
         const { BRICK_TIERS, chooseBrickTier, nextBrickTier, spawnDistribution } =
           await frame.contentWindow.Function("url", "return import(url)")(brickUrl);
         const skillUrl = new URL("../games/breakfinity-skills.js", location.href).href;
-        const { ADDITIONAL_STARTING_BRICK_COSTS, COMBO_FORTUNE_COSTS, RICOCHET_COSTS, SCORE_MULTIPLIER_COSTS,
+        const { ADDITIONAL_STARTING_BRICK_COSTS, BRICK_MULTIPLICATION_COSTS, BRICK_REPLACEMENT_COSTS,
+          COMBO_FORTUNE_COSTS, RICOCHET_COSTS, SCORE_MULTIPLIER_COSTS,
           SKILL_BRANCHES, additionalStartingBrickCount, brickProductionInterval, buildSkillBranch,
-          comboScoreMultiplier, permanentScoreMultiplier, purchasedNodeIdsForLevels, ricochetMultiplier } =
+          brickMultiplicationChance, brickReplacementChance, comboScoreMultiplier, permanentScoreMultiplier,
+          purchasedNodeIdsForLevels, ricochetMultiplier } =
           await frame.contentWindow.Function("url", "return import(url)")(skillUrl);
         const powerUrl = new URL("../games/breakfinity-powers.js", location.href).href;
         const { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, unlockedAbilities } =
@@ -70,23 +72,33 @@
         assert(nextBrickTier(BRICK_TIERS.map(tier => tier.id)) === null,
           "The evolution tracker terminates after Gold.");
         assert(SKILL_BRANCHES.length === 4 &&
-          buildSkillBranch("power", 0).filter(node => !node.comingSoon).length === 12 &&
-          buildSkillBranch("abundance", 0).filter(node => !node.comingSoon).length === 8,
+          buildSkillBranch("power", 0).filter(node => !node.comingSoon).length === 25 &&
+          buildSkillBranch("endurance", 0).filter(node => !node.comingSoon).length === 12 &&
+          buildSkillBranch("abundance", 0).filter(node => !node.comingSoon).length === 14,
           "The skill tree exposes four branches with the functional node sequences.");
         for (const branch of SKILL_BRANCHES) {
           const nodes = buildSkillBranch(branch.id, 0);
           const gateway = nodes.find(node => node.prerequisites.length === 0).id;
           assert(new Set(nodes.filter(node => node.prerequisites.includes(gateway)).map(node => node.pathIndex)).size ===
-            (branch.id === "power" || branch.id === "fortune" ? 5 : 4),
+            (branch.id === "power" ? 8 : branch.id === "fortune" || branch.id === "abundance" ? 5 : 4),
             `${branch.name} splits into independent paths immediately after its gateway.`);
         }
         const damagePath = buildSkillBranch("power", 8);
-        assert(damagePath.filter(node => !node.comingSoon).length === 15 &&
+        assert(damagePath.filter(node => node.path === "damage").length === 10 &&
           damagePath.filter(node => node.comingSoon && node.step === 0)
             .every(node => node.prerequisites.includes("power-level-1")),
           "Existing levels beyond the initial path generate additional nodes without losing future placeholders.");
-        assert(damagePath.filter(node => !node.comingSoon).slice(0, 5).map(node => node.cost).join(",") === "2,3,5,7,10",
+        assert(damagePath.filter(node => node.path === "damage").slice(0, 10).map(node => node.cost).join(",") ===
+          "2,3,5,7,10,17,28,46,76,124",
           "Skill node costs preserve the existing upgrade formula.");
+        assert(upgradeCost("endurance", 11) === 450 &&
+          new BreakfinityGame(newProgress()).runDuration === 60,
+          "Endurance costs are configurable and the base run starts at 60 seconds.");
+        const maxEndurance = newProgress();
+        maxEndurance.levels.endurance = 12;
+        assert(new BreakfinityGame(maxEndurance).runDuration === 120 &&
+          buildSkillBranch("endurance", 12).filter(node => node.path === "duration").length === 12,
+          "Endurance stops at 120 seconds and exposes only twelve duration nodes.");
         assert(ADDITIONAL_STARTING_BRICK_COSTS.join(",") === "7,12,18" &&
           [1, 2, 3, 4, 5].map(level => brickProductionInterval(level)).join(",") === "10,9,8,7,6",
           "New Abundance nodes use their own fixed costs and production intervals.");
@@ -101,6 +113,12 @@
           "Permanent Score Multiplier nodes use fixed costs and additive 0.2x steps.");
         assert(ELEMENTAL_ABILITIES.map(ability => ability.cost).join(",") === "100,125,175,250" &&
           POWER_UP_BALANCE.dropChance === 0.1 && POWER_UP_BALANCE.lightning.duration === 15 &&
+          POWER_UP_BALANCE.fallSpeed === 164 &&
+          POWER_UP_BALANCE.lightning.damagePercent.join(",") === "0.5,0.75,1" &&
+          POWER_UP_BALANCE.lightning.targetCount.join(",") === "1,2,3" &&
+          POWER_UP_BALANCE.flame.damagePerSecond.join(",") === "1,2,4" &&
+          POWER_UP_BALANCE.explosion.radius.join(",") === "48,72,96" &&
+          POWER_UP_BALANCE.molten.damageBonus.join(",") === "0.25,0.4,0.6" &&
           POWER_UP_BALANCE.flame.burnDuration === 5 && POWER_UP_BALANCE.molten.duration === 10,
           "Elemental node costs and balance values are centralized.");
         assert(unlockedAbilities(["power-level-1", "power-flame"]).map(ability => ability.id).join(",") === "flame",
@@ -109,6 +127,11 @@
           comboScoreMultiplier(1, 3) === 2 && comboScoreMultiplier(2, 4) === 4 &&
           comboScoreMultiplier(3, 4) === 8 && comboScoreMultiplier(3, 5) === 12,
           "Combo Fortune tiers preserve the configured score sequences and caps.");
+        assert(BRICK_REPLACEMENT_COSTS.join(",") === "9,16,26" &&
+          BRICK_MULTIPLICATION_COSTS.join(",") === "14,24,40" &&
+          brickReplacementChance(["abundance-replacement-3"]) === 0.3 &&
+          brickMultiplicationChance(["abundance-multiplication-3"]) === 0.15,
+          "Replacement and multiplication costs and capped chances are configurable.");
         assert(buildSkillBranch("abundance", 1)
           .find(node => node.id === "abundance-starting-1").updatesLevel === false,
           "Additional Starting Bricks never changes the Brick Production level.");
@@ -122,7 +145,7 @@
         }) });
         const extendedPower = buildSkillBranch("power", extendedLegacy.levels.power);
         assert(extendedLegacy.purchasedNodeIds.filter(id => id.startsWith("power-level-")).length === 7 &&
-          extendedPower.filter(node => node.updatesLevel).length === 7,
+          extendedPower.filter(node => node.updatesLevel).length === 10,
           "Legacy levels beyond the initial path preserve effects and generate matching owned nodes.");
         const ricochetSave = newProgress();
         ricochetSave.levels.power = 1;
@@ -152,6 +175,25 @@
         assert(productionGame.bricks.length === 6, "Brick Production II does not spawn before nine seconds.");
         productionGame.update(0, 0.01);
         assert(productionGame.bricks.length === 7, "Brick Production II spawns at its reduced nine-second interval.");
+        const spawningProgress = newProgress();
+        spawningProgress.levels.abundance = 1;
+        spawningProgress.purchasedNodeIds.push(
+          "abundance-level-1", "abundance-replacement-3", "abundance-multiplication-3"
+        );
+        const spawningGame = new BreakfinityGame(spawningProgress);
+        const replacementRandom = frame.contentWindow.Math.random;
+        frame.contentWindow.Math.random = () => 0;
+        spawningGame.destroyBrick(spawningGame.bricks[0]);
+        assert(spawningGame.bricks.length === 5 && spawningGame.pendingBrickSpawns === 3,
+          "Replacement III and Multiplication III queue one plus two bricks without recursion.");
+        spawningGame.update(0, 0);
+        assert(spawningGame.bricks.length === 8 && spawningGame.pendingBrickSpawns === 0,
+          "Queued replacements flush once at the update boundary.");
+        frame.contentWindow.Math.random = replacementRandom;
+        while (spawningGame.bricks.length < 30) spawningGame.addBrick();
+        spawningGame.pendingBrickSpawns = 3;
+        spawningGame.update(0, 0);
+        assert(spawningGame.bricks.length === 30, "Replacement spawning respects the 30-brick capacity.");
         assert(new Set(productionGame.bricks.map(brick => brick.y)).size > 1 &&
           productionGame.bricks.every(brick => brick.y + 20 <= 217) &&
           productionGame.bricks.every((brick, index, all) => all.every((other, otherIndex) =>
@@ -422,8 +464,8 @@
           elementalGame.damage === beforeExplosion + 4.5 && explosionTarget.health === 98.5,
           "Explosion damages nearby bricks with half direct damage once.");
         const elementalSave = loadProgress({ getItem: () => JSON.stringify(elementalProgress) });
-        assert(elementalSave.purchasedNodeIds.includes("power-molten") &&
-          elementalSave.purchasedNodeIds.filter(id => /^power-(lightning|flame|explosion|molten)$/.test(id)).length === 4,
+        assert(elementalSave.purchasedNodeIds.includes("power-molten-1") &&
+          elementalSave.purchasedNodeIds.filter(id => /^power-(lightning|flame|explosion|molten)-1$/.test(id)).length === 4,
           "All elemental unlock nodes persist after reload.");
         elementalGame.activateAbility("molten");
         const moltenTarget = elementalGame.bricks[0];
@@ -452,6 +494,35 @@
         elementalGame.abilityRemaining = 0.01;
         elementalGame.updateEffects(0.02);
         assert(elementalGame.activeAbility === null, "Temporary abilities expire on gameplay time.");
+        const upgradedElementalProgress = newProgress();
+        upgradedElementalProgress.levels.power = 1;
+        upgradedElementalProgress.purchasedNodeIds.push(
+          "power-level-1", "power-lightning-3", "power-flame-3",
+          "power-explosion-3", "power-molten-3"
+        );
+        const upgradedElemental = loadProgress({ getItem: () => JSON.stringify(upgradedElementalProgress) });
+        const upgradedGame = new BreakfinityGame(upgradedElemental);
+        assert(upgradedGame.runElementalLevels.lightning === 3 &&
+          upgradedGame.runElementalLevels.flame === 3 &&
+          upgradedGame.runElementalLevels.explosion === 3 &&
+          upgradedGame.runElementalLevels.molten === 3,
+          "Elemental node level three applies the final upgraded balance.");
+        upgradedGame.launch();
+        upgradedGame.activateAbility("lightning");
+        upgradedGame.bricks = upgradedGame.bricks.slice(0, 4);
+        upgradedGame.bricks.forEach(brick => { brick.health = 100; });
+        upgradedGame.registerBrickHit(upgradedGame.bricks[0]);
+        assert(upgradedGame.arcs.length === 3 &&
+          upgradedGame.bricks.slice(1).every(brick => brick.health === 97),
+          "Lightning III strikes three targets for 100% direct collision damage.");
+        upgradedGame.activateAbility("flame");
+        const upgradedFlame = upgradedGame.bricks[0];
+        upgradedFlame.health = 100;
+        upgradedFlame.burnRemaining = 0;
+        upgradedGame.registerBrickHit(upgradedFlame);
+        upgradedGame.updateEffects(1);
+        assert(upgradedFlame.burnRemaining === 4 && upgradedFlame.health === 93,
+          "Flame III burns for four damage per second without changing burn duration.");
         const dropGame = new BreakfinityGame(elementalProgress);
         dropGame.launch();
         const oldRandom = frame.contentWindow.Math.random;
@@ -534,7 +605,7 @@
         assert(stagedGame.ballDamage === 3, "Changed upgrade levels apply when the next run starts.");
         assert(upgradeCost("power", 0) === 2 && upgradeCost("power", 1) === 3 &&
           upgradeCost("endurance", 0) === 3 && upgradeCost("fortune", 0) === 4 &&
-          upgradeCost("abundance", 0) === 5 && upgradeCost("abundance", 4) === 25 &&
+          upgradeCost("abundance", 0) === 5 && upgradeCost("abundance", 4) === 26 &&
           upgradeCost("abundance", 5) === null,
           "Costs scale and Brick Production supports five levels.");
         const mockStorage = { getItem: () => JSON.stringify(savedResult) };
@@ -684,7 +755,7 @@
           doc.querySelector('[data-skill-id="power-level-2"]')
             .getAttribute("aria-label").includes("locked") === false,
           "Ball Damage I unlocks Ricochet Combo I and Ball Damage II independently.");
-        assert(doc.querySelector('[data-skill-id="power-lightning"]')
+        assert(doc.querySelector('[data-skill-id="power-lightning-1"]')
           .getAttribute("aria-label").includes("available") &&
           doc.querySelector("#skill-diagnostics").textContent.includes("power-lightning"),
           "Elemental nodes become available from the Power gateway and appear in diagnostics.");

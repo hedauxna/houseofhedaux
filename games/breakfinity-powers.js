@@ -1,11 +1,11 @@
 export const POWER_UP_BALANCE = Object.freeze({
   dropChance: 0.1,
-  fallSpeed: 82,
+  fallSpeed: 164,
   pickupSize: 16,
-  lightning: Object.freeze({ duration: 15, damagePercent: 0.5, minimumDamage: 1, targetCount: 1 }),
-  flame: Object.freeze({ duration: 15, damagePerSecond: 1, burnDuration: 5 }),
-  explosion: Object.freeze({ duration: 15, damagePercent: 0.5, minimumDamage: 1, radius: 48 }),
-  molten: Object.freeze({ duration: 10, damageBonus: 0.25 })
+  lightning: Object.freeze({ duration: 15, damagePercent: Object.freeze([0.5, 0.75, 1]), minimumDamage: 1, targetCount: Object.freeze([1, 2, 3]) }),
+  flame: Object.freeze({ duration: 15, damagePerSecond: Object.freeze([1, 2, 4]), burnDuration: 5 }),
+  explosion: Object.freeze({ duration: 15, damagePercent: Object.freeze([0.5, 0.75, 1]), minimumDamage: 1, radius: Object.freeze([48, 72, 96]) }),
+  molten: Object.freeze({ duration: 10, damageBonus: Object.freeze([0.25, 0.4, 0.6]) })
 });
 
 export const ELEMENTAL_ABILITIES = Object.freeze([
@@ -23,5 +23,6 @@ export function abilityDefinition(id) {
 
 export function unlockedAbilities(purchasedNodeIds) {
   const owned = new Set(purchasedNodeIds);
-  return ELEMENTAL_ABILITIES.filter(ability => owned.has(ability.nodeId));
+  return ELEMENTAL_ABILITIES.filter(ability =>
+    owned.has(ability.nodeId) || owned.has(`${ability.nodeId}-1`));
 }

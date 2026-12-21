@@ -14,17 +14,19 @@ export const RICOCHET_COSTS = Object.freeze([10, 18, 30]);
 export const SCORE_MULTIPLIER_COSTS = Object.freeze([8, 14, 22, 34, 52]);
 export const SCORE_MULTIPLIER_STEP = 0.2;
 export const COMBO_FORTUNE_COSTS = Object.freeze([10, 18, 30]);
+export const BRICK_REPLACEMENT_COSTS = Object.freeze([9, 16, 26]);
+export const BRICK_MULTIPLICATION_COSTS = Object.freeze([14, 24, 40]);
 
 const PATHS = Object.freeze({
   power: [
-    mainPath("damage", "Ball Damage", 5),
+    mainPath("damage", "Ball Damage", 10),
     ricochetPath(),
     futurePath("critical-chance", "Critical Chance", 5),
     futurePath("critical-damage", "Critical Damage", 5),
-    elementalPath()
+    ...ELEMENTAL_ABILITIES.map(elementalAbilityPath)
   ],
   endurance: [
-    mainPath("duration", "Endurance", 5),
+    mainPath("duration", "Endurance", 12),
     futurePath("paddle-width", "Paddle Width", 3),
     futurePath("ball-recovery", "Ball Recovery", 3),
     futurePath("paddle-assistance", "Paddle Assistance", 3)
@@ -39,7 +41,8 @@ const PATHS = Object.freeze({
   abundance: [
     mainPath("production", "Brick Production", 5),
     additionalStartingBricksPath(),
-    futurePath("brick-multiplication", "Brick Multiplication", 3),
+    brickReplacementPath(),
+    brickMultiplicationPath(),
     futurePath("tier-attraction", "Higher-Tier Attraction", 3)
   ]
 });
@@ -68,8 +71,16 @@ function scoreMultiplierPath() {
   return Object.freeze({ id: "score-multiplier", name: "Score Multiplier", count: 5, functional: true, separate: true });
 }
 
-function elementalPath() {
-  return Object.freeze({ id: "elemental", name: "Elemental Balls", count: ELEMENTAL_ABILITIES.length, functional: true, separate: true, elemental: true });
+function elementalAbilityPath(ability) {
+  return Object.freeze({ id: ability.id, name: ability.name, count: 3, functional: true, separate: true, elemental: true, ability });
+}
+
+function brickReplacementPath() {
+  return Object.freeze({ id: "replacement", name: "Brick Replacement", count: 3, functional: true, separate: true });
+}
+
+function brickMultiplicationPath() {
+  return Object.freeze({ id: "multiplication", name: "Brick Multiplication", count: 3, functional: true, separate: true });
 }
 
 function comboFortunePath() {
@@ -111,6 +122,31 @@ export function additionalStartingBrickCount(purchasedNodeIds) {
 
 export function brickProductionInterval(level) {
   return BRICK_PRODUCTION_INTERVALS[Math.max(0, Math.min(level, BRICK_PRODUCTION_INTERVALS.length) - 1)] ?? 10;
+}
+
+export function elementalAbilityLevel(purchasedNodeIds, abilityId) {
+  const levels = purchasedNodeIds
+    .map(id => {
+      if (id === `power-${abilityId}`) return 1;
+      const match = new RegExp(`^power-${abilityId}-([1-3])$`).exec(id);
+      return match ? Number(match[1]) : 0;
+    })
+    .filter(Boolean);
+  return Math.max(0, ...levels);
+}
+
+export function brickReplacementChance(purchasedNodeIds) {
+  const level = Math.max(0, ...purchasedNodeIds
+    .map(id => /^abundance-replacement-([1-3])$/.exec(id)?.[1] || 0)
+    .map(Number));
+  return [0, 0.1, 0.2, 0.3][level];
+}
+
+export function brickMultiplicationChance(purchasedNodeIds) {
+  const level = Math.max(0, ...purchasedNodeIds
+    .map(id => /^abundance-multiplication-([1-3])$/.exec(id)?.[1] || 0)
+    .map(Number));
+  return [0, 0.05, 0.1, 0.15][level];
 }
 
 export function ricochetLevel(purchasedNodeIds) {
@@ -165,6 +201,13 @@ function mainEffect(branchId, level) {
   }
 }
 
+function elementalEffect(id, level) {
+  if (id === "lightning") return `${[1, 2, 3][level - 1]} target${level > 1 ? "s" : ""} at ${[50, 75, 100][level - 1]}% damage`;
+  if (id === "flame") return `${[1, 2, 4][level - 1]} burn damage per second for 5 seconds`;
+  if (id === "explosion") return `${[50, 75, 100][level - 1]}% splash damage at ${[48, 72, 96][level - 1]} radius`;
+  return `+${[25, 40, 60][level - 1]}% penetration damage`;
+}
+
 function futureDescription(pathName) {
   return `${pathName} gameplay is planned for a future Breakfinity phase.`;
 }
@@ -172,22 +215,21 @@ function futureDescription(pathName) {
 function functionalNode(branchId, pathIndex, level, path, prerequisites) {
   const isMainPath = !path.separate;
   if (path.elemental) {
-    const ability = ELEMENTAL_ABILITIES[level - 1];
+    const ability = path.ability;
     return {
-      id: ability.nodeId,
+      id: level === 1 ? `${ability.nodeId}-1` : `${ability.nodeId}-${level}`,
       branch: branchId,
       path: path.id,
       pathIndex,
       step: level - 1,
       level,
       updatesLevel: false,
-      name: ability.name,
-      description: `Permanently unlock ${ability.name} in the temporary power-up drop pool. Catch a drop to activate it for ${ability.duration} seconds.`,
-      effect: ability.id === "lightning" ? "Chain lightning on brick collisions"
-        : ability.id === "flame" ? "Burn bricks over time"
-          : ability.id === "explosion" ? "Explosive area damage"
-            : "Penetrate bricks with +25% damage",
-      cost: ability.cost,
+      name: `${ability.name} ${roman(level)}`,
+      description: level === 1
+        ? `Permanently unlock ${ability.name} in the temporary power-up drop pool. Catch a drop to activate it for ${ability.duration} seconds.`
+        : `Improve the temporary ${ability.name} effect.`,
+      effect: elementalEffect(ability.id, level),
+      cost: ability.cost + (level - 1) * ability.cost,
       prerequisites,
       comingSoon: false
     };
@@ -198,7 +240,11 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
       ? scoreMultiplierNodeId(level)
       : path.id === "combo-fortune"
         ? comboFortuneNodeId(level)
-    : isMainPath ? functionalNodeId(branchId, level) : additionalStartingBrickNodeId(level);
+        : path.id === "replacement"
+          ? `abundance-replacement-${level}`
+          : path.id === "multiplication"
+            ? `abundance-multiplication-${level}`
+            : isMainPath ? functionalNodeId(branchId, level) : additionalStartingBrickNodeId(level);
   const cost = isMainPath
     ? upgradeCost(branchId, level - 1)
     : path.id === "ricochet"
@@ -207,6 +253,10 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
         ? SCORE_MULTIPLIER_COSTS[level - 1]
         : path.id === "combo-fortune"
           ? COMBO_FORTUNE_COSTS[level - 1]
+          : path.id === "replacement"
+            ? BRICK_REPLACEMENT_COSTS[level - 1]
+            : path.id === "multiplication"
+              ? BRICK_MULTIPLICATION_COSTS[level - 1]
       : ADDITIONAL_STARTING_BRICK_COSTS[level - 1];
   return {
     id,
@@ -225,6 +275,10 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
         ? "Increase the final score multiplier for every run."
         : path.id === "combo-fortune"
           ? "Multiply score earned by consecutive brick hits."
+          : path.id === "replacement"
+            ? "Chance to replace a destroyed brick immediately."
+            : path.id === "multiplication"
+              ? "Chance to create two bricks when one is destroyed."
       : path.separate ? "Increase the weighted starting wall size." : UPGRADES[branchId].description,
     effect: path.id === "ricochet"
       ? `Ricochet damage ${ricochetMultiplier(level, 2)}x on hit 2; maximum ${[5, 8, 12][level - 1]}x`
@@ -232,6 +286,10 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
         ? `Permanent Final Score ${1 + level * SCORE_MULTIPLIER_STEP}x`
         : path.id === "combo-fortune"
           ? `Combo score multiplier, maximum ${[4, 8, 12][level - 1]}x`
+          : path.id === "replacement"
+            ? `${[10, 20, 30][level - 1]}% replacement chance`
+            : path.id === "multiplication"
+              ? `${[5, 10, 15][level - 1]}% chance for two replacements`
       : path.separate ? "+2 Starting Bricks" : mainEffect(branchId, level),
     cost,
     prerequisites,
