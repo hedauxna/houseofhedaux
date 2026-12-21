@@ -33,8 +33,9 @@
         const { BRICK_TIERS, chooseBrickTier, nextBrickTier, spawnDistribution } =
           await frame.contentWindow.Function("url", "return import(url)")(brickUrl);
         const skillUrl = new URL("../games/breakfinity-skills.js", location.href).href;
-        const { ADDITIONAL_STARTING_BRICK_COSTS, RICOCHET_COSTS, SKILL_BRANCHES, additionalStartingBrickCount,
-          brickProductionInterval, buildSkillBranch, purchasedNodeIdsForLevels, ricochetMultiplier } =
+        const { ADDITIONAL_STARTING_BRICK_COSTS, COMBO_FORTUNE_COSTS, RICOCHET_COSTS, SCORE_MULTIPLIER_COSTS,
+          SKILL_BRANCHES, additionalStartingBrickCount, brickProductionInterval, buildSkillBranch,
+          comboScoreMultiplier, permanentScoreMultiplier, purchasedNodeIdsForLevels, ricochetMultiplier } =
           await frame.contentWindow.Function("url", "return import(url)")(skillUrl);
         let game = new BreakfinityGame();
         const hit = brick => {
@@ -43,13 +44,15 @@
         };
         assert(game.bricks.length === 6 && game.bricks.every(brick => brick.health === 5 && brick.maxHealth === 5),
           "The initial wall has 6 red bricks at 5 health.");
-        assert(game.runScore === 0 && game.currentRunNumber === 1 && game.progress.totalScore === 0,
+        assert(game.runScore === 0 && game.baseScore === 0 && game.brickScoreBonus === 0 &&
+          game.currentRunNumber === 1 && game.progress.totalScore === 0,
           "A new save starts with zero run and lifetime score on run one.");
         assert(game.bricks.every(brick => brick.tier === "red") &&
           BRICK_TIERS.map(tier => tier.health).join(",") === "5,10,20,40,80,160,320",
           "Starting bricks remain red and all tier health values are configured centrally.");
         assert(BRICK_TIERS.map(tier => tier.baseCurrency).join(",") === "1,3,8,20,50,125,300" &&
-          BRICK_TIERS.map(tier => tier.unlockScore).join(",") === "0,250,1000,5000,25000,125000,625000",
+          BRICK_TIERS.map(tier => tier.unlockScore).join(",") === "0,250,1000,5000,25000,125000,625000" &&
+          BRICK_TIERS.map(tier => tier.scoreBonus).join(",") === "1,3,8,20,50,125,300",
           "Tier rewards and unlock thresholds match the evolution balance.");
         for (const tier of BRICK_TIERS) {
           const ids = BRICK_TIERS.slice(0, BRICK_TIERS.indexOf(tier) + 1).map(item => item.id);
@@ -70,7 +73,7 @@
           const nodes = buildSkillBranch(branch.id, 0);
           const gateway = nodes.find(node => node.prerequisites.length === 0).id;
           assert(new Set(nodes.filter(node => node.prerequisites.includes(gateway)).map(node => node.pathIndex)).size ===
-            (branch.id === "power" ? 5 : 4),
+            (branch.id === "power" || branch.id === "fortune" ? 5 : 4),
             `${branch.name} splits into independent paths immediately after its gateway.`);
         }
         const damagePath = buildSkillBranch("power", 8);
@@ -88,6 +91,14 @@
           ricochetMultiplier(2, 4) === 4 && ricochetMultiplier(2, 20) === 8 &&
           ricochetMultiplier(3, 4) === 5.5 && ricochetMultiplier(3, 20) === 12,
           "Ricochet node costs and all three multiplier caps are configurable and correct.");
+        assert(SCORE_MULTIPLIER_COSTS.join(",") === "8,14,22,34,52" &&
+          permanentScoreMultiplier(["fortune-score-multiplier-1"]) === 1.2 &&
+          permanentScoreMultiplier(["fortune-score-multiplier-1", "fortune-score-multiplier-2"]) === 1.4,
+          "Permanent Score Multiplier nodes use fixed costs and additive 0.2x steps.");
+        assert(COMBO_FORTUNE_COSTS.join(",") === "10,18,30" &&
+          comboScoreMultiplier(1, 3) === 2 && comboScoreMultiplier(2, 4) === 4 &&
+          comboScoreMultiplier(3, 4) === 8 && comboScoreMultiplier(3, 5) === 12,
+          "Combo Fortune tiers preserve the configured score sequences and caps.");
         assert(buildSkillBranch("abundance", 1)
           .find(node => node.id === "abundance-starting-1").updatesLevel === false,
           "Additional Starting Bricks never changes the Brick Production level.");
@@ -179,7 +190,8 @@
         assert(brick.health === 1 && game.damage === 4 && game.runCurrency === 0, "The second hit leaves one health.");
         hit(brick);
         assert(!game.bricks.includes(brick) && game.damage === 5 && game.runCurrency === 1 &&
-          game.totalCurrency === 1 && game.bricksDestroyed === 1 && game.runScore === 15,
+          game.totalCurrency === 1 && game.bricksDestroyed === 1 && game.runScore === 16 &&
+          game.baseScore === 15 && game.brickScoreBonus === 1,
           "The third hit awards one currency and counts only the remaining health.");
         assert(game.currentCombo === 3 && game.bestCombo === 3 && game.progress.lifetimeBestCombo === 3,
           "Consecutive brick collisions update current, run and lifetime combo.");
@@ -212,8 +224,9 @@
         evolvedGame.bricks = [orange];
         evolvedGame.ball = { x: orange.x + 24, y: orange.y - 7, vx: 0, vy: 270 };
         evolvedGame.update(0.02, 0);
-        assert(evolvedGame.runCurrency === 3.75 && evolvedGame.damage === 1,
-          "Orange awards three base currency and applies Fortune without damage overflow.");
+        assert(evolvedGame.runCurrency === 3.75 && evolvedGame.damage === 1 &&
+          evolvedGame.brickScoreBonus === 3 && evolvedGame.runScore === 14,
+          "Orange awards its tier currency and score bonus without damage overflow.");
         const milestoneProgress = newProgress();
         const milestoneGame = new BreakfinityGame(milestoneProgress);
         milestoneGame.launch();
@@ -272,10 +285,10 @@
         assert(game.state === "playing" && game.timeRemaining > 0, "The run remains active before 60 seconds.");
         game.update(0, 0.02);
         assert(game.state === "complete" && game.timeRemaining === 0, "The run ends at 60 seconds.");
-        assert(game.progress.totalScore === 22 && game.previousTotalScore === 0 &&
-          game.completedRunScore === 22, "The first completed run transfers its full score exactly once.");
+        assert(game.progress.totalScore === 24 && game.previousTotalScore === 0 &&
+          game.completedRunScore === 24, "The first completed run transfers its full score exactly once.");
         game.completeRun();
-        assert(game.progress.totalScore === 22, "Repeated completion cannot duplicate the transfer.");
+        assert(game.progress.totalScore === 24, "Repeated completion cannot duplicate the transfer.");
         const finished = JSON.stringify({ ball: game.ball, bricks: game.bricks, particles: game.particles, damage: game.damage });
         game.movePaddle(0);
         game.launch();
@@ -295,11 +308,11 @@
         hit(nextRunBrick);
         assert(game.runCurrency === 1 && game.totalCurrency === 3, "New earnings accumulate on the retained total.");
         game.update(0, game.timeRemaining);
-        assert(game.progress.totalScore === 33 && game.completedRunScore === 11,
+        assert(game.progress.totalScore === 36 && game.completedRunScore === 12,
           "A later run adds its score to the cumulative total.");
         game.reset();
         assert(game.runCurrency === 0 && game.runScore === 0 && game.totalCurrency === 3 &&
-          game.progress.totalScore === 33,
+          game.progress.totalScore === 36,
           "New runs reset Run Score while preserving currency and Total Score.");
         const countedProgress = newProgress();
         const countedGame = new BreakfinityGame(countedProgress, () => true);
@@ -341,6 +354,28 @@
         assert(ricochetGame.damage === 21 && ricochetGame.runScore === 21 &&
           ricochetGame.runCurrency === 0,
           "Modified damage contributes to Run Score once and never changes currency.");
+        const scoreProgress = newProgress();
+        scoreProgress.levels.fortune = 1;
+        scoreProgress.purchasedNodeIds.push(
+          "fortune-level-1", "fortune-score-multiplier-1",
+          "fortune-combo-fortune-1"
+        );
+        const scoreGame = new BreakfinityGame(scoreProgress);
+        scoreGame.launch();
+        scoreGame.bricks[0].health = 100;
+        scoreGame.registerBrickHit(scoreGame.bricks[0]);
+        scoreGame.registerBrickHit(scoreGame.bricks[0]);
+        scoreGame.bricks[0].health = 1;
+        scoreGame.registerBrickHit(scoreGame.bricks[0]);
+        scoreGame.destroyBrick(scoreGame.bricks[0]);
+        assert(scoreGame.damage === 5 && scoreGame.baseScore === 15 &&
+          scoreGame.brickScoreBonus === 1 && scoreGame.comboScoreBonus === 2 &&
+          scoreGame.scoreSubtotal === 18 && scoreGame.scoreMultiplier === 1.2 &&
+          scoreGame.runScore === 21.6 && scoreGame.runCurrency === 1.25,
+          "Combo Fortune and score multiplier affect score only, after base and brick bonuses.");
+        scoreGame.update(0, scoreGame.runDuration);
+        assert(scoreGame.progress.totalScore === 21.6 && scoreGame.completedRunScore === 21.6,
+          "Brick Evolution receives the Final Run Score exactly once.");
         ricochetGame.ball = { x: 180, y: 575, vx: 0, vy: 270 };
         ricochetGame.update(0.05, 0);
         assert(ricochetGame.currentCombo === 0, "Paddle contact resets the ricochet combo.");
@@ -348,6 +383,15 @@
         assert(ricochetMigration.purchasedNodeIds.includes("power-ricochet-1") &&
           ricochetMigration.lifetimeBestCombo === 4,
           "Ricochet node ownership and lifetime combo persist after reload.");
+        const scoreMigrationProgress = newProgress();
+        scoreMigrationProgress.levels.fortune = 1;
+        scoreMigrationProgress.purchasedNodeIds.push(
+          "fortune-level-1", "fortune-score-multiplier-1", "fortune-combo-fortune-1"
+        );
+        const restoredScoreNodes = loadProgress({ getItem: () => JSON.stringify(scoreMigrationProgress) });
+        assert(restoredScoreNodes.purchasedNodeIds.includes("fortune-score-multiplier-1") &&
+          restoredScoreNodes.purchasedNodeIds.includes("fortune-combo-fortune-1"),
+          "Permanent score and Combo Fortune node ownership persists after reload.");
         game.update(0, 9.9);
         assert(game.bricks.length === 5, "Abundance does not spawn early.");
         game.update(0, 0.1);
@@ -435,6 +479,7 @@
         BreakfinityGame.prototype.update = function () {
           this.launch();
           const target = this.bricks[0];
+          this.bricks = [target];
           for (let index = 0; index < 3; index++) {
             this.ball = { x: target.x + 24, y: target.y - 7, vx: 0, vy: 270 };
             originalUpdate.call(this, 0.02, 0);
@@ -442,7 +487,7 @@
           BreakfinityGame.prototype.update = originalUpdate;
         };
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
-        assert(doc.querySelector("#score").textContent === "15" && doc.querySelector("#damage").textContent === "5" &&
+        assert(doc.querySelector("#score").textContent === "16" && doc.querySelector("#damage").textContent === "5" &&
           doc.querySelector("#currency").textContent === "1", "The HUD reflects a destroyed brick without excess damage.");
         BreakfinityGame.prototype.update = function () {
           originalUpdate.call(this, 0, this.timeRemaining);
@@ -451,21 +496,29 @@
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
         assert(doc.querySelector("#total-score-previous").textContent === "0",
           "Total Score transfer displays the previous value.");
-        await waitUntil(() => doc.querySelector("#total-score-value").textContent === "15" &&
+        assert(doc.querySelector("#total-score-run").textContent === "16",
+          "Total Score transfer displays the completed Final Run Score.");
+        await waitUntil(() => doc.querySelector("#total-score-value").textContent === "16" &&
           !doc.querySelector("#next-run").disabled);
-        assert(doc.querySelector("#total-score-value").textContent === "15" &&
+        assert(doc.querySelector("#total-score-value").textContent === "16" &&
           !doc.querySelector("#next-run").disabled,
           "The animated transfer finishes exactly at the saved Total Score.");
-        assert(doc.querySelector("#message-title").textContent === "RUN COMPLETE" &&
+        assert(doc.querySelector("#message-title").textContent.includes("RUN COMPLETE") &&
+          doc.querySelector("#message-title").textContent.includes("NEW PERSONAL BEST") &&
           !doc.querySelector("#run-summary").hidden && doc.querySelector("#time-remaining").textContent === "0:00" &&
-          doc.querySelector("#summary-score").textContent === "15" && doc.querySelector("#summary-damage").textContent === "5" &&
+          doc.querySelector("#summary-score").textContent === "16" && doc.querySelector("#summary-damage").textContent === "5" &&
+          doc.querySelector("#summary-base-score").textContent === "15" &&
+          doc.querySelector("#summary-brick-bonus").textContent === "+1" &&
+          doc.querySelector("#summary-combo-bonus").textContent === "+0" &&
+          doc.querySelector("#summary-score-multiplier").textContent === "x1" &&
+          doc.querySelector("#summary-final-score").textContent === "16" &&
           doc.querySelector("#summary-bricks").textContent === "1" && doc.querySelector("#summary-currency").textContent === "1" &&
           doc.querySelector("#summary-combo").textContent === "3" &&
           doc.querySelector("#summary-duration").textContent === "1:00" &&
           doc.querySelectorAll("#tier-tracker .tier-chip").length === 7 &&
           doc.querySelector("#highest-tier").textContent === "Highest: Red" &&
           doc.querySelector("#evolution-target").textContent.includes("ORANGE") &&
-          doc.querySelector("#personal-best").textContent === "Best: 15" &&
+          doc.querySelector("#personal-best").textContent === "Best: 16" &&
           doc.querySelector(".evolution-progress").getAttribute("aria-valuenow") === "6",
           "The summary displays results and brick evolution progress.");
         const developerMenu = doc.querySelector(".developer-menu");
@@ -473,7 +526,8 @@
         developerMenu.dispatchEvent(new frame.contentWindow.Event("toggle"));
         assert(doc.querySelector("#evolution-diagnostics").textContent.includes("Red: 100%") &&
           doc.querySelector("#evolution-diagnostics").textContent.includes("Orange at 250") &&
-          doc.querySelector("#evolution-diagnostics").textContent.includes("Total score: 15"),
+          doc.querySelector("#evolution-diagnostics").textContent.includes("Total score: 16") &&
+          doc.querySelector("#evolution-diagnostics").textContent.includes("Brick bonuses: 1"),
           "Developer diagnostics show active spawn probabilities and the next threshold.");
         assert(doc.querySelector("#skill-diagnostics").textContent.includes("Migration: VALID") &&
           doc.querySelector("#skill-diagnostics").textContent.includes("power-level-1"),
@@ -502,16 +556,16 @@
           BreakfinityGame.prototype.update = originalUpdate;
         };
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
-        await waitUntil(() => doc.querySelector("#total-score-value").textContent === "26" &&
+        await waitUntil(() => doc.querySelector("#total-score-value").textContent === "28" &&
           !doc.querySelector("#open-upgrades").disabled);
-        assert(doc.querySelector("#total-score-previous").textContent === "15" &&
-          doc.querySelector("#total-score-value").textContent === "26" &&
-          doc.querySelector("#evolution-target").textContent.includes("26 / 250"),
+        assert(doc.querySelector("#total-score-previous").textContent === "16" &&
+          doc.querySelector("#total-score-value").textContent === "28" &&
+          doc.querySelector("#evolution-target").textContent.includes("28 / 250"),
           "A later run adds to Total Score and evolution progress, not Run Score.");
         doc.querySelector("#open-upgrades").click();
         assert(doc.querySelectorAll(".skill-tab").length === 4 &&
           doc.querySelectorAll(".skill-node").length > 5 &&
-          doc.querySelector("#tree-total-score").textContent === "26",
+          doc.querySelector("#tree-total-score").textContent === "28",
           "The replacement interface shows four branch tabs and a connected node network.");
         doc.querySelector('[data-skill-id="power-level-2"]').click();
         assert(doc.querySelector("#skill-status").textContent === "LOCKED" &&
@@ -534,6 +588,16 @@
           doc.querySelector('[data-skill-id="power-level-2"]')
             .getAttribute("aria-label").includes("locked") === false,
           "Ball Damage I unlocks Ricochet Combo I and Ball Damage II independently.");
+        doc.querySelector(".skill-tab:nth-child(3)").click();
+        doc.querySelector('[data-skill-id="fortune-score-multiplier-1"]').click();
+        assert(doc.querySelector("#skill-status").textContent === "LOCKED" &&
+          doc.querySelector("#skill-prerequisites").textContent.includes("Fortune I"),
+          "Score Multiplier remains gated behind Fortune I.");
+        doc.querySelector('[data-skill-id="fortune-combo-fortune-1"]').click();
+        assert(doc.querySelector("#skill-status").textContent === "LOCKED" &&
+          doc.querySelector("#skill-effect").textContent.includes("4x"),
+          "Combo Fortune has a visible score-only effect and prerequisite.");
+        doc.querySelector(".skill-tab:nth-child(1)").click();
         const reloadedPurchase = loadProgress({ getItem: () => JSON.stringify(purchased) });
         assert(reloadedPurchase.levels.power === 1 &&
           reloadedPurchase.purchasedNodeIds.join(",") === "power-level-1",
@@ -542,15 +606,14 @@
         assert(doc.querySelector("#skill-status").textContent === "COMING SOON" &&
           doc.querySelector("#skill-purchase").disabled,
           "Future abilities remain inspectable but cannot be purchased.");
-        assert(purchased.totalScore === 26, "Currency spending does not reduce Total Score.");
+        assert(purchased.totalScore === 28, "Currency spending does not reduce Total Score.");
         doc.querySelector("#close-upgrades").click();
         doc.querySelector("#next-run").click();
         BreakfinityGame.prototype.update = function () {
           this.launch();
           const target = this.bricks[0];
-          this.bricks = [target];
-          this.ball = { x: target.x + 24, y: target.y - 7, vx: 0, vy: 270 };
-          originalUpdate.call(this, 0.02, 0);
+          target.health = 100;
+          this.registerBrickHit(target);
           BreakfinityGame.prototype.update = originalUpdate;
         };
         await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => frame.contentWindow.requestAnimationFrame(resolve)));
@@ -575,7 +638,7 @@
           "Crossing a Total Score threshold displays the brick reveal after the transfer animation.");
         const unlockedState = JSON.parse(frame.contentWindow.localStorage.getItem("breakfinity.test.v1"));
         assert(unlockedState.unlockedBrickTiers.join(",") === "red,orange" &&
-          unlockedState.bestRunScore === 255 && unlockedState.totalScore === 281,
+          unlockedState.bestRunScore === 256 && unlockedState.totalScore === 284,
           "Brick unlocks, Total Score and personal best persist before the visual reveal.");
         const beforeEvolutionReset = unlockedState;
         const oldConfirm = frame.contentWindow.confirm;

@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
-import { SKILL_BRANCHES, additionalStartingBrickCount, brickProductionInterval, buildSkillBranch, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
+import { SKILL_BRANCHES, additionalStartingBrickCount, brickProductionInterval, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, permanentScoreMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
 
 const WIDTH = 360;
 const HEIGHT = 620;
@@ -45,18 +45,26 @@ export class BreakfinityGame {
 
   get totalCurrency() { return this.progress.currencyUnits / CURRENCY_SCALE; }
   get runCurrency() { return this.runCurrencyUnits / CURRENCY_SCALE; }
-  get runScore() { return this.damage + this.bricksDestroyed * BREAKFINITY_CONFIG.brickDestroyScore; }
+  get baseScore() { return this.damage + this.bricksDestroyed * BREAKFINITY_CONFIG.brickDestroyScore; }
+  get scoreSubtotal() { return this.baseScore + this.brickScoreBonus + this.comboScoreBonus; }
+  get scoreMultiplier() { return this.runScoreMultiplier; }
+  get runScore() { return Number((this.scoreSubtotal * this.scoreMultiplier).toFixed(4)); }
 
   reset() {
     this.runLevels = { ...this.progress.levels };
     this.ballDamage = BALL_DAMAGE + this.runLevels.power;
     this.runDuration = BREAKFINITY_CONFIG.runDuration + 5 * this.runLevels.endurance;
+    this.runScoreMultiplier = permanentScoreMultiplier(this.progress.purchasedNodeIds);
+    this.runRicochetLevel = ricochetLevel(this.progress.purchasedNodeIds);
+    this.runComboFortuneLevel = comboFortuneLevel(this.progress.purchasedNodeIds);
     this.paddleX = (WIDTH - PADDLE_WIDTH) / 2;
     this.bricks = [];
     this.particles = [];
     this.damage = 0;
     this.runCurrencyUnits = 0;
     this.bricksDestroyed = 0;
+    this.brickScoreBonus = 0;
+    this.comboScoreBonus = 0;
     this.currentCombo = 0;
     this.bestCombo = 0;
     this.lastHitMultiplier = 1;
@@ -71,6 +79,7 @@ export class BreakfinityGame {
     this.scoreTransferred = false;
     this.previousTotalScore = this.progress.totalScore;
     this.completedRunScore = 0;
+    this.isPersonalBest = false;
     this.parkBall();
     const startingBrickCount = Math.min(
       BREAKFINITY_CONFIG.maxActiveBricks,
@@ -119,6 +128,7 @@ export class BreakfinityGame {
       maxHealth: definition.health,
       health: definition.health,
       currencyReward: definition.baseCurrency,
+      scoreBonus: definition.scoreBonus,
       spawnAge: animate ? 0 : SPAWN_ANIMATION
     });
     return true;
@@ -132,6 +142,7 @@ export class BreakfinityGame {
   destroyBrick(brick) {
     this.bricks.splice(this.bricks.indexOf(brick), 1);
     this.bricksDestroyed++;
+    this.brickScoreBonus += brick.scoreBonus;
     const earned = brick.currencyReward * (CURRENCY_SCALE + this.runLevels.fortune);
     this.runCurrencyUnits += earned;
     this.progress.currencyUnits += earned;
@@ -162,13 +173,15 @@ export class BreakfinityGame {
       this.progress = { ...this.progress, lifetimeBestCombo: this.currentCombo };
       this.persist(this.progress);
     }
-    this.lastHitMultiplier = ricochetMultiplier(
-      ricochetLevel(this.progress.purchasedNodeIds),
-      this.currentCombo
-    );
+    this.lastHitMultiplier = ricochetMultiplier(this.runRicochetLevel, this.currentCombo);
     const damage = Math.min(this.ballDamage * this.lastHitMultiplier, brick.health);
     brick.health -= damage;
     this.damage += damage;
+    const comboMultiplier = comboScoreMultiplier(
+      this.runComboFortuneLevel,
+      this.currentCombo
+    );
+    this.comboScoreBonus += damage * (comboMultiplier - 1);
     this.floatingFeedback.push({
       x: brick.x + BRICK_WIDTH / 2,
       y: brick.y,
@@ -185,6 +198,7 @@ export class BreakfinityGame {
     this.scoreTransferred = true;
     this.previousTotalScore = this.progress.totalScore;
     this.completedRunScore = this.runScore;
+    this.isPersonalBest = this.completedRunScore > this.progress.bestRunScore;
     const totalScore = this.previousTotalScore + this.completedRunScore;
     const unlocked = newlyUnlockedTiers(totalScore, this.progress.unlockedBrickTiers);
     this.progress = {
@@ -635,7 +649,8 @@ function mount() {
     const expectedIds = [
       ...purchasedNodeIdsForLevels(game.progress.levels),
       ...game.progress.purchasedNodeIds.filter(id =>
-        /^(abundance-starting|power-ricochet)-[1-3]$/.test(id))
+        /^(abundance-starting|power-ricochet|fortune-combo-fortune)-[1-3]$/.test(id) ||
+        /^fortune-score-multiplier-[1-5]$/.test(id))
     ];
     const ownershipMatches = expectedIds.length === game.progress.purchasedNodeIds.length &&
       expectedIds.every(id => game.progress.purchasedNodeIds.includes(id));
@@ -744,7 +759,15 @@ function mount() {
       ...spawnDistribution(unlocked).map(entry => `  ${brickTier(entry.id).name}: ${entry.weight}%`),
       `Total score: ${game.progress.totalScore}`,
       `Personal best: ${game.progress.bestRunScore}`,
-      `Lifetime best combo: ${game.progress.lifetimeBestCombo}`
+      `Lifetime best combo: ${game.progress.lifetimeBestCombo}`,
+      "Scoring validation:",
+      `  Damage: ${game.damage}`,
+      `  Base score: ${game.baseScore}`,
+      `  Brick bonuses: ${game.brickScoreBonus}`,
+      `  Combo bonuses: ${game.comboScoreBonus}`,
+      `  Permanent multiplier: x${game.scoreMultiplier}`,
+      `  Final run score: ${game.runScore}`,
+      `  Saved total score: ${game.progress.totalScore}`
     ].join("\n");
   }
 
@@ -949,9 +972,20 @@ function mount() {
         unlockNotice.hidden = true;
         unlockNotificationActive = false;
         document.querySelector("#summary-score").textContent = game.runScore;
+        document.querySelector("#total-score-run").textContent = game.runScore;
         document.querySelector("#summary-damage").textContent = game.damage;
         document.querySelector("#summary-bricks").textContent = game.bricksDestroyed;
         document.querySelector("#summary-combo").textContent = game.bestCombo;
+        document.querySelector("#summary-base-score").textContent = game.baseScore;
+        document.querySelector("#summary-brick-bonus").textContent = `+${game.brickScoreBonus}`;
+        document.querySelector("#summary-combo-bonus").textContent = `+${game.comboScoreBonus}`;
+        document.querySelector("#summary-score-multiplier").textContent = `x${game.scoreMultiplier}`;
+        document.querySelector("#summary-final-score").textContent = game.runScore;
+        if (game.isPersonalBest) {
+          const badge = document.createElement("small");
+          badge.textContent = "NEW PERSONAL BEST";
+          title.append(badge);
+        }
         document.querySelector("#summary-currency").textContent = displayCurrency(game.runCurrencyUnits);
         document.querySelector("#summary-duration").textContent = formatTime(game.runDuration);
         refreshEvolutionSummary(true);

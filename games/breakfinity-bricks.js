@@ -1,11 +1,11 @@
 export const BRICK_TIERS = Object.freeze([
-  tier("red", "Red", 5, 0, 1, "#b92f40", "#8e2635", "#6e1d2b", "#ed6970", "#ffb5a7"),
-  tier("orange", "Orange", 10, 250, 3, "#d96d22", "#a94d17", "#813711", "#ffc17b", "#fff0cf"),
-  tier("yellow", "Yellow", 20, 1000, 8, "#c89e18", "#947512", "#6f570d", "#ffe477", "#fffce0"),
-  tier("green", "Green", 40, 5000, 20, "#258b59", "#1b673f", "#12482d", "#84e6b0", "#e4fff0"),
-  tier("blue", "Blue", 80, 25000, 50, "#2878c8", "#1d588f", "#143e66", "#8dd4ff", "#e7f8ff"),
-  tier("purple", "Purple", 160, 125000, 125, "#7548bd", "#57368d", "#3e2765", "#c9a5ff", "#f7eaff"),
-  tier("gold", "Gold", 320, 625000, 300, "#d0a72c", "#9c7b1c", "#725812", "#ffe78b", "#fffbe0")
+  tier("red", "Red", 5, 0, 1, 1, "#b92f40", "#8e2635", "#6e1d2b", "#ed6970", "#ffb5a7"),
+  tier("orange", "Orange", 10, 250, 3, 3, "#d96d22", "#a94d17", "#813711", "#ffc17b", "#fff0cf"),
+  tier("yellow", "Yellow", 20, 1000, 8, 8, "#c89e18", "#947512", "#6f570d", "#ffe477", "#fffce0"),
+  tier("green", "Green", 40, 5000, 20, 20, "#258b59", "#1b673f", "#12482d", "#84e6b0", "#e4fff0"),
+  tier("blue", "Blue", 80, 25000, 50, 50, "#2878c8", "#1d588f", "#143e66", "#8dd4ff", "#e7f8ff"),
+  tier("purple", "Purple", 160, 125000, 125, 125, "#7548bd", "#57368d", "#3e2765", "#c9a5ff", "#f7eaff"),
+  tier("gold", "Gold", 320, 625000, 300, 300, "#d0a72c", "#9c7b1c", "#725812", "#ffe78b", "#fffbe0")
 ]);
 
 export const SPAWN_DISTRIBUTIONS = Object.freeze({
@@ -18,8 +18,8 @@ export const SPAWN_DISTRIBUTIONS = Object.freeze({
   gold: weights({ red: 38, orange: 21, yellow: 16, green: 11, blue: 7, purple: 5, gold: 2 })
 });
 
-function tier(id, name, health, unlockScore, baseCurrency, color, damaged, critical, highlight, crack) {
-  return Object.freeze({ id, name, health, unlockScore, baseCurrency, color, damaged, critical, highlight, crack });
+function tier(id, name, health, unlockScore, baseCurrency, scoreBonus, color, damaged, critical, highlight, crack) {
+  return Object.freeze({ id, name, health, unlockScore, baseCurrency, scoreBonus, color, damaged, critical, highlight, crack });
 }
 
 function weights(entries) {

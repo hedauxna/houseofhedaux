@@ -82,15 +82,22 @@ canvas { display: block; width: 100%; height: 100%; }
 .message { position: absolute; top: 56%; left: 50%; width: 100%; transform: translate(-50%, -50%); text-align: center; pointer-events: none; text-shadow: 0 2px 12px #000; }
 .message[hidden], [hidden] { display: none !important; }
 .message strong { display: block; color: #f7dd9f; font-size: clamp(14px, 2.4vh, 20px); letter-spacing: .16em; }
+.message strong small { display: block; margin-top: 3px; color: #8fe0b4; font-size: .45em; letter-spacing: .12em; text-shadow: 0 0 8px #4fcb8566; }
 .message span { display: block; margin-top: 6px; color: #a6bdd1; font-size: clamp(8px, 1.3vh, 10px); letter-spacing: .13em; }
-.message-complete { top: 50%; width: min(94%, 300px); padding: clamp(7px, 1.4vh, 12px); border: 1px solid #49647b; border-radius: 10px; background: #091a2cf2; box-shadow: 0 8px 30px #000a; }
+.message-complete { top: 50%; width: min(94%, 300px); max-height: 92%; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; pointer-events: auto; padding: clamp(7px, 1.4vh, 12px); border: 1px solid #49647b; border-radius: 10px; background: #091a2cf2; box-shadow: 0 8px 30px #000a; }
 #run-summary dl { margin: 7px 0; }
 #run-summary dl div { display: flex; justify-content: space-between; gap: 8px; padding: clamp(3px, .55vh, 5px) 0; border-bottom: 1px solid #284158; font-size: clamp(10px, 1.5vh, 12px); }
 #run-summary dt { color: #aec1d2; text-align: left; }
 #run-summary dd { margin: 0; color: #f1d38c; font-weight: 700; }
+.score-breakdown-label dt, .score-breakdown-label dd { font-size: .9em; }
+.score-breakdown-label dd { color: #84d4ed; }
+.final-run-score { background: #20354a; color: #f7dd9f; }
+.final-run-score dt { color: #f7dd9f; font-weight: 800; letter-spacing: .06em; }
+.final-run-score dd { color: #fff0bd; font-size: 1.25em; }
 .total-score-transfer { display: inline-flex; align-items: center; gap: 5px; }
 .total-score-transfer > span:first-child { color: #829bb0; font-weight: 600; }
 .total-score-transfer > span:nth-child(2) { color: #7292a9; }
+.total-score-transfer em { color: #8fd8ff; font-style: normal; font-size: .9em; }
 .total-score-transfer strong { color: #f1d38c; }
 .total-score-transfer strong.score-transferring { text-shadow: 0 0 9px #f1d38c80; }
 .message button, #upgrades-screen button, .storage-notice button { pointer-events: auto; padding: 7px 9px; border: 1px solid #ad8c4c; border-radius: 6px; background: #342d21; color: #f8df9f; cursor: pointer; font: inherit; font-size: 10px; font-weight: 700; letter-spacing: .05em; }

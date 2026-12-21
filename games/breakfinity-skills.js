@@ -10,6 +10,9 @@ export const SKILL_BRANCHES = Object.freeze([
 export const ADDITIONAL_STARTING_BRICK_COSTS = Object.freeze([7, 12, 18]);
 export const BRICK_PRODUCTION_INTERVALS = Object.freeze([10, 9, 8, 7, 6]);
 export const RICOCHET_COSTS = Object.freeze([10, 18, 30]);
+export const SCORE_MULTIPLIER_COSTS = Object.freeze([8, 14, 22, 34, 52]);
+export const SCORE_MULTIPLIER_STEP = 0.2;
+export const COMBO_FORTUNE_COSTS = Object.freeze([10, 18, 30]);
 
 const PATHS = Object.freeze({
   power: [
@@ -27,7 +30,8 @@ const PATHS = Object.freeze({
   ],
   fortune: [
     mainPath("currency", "Fortune", 5),
-    futurePath("score-multiplier", "Score Multiplier", 5),
+    scoreMultiplierPath(),
+    comboFortunePath(),
     futurePath("bonus-currency", "Bonus Currency Drops", 3),
     futurePath("power-drop", "Power-up Drop Chance", 3)
   ],
@@ -57,6 +61,14 @@ function additionalStartingBricksPath() {
 
 function ricochetPath() {
   return Object.freeze({ id: "ricochet", name: "Ricochet Combo", count: 3, functional: true, separate: true });
+}
+
+function scoreMultiplierPath() {
+  return Object.freeze({ id: "score-multiplier", name: "Score Multiplier", count: 5, functional: true, separate: true });
+}
+
+function comboFortunePath() {
+  return Object.freeze({ id: "combo-fortune", name: "Combo Fortune", count: 3, functional: true, separate: true });
 }
 
 function roman(value) {
@@ -111,6 +123,33 @@ export function ricochetNodeId(level) {
   return `power-ricochet-${level}`;
 }
 
+export function scoreMultiplierNodeId(level) {
+  return `fortune-score-multiplier-${level}`;
+}
+
+export function comboFortuneNodeId(level) {
+  return `fortune-combo-fortune-${level}`;
+}
+
+export function scoreMultiplierLevel(purchasedNodeIds) {
+  return purchasedNodeIds.filter(id => /^fortune-score-multiplier-[1-5]$/.test(id)).length;
+}
+
+export function permanentScoreMultiplier(purchasedNodeIds) {
+  return 1 + scoreMultiplierLevel(purchasedNodeIds) * SCORE_MULTIPLIER_STEP;
+}
+
+export function comboFortuneLevel(purchasedNodeIds) {
+  return purchasedNodeIds.filter(id => /^fortune-combo-fortune-[1-3]$/.test(id)).length;
+}
+
+export function comboScoreMultiplier(level, combo) {
+  if (!level || combo <= 1) return 1;
+  if (level === 1) return Math.min(4, 1 + (combo - 1) * 0.5);
+  if (level === 2) return Math.min(8, combo);
+  return [1, 3, 5, 8, 12][Math.min(combo, 5) - 1] ?? 12;
+}
+
 function mainEffect(branchId, level) {
   switch (branchId) {
     case "power": return "+1 Permanent Ball Damage";
@@ -129,11 +168,19 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
   const isMainPath = !path.separate;
   const id = path.id === "ricochet"
     ? ricochetNodeId(level)
+    : path.id === "score-multiplier"
+      ? scoreMultiplierNodeId(level)
+      : path.id === "combo-fortune"
+        ? comboFortuneNodeId(level)
     : isMainPath ? functionalNodeId(branchId, level) : additionalStartingBrickNodeId(level);
   const cost = isMainPath
     ? upgradeCost(branchId, level - 1)
     : path.id === "ricochet"
       ? RICOCHET_COSTS[level - 1]
+      : path.id === "score-multiplier"
+        ? SCORE_MULTIPLIER_COSTS[level - 1]
+        : path.id === "combo-fortune"
+          ? COMBO_FORTUNE_COSTS[level - 1]
       : ADDITIONAL_STARTING_BRICK_COSTS[level - 1];
   return {
     id,
@@ -148,9 +195,17 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
       : `${path.name} ${roman(level)}`,
     description: path.id === "ricochet"
       ? "Reward consecutive brick hits between paddle contacts."
+      : path.id === "score-multiplier"
+        ? "Increase the final score multiplier for every run."
+        : path.id === "combo-fortune"
+          ? "Multiply score earned by consecutive brick hits."
       : path.separate ? "Increase the weighted starting wall size." : UPGRADES[branchId].description,
     effect: path.id === "ricochet"
       ? `Ricochet damage ${ricochetMultiplier(level, 2)}x on hit 2; maximum ${[5, 8, 12][level - 1]}x`
+      : path.id === "score-multiplier"
+        ? `Permanent Final Score ${1 + level * SCORE_MULTIPLIER_STEP}x`
+        : path.id === "combo-fortune"
+          ? `Combo score multiplier, maximum ${[4, 8, 12][level - 1]}x`
       : path.separate ? "+2 Starting Bricks" : mainEffect(branchId, level),
     cost,
     prerequisites,
