@@ -9,10 +9,12 @@ export const SKILL_BRANCHES = Object.freeze([
 
 export const ADDITIONAL_STARTING_BRICK_COSTS = Object.freeze([7, 12, 18]);
 export const BRICK_PRODUCTION_INTERVALS = Object.freeze([10, 9, 8, 7, 6]);
+export const RICOCHET_COSTS = Object.freeze([10, 18, 30]);
 
 const PATHS = Object.freeze({
   power: [
     mainPath("damage", "Ball Damage", 5),
+    ricochetPath(),
     futurePath("critical-chance", "Critical Chance", 5),
     futurePath("critical-damage", "Critical Damage", 5),
     futurePath("special-ball", ["Chain Lightning", "Flame Ball", "Explosive Impact", "Molten Lead"])
@@ -53,6 +55,10 @@ function additionalStartingBricksPath() {
   return Object.freeze({ id: "starting-bricks", name: "Additional Starting Bricks", count: 3, functional: true, separate: true });
 }
 
+function ricochetPath() {
+  return Object.freeze({ id: "ricochet", name: "Ricochet Combo", count: 3, functional: true, separate: true });
+}
+
 function roman(value) {
   const numerals = [
     [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"],
@@ -90,6 +96,21 @@ export function brickProductionInterval(level) {
   return BRICK_PRODUCTION_INTERVALS[Math.max(0, Math.min(level, BRICK_PRODUCTION_INTERVALS.length) - 1)] ?? 10;
 }
 
+export function ricochetLevel(purchasedNodeIds) {
+  return purchasedNodeIds.filter(id => /^power-ricochet-[1-3]$/.test(id)).length;
+}
+
+export function ricochetMultiplier(level, combo) {
+  if (!level || combo <= 1) return 1;
+  const increments = [0.5, 1, 1.5];
+  const caps = [5, 8, 12];
+  return Math.min(caps[level - 1], 1 + (combo - 1) * increments[level - 1]);
+}
+
+export function ricochetNodeId(level) {
+  return `power-ricochet-${level}`;
+}
+
 function mainEffect(branchId, level) {
   switch (branchId) {
     case "power": return "+1 Permanent Ball Damage";
@@ -106,10 +127,14 @@ function futureDescription(pathName) {
 
 function functionalNode(branchId, pathIndex, level, path, prerequisites) {
   const isMainPath = !path.separate;
-  const id = isMainPath ? functionalNodeId(branchId, level) : additionalStartingBrickNodeId(level);
+  const id = path.id === "ricochet"
+    ? ricochetNodeId(level)
+    : isMainPath ? functionalNodeId(branchId, level) : additionalStartingBrickNodeId(level);
   const cost = isMainPath
     ? upgradeCost(branchId, level - 1)
-    : ADDITIONAL_STARTING_BRICK_COSTS[level - 1];
+    : path.id === "ricochet"
+      ? RICOCHET_COSTS[level - 1]
+      : ADDITIONAL_STARTING_BRICK_COSTS[level - 1];
   return {
     id,
     branch: branchId,
@@ -121,8 +146,12 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
     name: path.separate
       ? `${path.name} ${roman(level)}`
       : `${path.name} ${roman(level)}`,
-    description: path.separate ? "Increase the weighted starting wall size." : UPGRADES[branchId].description,
-    effect: path.separate ? "+2 Starting Bricks" : mainEffect(branchId, level),
+    description: path.id === "ricochet"
+      ? "Reward consecutive brick hits between paddle contacts."
+      : path.separate ? "Increase the weighted starting wall size." : UPGRADES[branchId].description,
+    effect: path.id === "ricochet"
+      ? `Ricochet damage ${ricochetMultiplier(level, 2)}x on hit 2; maximum ${[5, 8, 12][level - 1]}x`
+      : path.separate ? "+2 Starting Bricks" : mainEffect(branchId, level),
     cost,
     prerequisites,
     comingSoon: false

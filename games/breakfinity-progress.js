@@ -19,6 +19,7 @@ export function newProgress() {
     totalScore: 0,
     unlockedBrickTiers: ["red"],
     bestRunScore: 0,
+    lifetimeBestCombo: 0,
     purchasedNodeIds: [],
     levels: { power: 0, endurance: 0, fortune: 0, abundance: 0 }
   };
@@ -39,7 +40,7 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     throw new Error("Breakfinity save data contains an invalid run counter.");
   }
   const totalScore = progress.totalScore === undefined ? 0 : progress.totalScore;
-  if (!Number.isSafeInteger(totalScore) || totalScore < 0) {
+  if (!Number.isFinite(totalScore) || totalScore < 0) {
     throw new Error("Breakfinity save data contains an invalid total score.");
   }
   const unlockedBrickTiers = progress.unlockedBrickTiers === undefined
@@ -50,8 +51,12 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     unlockedBrickTiers.every((id, index) => id === BRICK_TIERS[index]?.id);
   if (!validUnlocks) throw new Error("Breakfinity save data contains invalid brick unlocks.");
   const bestRunScore = progress.bestRunScore === undefined ? 0 : progress.bestRunScore;
-  if (!Number.isSafeInteger(bestRunScore) || bestRunScore < 0) {
+  if (!Number.isFinite(bestRunScore) || bestRunScore < 0) {
     throw new Error("Breakfinity save data contains an invalid personal best score.");
+  }
+  const lifetimeBestCombo = progress.lifetimeBestCombo === undefined ? 0 : progress.lifetimeBestCombo;
+  if (!Number.isSafeInteger(lifetimeBestCombo) || lifetimeBestCombo < 0) {
+    throw new Error("Breakfinity save data contains an invalid lifetime combo.");
   }
   const levels = Object.fromEntries(Object.keys(UPGRADES).map(name => [name, progress.levels[name]]));
   const purchasedInput = progress.purchasedNodeIds === undefined ? [] : progress.purchasedNodeIds;
@@ -59,10 +64,16 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     throw new Error("Breakfinity save data contains invalid skill node ownership.");
   }
   const additionalStartingBricks = new Set();
+  const ricochetNodes = new Set();
   for (const id of new Set(purchasedInput)) {
     const startingBrickMatch = /^abundance-starting-([1-3])$/.exec(id);
     if (startingBrickMatch) {
       additionalStartingBricks.add(Number(startingBrickMatch[1]));
+      continue;
+    }
+    const ricochetMatch = /^power-ricochet-([1-3])$/.exec(id);
+    if (ricochetMatch) {
+      ricochetNodes.add(Number(ricochetMatch[1]));
       continue;
     }
     const match = /^(power|endurance|fortune|abundance)-level-(\d+)$/.exec(id);
@@ -76,13 +87,18 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     levels[branch] = Math.max(levels[branch], level);
   }
   const maxStartingBrickLevel = Math.max(0, ...additionalStartingBricks);
+  const maxRicochetLevel = Math.max(0, ...ricochetNodes);
   if (maxStartingBrickLevel > 0 && levels.abundance < 1) {
     throw new Error("Breakfinity save data contains starting brick nodes without their Brick Production prerequisite.");
+  }
+  if (maxRicochetLevel > 0 && levels.power < 1) {
+    throw new Error("Breakfinity save data contains ricochet nodes without the Ball Damage I prerequisite.");
   }
   const purchasedNodeIds = [
     ...Object.entries(levels).flatMap(([branch, level]) =>
       Array.from({ length: level }, (_, index) => `${branch}-level-${index + 1}`)
     ),
+    ...Array.from({ length: maxRicochetLevel }, (_, index) => `power-ricochet-${index + 1}`),
     ...Array.from({ length: maxStartingBrickLevel }, (_, index) => `abundance-starting-${index + 1}`)
   ];
   return {
@@ -92,6 +108,7 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     totalScore,
     unlockedBrickTiers: [...unlockedBrickTiers],
     bestRunScore,
+    lifetimeBestCombo,
     purchasedNodeIds,
     levels
   };

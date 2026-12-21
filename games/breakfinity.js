@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
-import { SKILL_BRANCHES, additionalStartingBrickCount, brickProductionInterval, buildSkillBranch, purchasedNodeIdsForLevels, skillBranch } from "./breakfinity-skills.js";
+import { SKILL_BRANCHES, additionalStartingBrickCount, brickProductionInterval, buildSkillBranch, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
 
 const WIDTH = 360;
 const HEIGHT = 620;
@@ -11,11 +11,15 @@ const PADDLE_HEIGHT = 12;
 const PADDLE_Y = 586;
 const BRICK_WIDTH = 48;
 const BRICK_HEIGHT = 20;
-const BRICK_GAP = 7;
-const BRICK_LEFT = 18.5;
-const BRICK_TOP = 23;
 const BALL_DAMAGE = 2;
 const SPAWN_ANIMATION = 0.3;
+const BRICK_AREA_TOP = 16;
+const BRICK_AREA_HEIGHT = Math.floor(HEIGHT * 0.35);
+const BRICK_SLOT_COLUMNS = 6;
+const BRICK_SLOT_ROWS = 6;
+const BRICK_COLUMN_STEP = 61;
+const BRICK_ROW_STEP = 36;
+const BRICK_LEFT = (WIDTH - (BRICK_SLOT_COLUMNS - 1) * BRICK_COLUMN_STEP - BRICK_WIDTH) / 2;
 export const BREAKFINITY_CONFIG = Object.freeze({
   runDuration: 60,
   brickSpawnInterval: 10,
@@ -53,6 +57,10 @@ export class BreakfinityGame {
     this.damage = 0;
     this.runCurrencyUnits = 0;
     this.bricksDestroyed = 0;
+    this.currentCombo = 0;
+    this.bestCombo = 0;
+    this.lastHitMultiplier = 1;
+    this.floatingFeedback = [];
     this.timeRemaining = this.runDuration;
     this.spawnTimer = 0;
     this.brickSpawnInterval = brickProductionInterval(this.runLevels.abundance);
@@ -68,37 +76,57 @@ export class BreakfinityGame {
       BREAKFINITY_CONFIG.maxActiveBricks,
       6 + additionalStartingBrickCount(this.progress.purchasedNodeIds)
     );
-    for (let index = 0; index < startingBrickCount; index++) this.addBrick(index, false);
+    for (let index = 0; index < startingBrickCount; index++) this.addBrick(null, false);
   }
 
-  addBrick(index, animate = true, tierId = chooseBrickTier(this.progress.unlockedBrickTiers).id) {
+  availableBrickPositions() {
+    const occupied = new Set(this.bricks.map(brick => brick.index));
+    const candidates = [];
+    for (let row = 0; row < BRICK_SLOT_ROWS; row++) {
+      for (let column = 0; column < BRICK_SLOT_COLUMNS; column++) {
+        const index = row * BRICK_SLOT_COLUMNS + column;
+        if (occupied.has(index)) continue;
+        const x = BRICK_LEFT + column * BRICK_COLUMN_STEP;
+        const y = BRICK_AREA_TOP + row * BRICK_ROW_STEP;
+        if (y + BRICK_HEIGHT > BRICK_AREA_TOP + BRICK_AREA_HEIGHT) continue;
+        candidates.push({ index, x, y });
+      }
+    }
+    return candidates;
+  }
+
+  addBrick(index = null, animate = true, tierId = chooseBrickTier(this.progress.unlockedBrickTiers).id) {
+    const candidates = this.availableBrickPositions();
+    const ballSafe = candidates.filter(position =>
+      !this.ball || !(this.ball.x + BALL_RADIUS >= position.x - 2 &&
+        this.ball.x - BALL_RADIUS <= position.x + BRICK_WIDTH + 2 &&
+        this.ball.y + BALL_RADIUS >= position.y - 2 &&
+        this.ball.y - BALL_RADIUS <= position.y + BRICK_HEIGHT + 2));
+    let pool = ballSafe.length ? ballSafe : candidates;
+    if (this.bricks.length && new Set(this.bricks.map(brick => brick.y)).size === 1) {
+      const varied = pool.filter(position => position.y !== this.bricks[0].y);
+      if (varied.length) pool = varied;
+    }
+    if (!pool.length) return false;
+    const requested = index === null ? null : pool.find(candidate => candidate.index === index);
+    const position = requested || pool[Math.floor(Math.random() * pool.length)];
     const definition = brickTier(tierId);
     this.bricks.push({
-      index,
+      index: position.index,
       tier: definition.id,
-      x: BRICK_LEFT + (index % 6) * (BRICK_WIDTH + BRICK_GAP),
-      y: BRICK_TOP + Math.floor(index / 6) * (BRICK_HEIGHT + BRICK_GAP),
+      x: position.x,
+      y: position.y,
       maxHealth: definition.health,
       health: definition.health,
       currencyReward: definition.baseCurrency,
       spawnAge: animate ? 0 : SPAWN_ANIMATION
     });
+    return true;
   }
 
   spawnBrick() {
-    const occupied = new Set(this.bricks.map(brick => brick.index));
-    const available = [];
-    for (let index = 0; index < BREAKFINITY_CONFIG.maxActiveBricks; index++) {
-      if (occupied.has(index)) continue;
-      const x = BRICK_LEFT + (index % 6) * (BRICK_WIDTH + BRICK_GAP);
-      const y = BRICK_TOP + Math.floor(index / 6) * (BRICK_HEIGHT + BRICK_GAP);
-      if (this.ball.x + BALL_RADIUS >= x && this.ball.x - BALL_RADIUS <= x + BRICK_WIDTH &&
-          this.ball.y + BALL_RADIUS >= y && this.ball.y - BALL_RADIUS <= y + BRICK_HEIGHT) continue;
-      available.push(index);
-    }
-    if (!available.length) return false;
-    this.addBrick(available[Math.floor(Math.random() * available.length)]);
-    return true;
+    if (this.bricks.length >= BREAKFINITY_CONFIG.maxActiveBricks) return false;
+    return this.addBrick();
   }
 
   destroyBrick(brick) {
@@ -120,6 +148,36 @@ export class BreakfinityGame {
       });
     }
     if (this.bricks.length === 0) this.spawnBrick();
+  }
+
+  resetCombo() {
+    this.currentCombo = 0;
+    this.lastHitMultiplier = 1;
+  }
+
+  registerBrickHit(brick) {
+    this.currentCombo++;
+    this.bestCombo = Math.max(this.bestCombo, this.currentCombo);
+    if (this.currentCombo > this.progress.lifetimeBestCombo) {
+      this.progress = { ...this.progress, lifetimeBestCombo: this.currentCombo };
+      this.persist(this.progress);
+    }
+    this.lastHitMultiplier = ricochetMultiplier(
+      ricochetLevel(this.progress.purchasedNodeIds),
+      this.currentCombo
+    );
+    const damage = Math.min(this.ballDamage * this.lastHitMultiplier, brick.health);
+    brick.health -= damage;
+    this.damage += damage;
+    this.floatingFeedback.push({
+      x: brick.x + BRICK_WIDTH / 2,
+      y: brick.y,
+      damage,
+      combo: this.currentCombo,
+      multiplier: this.lastHitMultiplier,
+      life: 0.85
+    });
+    return damage;
   }
 
   completeRun() {
@@ -209,14 +267,13 @@ export class BreakfinityGame {
         ball.vx = SPEED * Math.sin(angle);
         ball.vy = -SPEED * Math.cos(angle);
         ball.y = PADDLE_Y - BALL_RADIUS;
+        this.resetCombo();
       }
 
       for (const brick of this.bricks) {
         if (ball.x + BALL_RADIUS < brick.x || ball.x - BALL_RADIUS > brick.x + BRICK_WIDTH ||
             ball.y + BALL_RADIUS < brick.y || ball.y - BALL_RADIUS > brick.y + BRICK_HEIGHT) continue;
-        const damage = Math.min(this.ballDamage, brick.health);
-        brick.health -= damage;
-        this.damage += damage;
+        this.registerBrickHit(brick);
         if (brick.health === 0) this.destroyBrick(brick);
         if (previousY + BALL_RADIUS <= brick.y || previousY - BALL_RADIUS >= brick.y + BRICK_HEIGHT) {
           ball.vy = -ball.vy;
@@ -232,9 +289,15 @@ export class BreakfinityGame {
       }
       if (ball.y - BALL_RADIUS > HEIGHT) {
         this.state = "ready";
+        this.resetCombo();
         this.parkBall();
       }
     }
+    for (const feedback of this.floatingFeedback) {
+      feedback.y -= 20 * dt;
+      feedback.life -= dt;
+    }
+    this.floatingFeedback = this.floatingFeedback.filter(feedback => feedback.life > 0);
     if (this.runStarted && this.timeRemaining === 0) this.completeRun();
   }
 }
@@ -298,6 +361,23 @@ function render(ctx, game, time) {
     ctx.globalAlpha = clamp(particle.life / 0.35, 0, 1);
     ctx.fillStyle = particle.color;
     ctx.fillRect(particle.x - 2, particle.y - 2, 4, 4);
+    ctx.restore();
+  }
+  for (const feedback of game.floatingFeedback) {
+    ctx.save();
+    ctx.globalAlpha = clamp(feedback.life / 0.6, 0, 1);
+    ctx.textAlign = "center";
+    ctx.shadowBlur = 8;
+    ctx.shadowColor = "#0b1526";
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 12px Segoe UI, Arial";
+    ctx.fillText(`${feedback.damage}`, feedback.x, feedback.y);
+    if (feedback.combo > 1) {
+      ctx.fillStyle = feedback.multiplier > 1 ? "#f1d38c" : "#8fd8ff";
+      ctx.font = "700 8px Segoe UI, Arial";
+      const multiplier = feedback.multiplier > 1 ? ` · x${feedback.multiplier} DAMAGE` : "";
+      ctx.fillText(`${feedback.combo} HIT COMBO${multiplier}`, feedback.x, feedback.y + 11);
+    }
     ctx.restore();
   }
   ctx.save();
@@ -442,7 +522,7 @@ function mount() {
     }
     const rowHeight = 84;
     const width = 240;
-    const pathXs = [38, 92, 148, 202];
+    const pathXs = [30, 75, 120, 165, 210];
     const positions = new Map(nodes.map(node => {
       if (node.prerequisites.length === 0) return [node.id, { x: 120, y: 35 }];
       const firstRowOffset = node.updatesLevel ? 1 : 0;
@@ -554,7 +634,8 @@ function mount() {
   function refreshSkillDiagnostics() {
     const expectedIds = [
       ...purchasedNodeIdsForLevels(game.progress.levels),
-      ...game.progress.purchasedNodeIds.filter(id => /^abundance-starting-[1-3]$/.test(id))
+      ...game.progress.purchasedNodeIds.filter(id =>
+        /^(abundance-starting|power-ricochet)-[1-3]$/.test(id))
     ];
     const ownershipMatches = expectedIds.length === game.progress.purchasedNodeIds.length &&
       expectedIds.every(id => game.progress.purchasedNodeIds.includes(id));
@@ -662,7 +743,8 @@ function mount() {
       "Spawn probabilities:",
       ...spawnDistribution(unlocked).map(entry => `  ${brickTier(entry.id).name}: ${entry.weight}%`),
       `Total score: ${game.progress.totalScore}`,
-      `Personal best: ${game.progress.bestRunScore}`
+      `Personal best: ${game.progress.bestRunScore}`,
+      `Lifetime best combo: ${game.progress.lifetimeBestCombo}`
     ].join("\n");
   }
 
@@ -869,6 +951,7 @@ function mount() {
         document.querySelector("#summary-score").textContent = game.runScore;
         document.querySelector("#summary-damage").textContent = game.damage;
         document.querySelector("#summary-bricks").textContent = game.bricksDestroyed;
+        document.querySelector("#summary-combo").textContent = game.bestCombo;
         document.querySelector("#summary-currency").textContent = displayCurrency(game.runCurrencyUnits);
         document.querySelector("#summary-duration").textContent = formatTime(game.runDuration);
         refreshEvolutionSummary(true);
