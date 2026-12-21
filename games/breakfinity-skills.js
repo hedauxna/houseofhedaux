@@ -16,10 +16,13 @@ export const SCORE_MULTIPLIER_STEP = 0.2;
 export const COMBO_FORTUNE_COSTS = Object.freeze([10, 18, 30]);
 export const BRICK_REPLACEMENT_COSTS = Object.freeze([9, 16, 26]);
 export const BRICK_MULTIPLICATION_COSTS = Object.freeze([14, 24, 40]);
+export const PADDLE_WIDTH_COSTS = Object.freeze([6, 14, 28]);
+export const BALL_SPEED_COSTS = Object.freeze([10, 22, 45]);
+export const MULTIBALL_COSTS = Object.freeze([35, 80, 160]);
 
 const PATHS = Object.freeze({
   power: [
-    mainPath("damage", "Ball Damage", 10),
+    mainPath("damage", "Ball Damage", 15),
     ricochetPath(),
     futurePath("critical-chance", "Critical Chance", 5),
     futurePath("critical-damage", "Critical Damage", 5),
@@ -27,7 +30,9 @@ const PATHS = Object.freeze({
   ],
   endurance: [
     mainPath("duration", "Endurance", 12),
-    futurePath("paddle-width", "Paddle Width", 3),
+    paddleWidthPath(),
+    ballSpeedPath(),
+    multiballPath(),
     futurePath("ball-recovery", "Ball Recovery", 3),
     futurePath("paddle-assistance", "Paddle Assistance", 3)
   ],
@@ -73,6 +78,18 @@ function scoreMultiplierPath() {
 
 function elementalAbilityPath(ability) {
   return Object.freeze({ id: ability.id, name: ability.name, count: 3, functional: true, separate: true, elemental: true, ability });
+}
+
+function paddleWidthPath() {
+  return Object.freeze({ id: "paddle-width", name: "Paddle Width", count: 3, functional: true, separate: true });
+}
+
+function ballSpeedPath() {
+  return Object.freeze({ id: "ball-speed", name: "Ball Speed", count: 3, functional: true, separate: true });
+}
+
+function multiballPath() {
+  return Object.freeze({ id: "multiball", name: "Multiball", count: 3, functional: true, separate: true });
 }
 
 function brickReplacementPath() {
@@ -149,6 +166,34 @@ export function brickMultiplicationChance(purchasedNodeIds) {
   return [0, 0.05, 0.1, 0.15][level];
 }
 
+export function paddleWidthBonus(purchasedNodeIds) {
+  const level = Math.max(0, ...purchasedNodeIds
+    .map(id => /^endurance-paddle-width-([1-3])$/.exec(id)?.[1] || 0)
+    .map(Number));
+  return [0, 0.15, 0.3, 0.45][level];
+}
+
+export function ballSpeedMultiplier(purchasedNodeIds) {
+  const level = Math.max(0, ...purchasedNodeIds
+    .map(id => /^endurance-ball-speed-([1-3])$/.exec(id)?.[1] || 0)
+    .map(Number));
+  return 1 + level * 0.1;
+}
+
+export function multiballCount(purchasedNodeIds) {
+  const level = Math.max(0, ...purchasedNodeIds
+    .map(id => /^endurance-multiball-([1-3])$/.exec(id)?.[1] || 0)
+    .map(Number));
+  return level + 1;
+}
+
+export function ballDamageForLevel(level) {
+  if (level <= 10) return 2 + level;
+  const advanced = Math.min(level, 15);
+  const bonuses = [0, 2, 2, 5, 5, 10];
+  return 12 + bonuses.slice(1, advanced - 9).reduce((sum, value) => sum + value, 0);
+}
+
 export function ricochetLevel(purchasedNodeIds) {
   return purchasedNodeIds.filter(id => /^power-ricochet-[1-3]$/.test(id)).length;
 }
@@ -193,7 +238,8 @@ export function comboScoreMultiplier(level, combo) {
 
 function mainEffect(branchId, level) {
   switch (branchId) {
-    case "power": return "+1 Permanent Ball Damage";
+    case "power": return level <= 10 ? "+1 Permanent Ball Damage"
+      : `Ball Damage ${ballDamageForLevel(level - 1) - 2} → ${ballDamageForLevel(level) - 2}`;
     case "endurance": return "+5 Seconds Run Duration";
     case "fortune": return "+25% Currency Earnings";
     case "abundance": return `${brickProductionInterval(level)}-second brick spawn interval`;
@@ -244,6 +290,12 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
           ? `abundance-replacement-${level}`
           : path.id === "multiplication"
             ? `abundance-multiplication-${level}`
+            : path.id === "paddle-width"
+              ? `endurance-paddle-width-${level}`
+              : path.id === "ball-speed"
+                ? `endurance-ball-speed-${level}`
+                : path.id === "multiball"
+                  ? `endurance-multiball-${level}`
             : isMainPath ? functionalNodeId(branchId, level) : additionalStartingBrickNodeId(level);
   const cost = isMainPath
     ? upgradeCost(branchId, level - 1)
@@ -257,6 +309,12 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
             ? BRICK_REPLACEMENT_COSTS[level - 1]
             : path.id === "multiplication"
               ? BRICK_MULTIPLICATION_COSTS[level - 1]
+              : path.id === "paddle-width"
+                ? PADDLE_WIDTH_COSTS[level - 1]
+                : path.id === "ball-speed"
+                  ? BALL_SPEED_COSTS[level - 1]
+                  : path.id === "multiball"
+                    ? MULTIBALL_COSTS[level - 1]
       : ADDITIONAL_STARTING_BRICK_COSTS[level - 1];
   return {
     id,
@@ -279,6 +337,12 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
             ? "Chance to replace a destroyed brick immediately."
             : path.id === "multiplication"
               ? "Chance to create two bricks when one is destroyed."
+              : path.id === "paddle-width"
+                ? "Increase the effective paddle width."
+                : path.id === "ball-speed"
+                  ? "Increase ball speed without changing direction."
+                  : path.id === "multiball"
+                    ? "Start each run with an additional ball."
       : path.separate ? "Increase the weighted starting wall size." : UPGRADES[branchId].description,
     effect: path.id === "ricochet"
       ? `Ricochet damage ${ricochetMultiplier(level, 2)}x on hit 2; maximum ${[5, 8, 12][level - 1]}x`
@@ -290,6 +354,12 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
             ? `${[10, 20, 30][level - 1]}% replacement chance`
             : path.id === "multiplication"
               ? `${[5, 10, 15][level - 1]}% chance for two replacements`
+              : path.id === "paddle-width"
+                ? `+${[15, 30, 45][level - 1]}% total paddle width`
+                : path.id === "ball-speed"
+                  ? `+${[10, 20, 30][level - 1]}% total ball speed`
+                  : path.id === "multiball"
+                    ? `Start with ${level + 1} balls`
       : path.separate ? "+2 Starting Bricks" : mainEffect(branchId, level),
     cost,
     prerequisites,

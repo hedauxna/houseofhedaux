@@ -35,8 +35,9 @@
         const skillUrl = new URL("../games/breakfinity-skills.js", location.href).href;
         const { ADDITIONAL_STARTING_BRICK_COSTS, BRICK_MULTIPLICATION_COSTS, BRICK_REPLACEMENT_COSTS,
           COMBO_FORTUNE_COSTS, RICOCHET_COSTS, SCORE_MULTIPLIER_COSTS,
-          SKILL_BRANCHES, additionalStartingBrickCount, brickProductionInterval, buildSkillBranch,
-          brickMultiplicationChance, brickReplacementChance, comboScoreMultiplier, permanentScoreMultiplier,
+          SKILL_BRANCHES, additionalStartingBrickCount, ballDamageForLevel, ballSpeedMultiplier,
+          brickMultiplicationChance, brickProductionInterval, brickReplacementChance, buildSkillBranch,
+          comboScoreMultiplier, multiballCount, paddleWidthBonus, permanentScoreMultiplier,
           purchasedNodeIdsForLevels, ricochetMultiplier } =
           await frame.contentWindow.Function("url", "return import(url)")(skillUrl);
         const powerUrl = new URL("../games/breakfinity-powers.js", location.href).href;
@@ -44,7 +45,7 @@
           await frame.contentWindow.Function("url", "return import(url)")(powerUrl);
         let game = new BreakfinityGame();
         const hit = brick => {
-          game.ball = { x: brick.x + 24, y: brick.y - 7, vx: 0, vy: 270 };
+          Object.assign(game.ball, { x: brick.x + 24, y: brick.y - 7, vx: 0, vy: 270 });
           game.update(0.02, 0);
         };
         assert(game.bricks.length === 6 && game.bricks.every(brick => brick.health === 5 && brick.maxHealth === 5),
@@ -72,26 +73,36 @@
         assert(nextBrickTier(BRICK_TIERS.map(tier => tier.id)) === null,
           "The evolution tracker terminates after Gold.");
         assert(SKILL_BRANCHES.length === 4 &&
-          buildSkillBranch("power", 0).filter(node => !node.comingSoon).length === 25 &&
-          buildSkillBranch("endurance", 0).filter(node => !node.comingSoon).length === 12 &&
+          buildSkillBranch("power", 0).filter(node => !node.comingSoon).length === 30 &&
+          buildSkillBranch("endurance", 0).filter(node => !node.comingSoon).length === 21 &&
           buildSkillBranch("abundance", 0).filter(node => !node.comingSoon).length === 14,
           "The skill tree exposes four branches with the functional node sequences.");
         for (const branch of SKILL_BRANCHES) {
           const nodes = buildSkillBranch(branch.id, 0);
           const gateway = nodes.find(node => node.prerequisites.length === 0).id;
           assert(new Set(nodes.filter(node => node.prerequisites.includes(gateway)).map(node => node.pathIndex)).size ===
-            (branch.id === "power" ? 8 : branch.id === "fortune" || branch.id === "abundance" ? 5 : 4),
+            (branch.id === "power" ? 8 : branch.id === "endurance" ? 6
+              : branch.id === "fortune" || branch.id === "abundance" ? 5 : 4),
             `${branch.name} splits into independent paths immediately after its gateway.`);
         }
+        const endurancePaths = buildSkillBranch("endurance", 1);
+        assert(endurancePaths.find(node => node.id === "endurance-paddle-width-1").prerequisites.join() === "endurance-level-1" &&
+          endurancePaths.find(node => node.id === "endurance-ball-speed-1").prerequisites.join() === "endurance-level-1" &&
+          endurancePaths.find(node => node.id === "endurance-multiball-1").prerequisites.join() === "endurance-level-1",
+          "Endurance I unlocks Paddle Width, Ball Speed and Multiball independently.");
+        const abundancePaths = buildSkillBranch("abundance", 1);
+        assert(abundancePaths.find(node => node.id === "abundance-replacement-1").prerequisites.join() === "abundance-level-1" &&
+          abundancePaths.find(node => node.id === "abundance-multiplication-1").prerequisites.join() === "abundance-level-1",
+          "Brick Production I unlocks both new spawn paths independently.");
         const damagePath = buildSkillBranch("power", 8);
-        assert(damagePath.filter(node => node.path === "damage").length === 10 &&
+        assert(damagePath.filter(node => node.path === "damage").length === 15 &&
           damagePath.filter(node => node.comingSoon && node.step === 0)
             .every(node => node.prerequisites.includes("power-level-1")),
           "Existing levels beyond the initial path generate additional nodes without losing future placeholders.");
         assert(damagePath.filter(node => node.path === "damage").slice(0, 10).map(node => node.cost).join(",") ===
           "2,3,5,7,10,17,28,46,76,124",
           "Skill node costs preserve the existing upgrade formula.");
-        assert(upgradeCost("endurance", 11) === 450 &&
+        assert(upgradeCost("endurance", 11) === 480 &&
           new BreakfinityGame(newProgress()).runDuration === 60,
           "Endurance costs are configurable and the base run starts at 60 seconds.");
         const maxEndurance = newProgress();
@@ -99,6 +110,37 @@
         assert(new BreakfinityGame(maxEndurance).runDuration === 120 &&
           buildSkillBranch("endurance", 12).filter(node => node.path === "duration").length === 12,
           "Endurance stops at 120 seconds and exposes only twelve duration nodes.");
+        const multiballProgress = newProgress();
+        multiballProgress.levels.endurance = 1;
+        multiballProgress.purchasedNodeIds.push(
+          "endurance-level-1", "endurance-paddle-width-3",
+          "endurance-ball-speed-3", "endurance-multiball-3"
+        );
+        const multiballGame = new BreakfinityGame(multiballProgress);
+        const restoredMultiball = loadProgress({ getItem: () => JSON.stringify(multiballProgress) });
+        assert(restoredMultiball.purchasedNodeIds.includes("endurance-multiball-3") &&
+          restoredMultiball.purchasedNodeIds.includes("endurance-paddle-width-3"),
+          "Endurance utility node ownership survives save migration.");
+        assert(multiballGame.paddleWidth === 130.5 &&
+          Math.abs(Math.hypot(multiballGame.ball.vx, multiballGame.ball.vy) - 351) < 0.001,
+          "Paddle Width and Ball Speed apply at run start without changing direction.");
+        multiballGame.launch();
+        assert(multiballGame.balls.length === 4, "Multiball III starts the run with four independent balls.");
+        const firstBall = multiballGame.balls[0];
+        firstBall.combo = 3;
+        multiballGame.balls[1].combo = 1;
+        assert(multiballGame.balls[0].combo !== multiballGame.balls[1].combo,
+          "Each ball keeps an independent Ricochet Combo.");
+        multiballGame.balls.slice(1).forEach(ball => { ball.y = 630; });
+        multiballGame.update(0.01, 0);
+        assert(multiballGame.balls.length === 1 && multiballGame.state === "playing",
+          "Losing some balls continues play while one remains.");
+        firstBall.y = 630;
+        multiballGame.update(0.01, 0);
+        assert(multiballGame.balls.length === 1 && multiballGame.state === "ready",
+          "Losing all balls restores one parked ball for relaunch.");
+        multiballGame.launch();
+        assert(multiballGame.balls.length === 1, "A relaunch after full ball loss does not duplicate the multiball run start.");
         assert(ADDITIONAL_STARTING_BRICK_COSTS.join(",") === "7,12,18" &&
           [1, 2, 3, 4, 5].map(level => brickProductionInterval(level)).join(",") === "10,9,8,7,6",
           "New Abundance nodes use their own fixed costs and production intervals.");
@@ -111,6 +153,13 @@
           permanentScoreMultiplier(["fortune-score-multiplier-1"]) === 1.2 &&
           permanentScoreMultiplier(["fortune-score-multiplier-1", "fortune-score-multiplier-2"]) === 1.4,
           "Permanent Score Multiplier nodes use fixed costs and additive 0.2x steps.");
+        assert(ballDamageForLevel(1) === 3 && ballDamageForLevel(10) === 12 &&
+          ballDamageForLevel(11) === 14 && ballDamageForLevel(15) === 36,
+          "Advanced Ball Damage nodes add larger configurable damage steps.");
+        assert(paddleWidthBonus(["endurance-paddle-width-3"]) === 0.45 &&
+          ballSpeedMultiplier(["endurance-ball-speed-3"]) === 1.3 &&
+          multiballCount(["endurance-multiball-3"]) === 4,
+          "Paddle Width, Ball Speed and Multiball use non-stacking total bonuses.");
         assert(ELEMENTAL_ABILITIES.map(ability => ability.cost).join(",") === "100,125,175,250" &&
           POWER_UP_BALANCE.dropChance === 0.1 && POWER_UP_BALANCE.lightning.duration === 15 &&
           POWER_UP_BALANCE.fallSpeed === 164 &&
@@ -145,7 +194,7 @@
         }) });
         const extendedPower = buildSkillBranch("power", extendedLegacy.levels.power);
         assert(extendedLegacy.purchasedNodeIds.filter(id => id.startsWith("power-level-")).length === 7 &&
-          extendedPower.filter(node => node.updatesLevel).length === 10,
+          extendedPower.filter(node => node.updatesLevel).length === 15,
           "Legacy levels beyond the initial path preserve effects and generate matching owned nodes.");
         const ricochetSave = newProgress();
         ricochetSave.levels.power = 1;
@@ -424,6 +473,19 @@
           scoreGame.scoreSubtotal === 18 && scoreGame.scoreMultiplier === 1.2 &&
           scoreGame.runScore === 21.6 && scoreGame.runCurrency === 1.25,
           "Combo Fortune and score multiplier affect score only, after base and brick bonuses.");
+        const flameRenderProgress = newProgress();
+        flameRenderProgress.levels.power = 1;
+        flameRenderProgress.purchasedNodeIds.push("power-level-1", "power-flame-1");
+        const flameRenderGame = new BreakfinityGame(flameRenderProgress);
+        flameRenderGame.launch();
+        flameRenderGame.activateAbility("flame");
+        flameRenderGame.bricks[0].health = 100;
+        flameRenderGame.registerBrickHit(flameRenderGame.bricks[0]);
+        flameRenderGame.updateEffects(5.1);
+        assert(flameRenderGame.bricks[0].burnRemaining === 0 &&
+          flameRenderGame.damage === 8,
+          "Flame burn expires cleanly after five one-damage ticks.");
+        assert(flameRenderGame.activeAbility !== null, "The ball ability can continue after the brick burn expires.");
         scoreGame.update(0, scoreGame.runDuration);
         assert(scoreGame.progress.totalScore === 21.6 && scoreGame.completedRunScore === 21.6,
           "Brick Evolution receives the Final Run Score exactly once.");
@@ -648,7 +710,7 @@
           const target = this.bricks[0];
           this.bricks = [target];
           for (let index = 0; index < 3; index++) {
-            this.ball = { x: target.x + 24, y: target.y - 7, vx: 0, vy: 270 };
+            Object.assign(this.ball, { x: target.x + 24, y: target.y - 7, vx: 0, vy: 270 });
             originalUpdate.call(this, 0.02, 0);
           }
           BreakfinityGame.prototype.update = originalUpdate;
@@ -732,7 +794,11 @@
         doc.querySelector("#open-upgrades").click();
         assert(doc.querySelectorAll(".skill-tab").length === 4 &&
           doc.querySelectorAll(".skill-node").length > 5 &&
-          doc.querySelector("#tree-total-score").textContent === "28",
+          doc.querySelector("#tree-total-score").textContent === "28" &&
+          doc.querySelectorAll(".skill-node-cost").length === doc.querySelectorAll(".skill-node").length &&
+          doc.querySelectorAll(".skill-lane-label").length >= 5 &&
+          doc.querySelector(".skill-tree-scroll").scrollWidth <= 320 &&
+          doc.querySelector(".available-currency-label").textContent.includes("AVAILABLE CURRENCY"),
           "The replacement interface shows four branch tabs and a connected node network.");
         doc.querySelector('[data-skill-id="power-level-2"]').click();
         assert(doc.querySelector("#skill-status").textContent === "LOCKED" &&

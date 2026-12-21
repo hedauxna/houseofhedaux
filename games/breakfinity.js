@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
-import { SKILL_BRANCHES, additionalStartingBrickCount, brickMultiplicationChance, brickProductionInterval, brickReplacementChance, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, elementalAbilityLevel, permanentScoreMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
+import { SKILL_BRANCHES, additionalStartingBrickCount, ballDamageForLevel, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, brickReplacementChance, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, elementalAbilityLevel, multiballCount, paddleWidthBonus, permanentScoreMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, abilityDefinition, unlockedAbilities } from "./breakfinity-powers.js";
 
 const WIDTH = 360;
@@ -54,7 +54,7 @@ export class BreakfinityGame {
 
   reset() {
     this.runLevels = { ...this.progress.levels };
-    this.ballDamage = BALL_DAMAGE + this.runLevels.power;
+    this.ballDamage = ballDamageForLevel(this.runLevels.power);
     this.runDuration = Math.min(
       BREAKFINITY_CONFIG.maxRunDuration,
       BREAKFINITY_CONFIG.runDuration + 5 * this.runLevels.endurance
@@ -62,10 +62,13 @@ export class BreakfinityGame {
     this.runScoreMultiplier = permanentScoreMultiplier(this.progress.purchasedNodeIds);
     this.runRicochetLevel = ricochetLevel(this.progress.purchasedNodeIds);
     this.runComboFortuneLevel = comboFortuneLevel(this.progress.purchasedNodeIds);
+    this.runBallSpeedMultiplier = ballSpeedMultiplier(this.progress.purchasedNodeIds);
+    this.runMultiballCount = multiballCount(this.progress.purchasedNodeIds);
+    this.paddleWidth = Math.min(WIDTH * 0.48, PADDLE_WIDTH * (1 + paddleWidthBonus(this.progress.purchasedNodeIds)));
     this.runElementalLevels = Object.fromEntries(
       ELEMENTAL_ABILITIES.map(ability => [ability.id, elementalAbilityLevel(this.progress.purchasedNodeIds, ability.id)])
     );
-    this.paddleX = (WIDTH - PADDLE_WIDTH) / 2;
+    this.paddleX = (WIDTH - this.paddleWidth) / 2;
     this.bricks = [];
     this.particles = [];
     this.damage = 0;
@@ -82,7 +85,6 @@ export class BreakfinityGame {
     this.abilityRemaining = 0;
     this.arcs = [];
     this.shockwaves = [];
-    this.penetratedBricks = new Set();
     this.ballTrail = [];
     this.pendingAbilityActivation = null;
     this.pendingBrickSpawns = 0;
@@ -90,6 +92,7 @@ export class BreakfinityGame {
     this.spawnTimer = 0;
     this.brickSpawnInterval = brickProductionInterval(this.runLevels.abundance);
     this.runStarted = false;
+    this.multiballInitialized = false;
     this.state = "ready";
     this.currentRunNumber = this.progress.runCount + 1;
     this.pendingUnlocks = [];
@@ -223,19 +226,21 @@ export class BreakfinityGame {
     return actual;
   }
 
-  resetCombo() {
+  resetCombo(ball = this.ball) {
+    if (ball) ball.combo = 0;
     this.currentCombo = 0;
     this.lastHitMultiplier = 1;
   }
 
-  registerBrickHit(brick) {
-    this.currentCombo++;
-    this.bestCombo = Math.max(this.bestCombo, this.currentCombo);
-    if (this.currentCombo > this.progress.lifetimeBestCombo) {
-      this.progress = { ...this.progress, lifetimeBestCombo: this.currentCombo };
+  registerBrickHit(brick, ball = this.ball) {
+    ball.combo = (ball.combo || 0) + 1;
+    this.currentCombo = ball.combo;
+    this.bestCombo = Math.max(this.bestCombo, ball.combo);
+    if (ball.combo > this.progress.lifetimeBestCombo) {
+      this.progress = { ...this.progress, lifetimeBestCombo: ball.combo };
       this.persist(this.progress);
     }
-    this.lastHitMultiplier = ricochetMultiplier(this.runRicochetLevel, this.currentCombo);
+    this.lastHitMultiplier = ricochetMultiplier(this.runRicochetLevel, ball.combo);
     const moltenLevel = this.runElementalLevels.molten;
     const damageMultiplier = this.activeAbility?.id === "molten"
       ? 1 + POWER_UP_BALANCE.molten.damageBonus[moltenLevel - 1]
@@ -310,7 +315,7 @@ export class BreakfinityGame {
     const ability = abilityDefinition(abilityId);
     this.activeAbility = ability;
     this.abilityRemaining = ability.duration;
-    this.penetratedBricks.clear();
+    for (const ball of this.balls) ball.penetratedBricks?.clear();
     this.pendingAbilityActivation = ability;
   }
 
@@ -319,7 +324,7 @@ export class BreakfinityGame {
       this.abilityRemaining = Math.max(0, this.abilityRemaining - dt);
       if (this.abilityRemaining === 0) {
         this.activeAbility = null;
-        this.penetratedBricks.clear();
+        for (const ball of this.balls) ball.penetratedBricks?.clear();
       }
     }
     for (const brick of [...this.bricks]) {
@@ -337,8 +342,10 @@ export class BreakfinityGame {
     this.arcs = this.arcs.filter(arc => arc.life > 0);
     for (const wave of this.shockwaves) wave.life -= dt;
     this.shockwaves = this.shockwaves.filter(wave => wave.life > 0);
-    this.ballTrail.push({ x: this.ball.x, y: this.ball.y, life: 0.16 });
-    if (this.ballTrail.length > 12) this.ballTrail.shift();
+    for (const ball of this.balls) {
+      this.ballTrail.push({ x: ball.x, y: ball.y, life: 0.16 });
+    }
+    while (this.ballTrail.length > 12 * this.balls.length) this.ballTrail.shift();
     for (const point of this.ballTrail) point.life -= dt;
     this.ballTrail = this.ballTrail.filter(point => point.life > 0);
   }
@@ -348,7 +355,7 @@ export class BreakfinityGame {
       powerUp.y += powerUp.vy * dt;
       const half = POWER_UP_BALANCE.pickupSize / 2;
       if (powerUp.y + half >= PADDLE_Y && powerUp.y - half <= PADDLE_Y + PADDLE_HEIGHT &&
-          powerUp.x + half >= this.paddleX && powerUp.x - half <= this.paddleX + PADDLE_WIDTH) {
+          powerUp.x + half >= this.paddleX && powerUp.x - half <= this.paddleX + this.paddleWidth) {
         this.activateAbility(powerUp.abilityId);
         powerUp.caught = true;
       }
@@ -383,12 +390,39 @@ export class BreakfinityGame {
   }
 
   parkBall() {
-    this.ball = { x: this.paddleX + PADDLE_WIDTH / 2, y: PADDLE_Y - BALL_RADIUS, vx: SPEED * 0.45, vy: -SPEED * Math.sqrt(1 - 0.45 ** 2) };
+    const speed = SPEED * this.runBallSpeedMultiplier;
+    this.ball = {
+      x: this.paddleX + this.paddleWidth / 2,
+      y: PADDLE_Y - BALL_RADIUS,
+      vx: speed * 0.45,
+      vy: -speed * Math.sqrt(1 - 0.45 ** 2),
+      combo: 0,
+      penetratedBricks: new Set()
+    };
+    this.balls = [this.ball];
+  }
+
+  addRunBalls() {
+    if (this.multiballInitialized) return;
+    this.multiballInitialized = true;
+    const speed = SPEED * this.runBallSpeedMultiplier;
+    const angles = [0.72, -0.72, 0.28];
+    for (let index = 1; index < this.runMultiballCount; index++) {
+      const angle = angles[(index - 1) % angles.length];
+      this.balls.push({
+        x: this.ball.x,
+        y: this.ball.y,
+        vx: speed * Math.sin(angle),
+        vy: -speed * Math.cos(angle),
+        combo: 0,
+        penetratedBricks: new Set()
+      });
+    }
   }
 
   movePaddle(x) {
     if (this.state === "complete") return;
-    this.paddleX = clamp(x, 0, WIDTH - PADDLE_WIDTH);
+    this.paddleX = clamp(x, 0, WIDTH - this.paddleWidth);
     if (this.state === "ready") this.parkBall();
   }
 
@@ -399,6 +433,7 @@ export class BreakfinityGame {
         this.currentRunNumber = this.progress.runCount;
         this.persist(this.progress);
       }
+      this.addRunBalls();
       this.state = "playing";
       this.runStarted = true;
     }
@@ -406,6 +441,11 @@ export class BreakfinityGame {
 
   update(dt, elapsed = dt) {
     if (this.state === "complete") return;
+    if (this.balls && this.ball && this.balls[0] !== this.ball) {
+      this.balls[0] = this.ball;
+      if (!this.ball.combo) this.ball.combo = 0;
+      if (!this.ball.penetratedBricks) this.ball.penetratedBricks = new Set();
+    }
     let activeDt = dt;
     if (this.runStarted) {
       const activeElapsed = Math.min(elapsed, this.timeRemaining);
@@ -428,63 +468,71 @@ export class BreakfinityGame {
       particle.life -= activeDt;
     }
     this.particles = this.particles.filter(particle => particle.life > 0);
-    const steps = this.state === "playing" && activeDt > 0 ? Math.ceil(SPEED * activeDt / (BALL_RADIUS / 2)) : 0;
+    const frameSpeed = SPEED * this.runBallSpeedMultiplier;
+    const steps = this.state === "playing" && activeDt > 0 ? Math.ceil(frameSpeed * activeDt / (BALL_RADIUS / 2)) : 0;
     const step = steps ? activeDt / steps : 0;
     for (let i = 0; i < steps && this.state === "playing"; i++) {
-      const ball = this.ball;
-      const previousX = ball.x;
-      const previousY = ball.y;
-      ball.x += ball.vx * step;
-      ball.y += ball.vy * step;
-      if (ball.x < BALL_RADIUS) { ball.x = BALL_RADIUS; ball.vx = Math.abs(ball.vx); }
-      if (ball.x > WIDTH - BALL_RADIUS) { ball.x = WIDTH - BALL_RADIUS; ball.vx = -Math.abs(ball.vx); }
-      if (ball.y < BALL_RADIUS) { ball.y = BALL_RADIUS; ball.vy = Math.abs(ball.vy); }
+      for (const ball of [...this.balls]) {
+        const previousX = ball.x;
+        const previousY = ball.y;
+        ball.x += ball.vx * step;
+        ball.y += ball.vy * step;
+        if (ball.x < BALL_RADIUS) { ball.x = BALL_RADIUS; ball.vx = Math.abs(ball.vx); }
+        if (ball.x > WIDTH - BALL_RADIUS) { ball.x = WIDTH - BALL_RADIUS; ball.vx = -Math.abs(ball.vx); }
+        if (ball.y < BALL_RADIUS) { ball.y = BALL_RADIUS; ball.vy = Math.abs(ball.vy); }
 
-      if (ball.vy > 0 && previousY + BALL_RADIUS <= PADDLE_Y &&
-          ball.y + BALL_RADIUS >= PADDLE_Y && ball.x + BALL_RADIUS >= this.paddleX &&
-          ball.x - BALL_RADIUS <= this.paddleX + PADDLE_WIDTH) {
-        const offset = clamp((ball.x - (this.paddleX + PADDLE_WIDTH / 2)) / (PADDLE_WIDTH / 2), -1, 1);
-        const angle = offset * Math.PI / 3;
-        ball.vx = SPEED * Math.sin(angle);
-        ball.vy = -SPEED * Math.cos(angle);
-        ball.y = PADDLE_Y - BALL_RADIUS;
-        this.resetCombo();
-      }
+        if (ball.vy > 0 && previousY + BALL_RADIUS <= PADDLE_Y &&
+            ball.y + BALL_RADIUS >= PADDLE_Y && ball.x + BALL_RADIUS >= this.paddleX &&
+            ball.x - BALL_RADIUS <= this.paddleX + this.paddleWidth) {
+          const offset = clamp((ball.x - (this.paddleX + this.paddleWidth / 2)) / (this.paddleWidth / 2), -1, 1);
+          const angle = offset * Math.PI / 3;
+          ball.vx = frameSpeed * Math.sin(angle);
+          ball.vy = -frameSpeed * Math.cos(angle);
+          ball.y = PADDLE_Y - BALL_RADIUS;
+          this.resetCombo(ball);
+        }
 
-      for (const brick of [...this.bricks]) {
-        if (ball.x + BALL_RADIUS < brick.x || ball.x - BALL_RADIUS > brick.x + BRICK_WIDTH ||
-            ball.y + BALL_RADIUS < brick.y || ball.y - BALL_RADIUS > brick.y + BRICK_HEIGHT) continue;
-        if (this.activeAbility?.id === "molten" && this.penetratedBricks.has(brick.index)) continue;
-        this.registerBrickHit(brick);
+        for (const brick of [...this.bricks]) {
+          if (ball.x + BALL_RADIUS < brick.x || ball.x - BALL_RADIUS > brick.x + BRICK_WIDTH ||
+              ball.y + BALL_RADIUS < brick.y || ball.y - BALL_RADIUS > brick.y + BRICK_HEIGHT) continue;
+          if (this.activeAbility?.id === "molten" && ball.penetratedBricks.has(brick.index)) continue;
+          this.registerBrickHit(brick, ball);
+          if (this.activeAbility?.id === "molten") {
+            ball.penetratedBricks.add(brick.index);
+            continue;
+          }
+          if (previousY + BALL_RADIUS <= brick.y || previousY - BALL_RADIUS >= brick.y + BRICK_HEIGHT) {
+            ball.vy = -ball.vy;
+            ball.y = previousY;
+          } else if (previousX + BALL_RADIUS <= brick.x || previousX - BALL_RADIUS >= brick.x + BRICK_WIDTH) {
+            ball.vx = -ball.vx;
+            ball.x = previousX;
+          } else {
+            ball.vy = -ball.vy;
+            ball.y = previousY;
+          }
+          break;
+        }
         if (this.activeAbility?.id === "molten") {
-          this.penetratedBricks.add(brick.index);
-          continue;
+          for (const index of ball.penetratedBricks) {
+            const brick = this.bricks.find(item => item.index === index);
+            const overlapping = brick && ball.x + BALL_RADIUS >= brick.x &&
+              ball.x - BALL_RADIUS <= brick.x + BRICK_WIDTH &&
+              ball.y + BALL_RADIUS >= brick.y &&
+              ball.y - BALL_RADIUS <= brick.y + BRICK_HEIGHT;
+            if (!overlapping) ball.penetratedBricks.delete(index);
+          }
         }
-        if (previousY + BALL_RADIUS <= brick.y || previousY - BALL_RADIUS >= brick.y + BRICK_HEIGHT) {
-          ball.vy = -ball.vy;
-          ball.y = previousY;
-        } else if (previousX + BALL_RADIUS <= brick.x || previousX - BALL_RADIUS >= brick.x + BRICK_WIDTH) {
-          ball.vx = -ball.vx;
-          ball.x = previousX;
-        } else {
-          ball.vy = -ball.vy;
-          ball.y = previousY;
-        }
-        break;
-      }
-      if (this.activeAbility?.id === "molten") {
-        for (const index of this.penetratedBricks) {
-          const brick = this.bricks.find(item => item.index === index);
-          const overlapping = brick && ball.x + BALL_RADIUS >= brick.x &&
-            ball.x - BALL_RADIUS <= brick.x + BRICK_WIDTH &&
-            ball.y + BALL_RADIUS >= brick.y &&
-            ball.y - BALL_RADIUS <= brick.y + BRICK_HEIGHT;
-          if (!overlapping) this.penetratedBricks.delete(index);
+        if (ball.y - BALL_RADIUS > HEIGHT) {
+          this.resetCombo(ball);
+          ball.lost = true;
         }
       }
-      if (ball.y - BALL_RADIUS > HEIGHT) {
+      this.balls = this.balls.filter(ball => !ball.lost);
+      if (this.balls.length) {
+        this.ball = this.balls[0];
+      } else {
         this.state = "ready";
-        this.resetCombo();
         this.parkBall();
       }
     }
@@ -556,7 +604,7 @@ function render(ctx, game, time) {
       ctx.fillStyle = "#35120a55";
       roundedRect(ctx, -BRICK_WIDTH / 2, -BRICK_HEIGHT / 2, BRICK_WIDTH, BRICK_HEIGHT, 4);
       ctx.strokeStyle = "#ff8b32";
-      ctx.lineWidth = 1.5 + arc.level;
+      ctx.lineWidth = 2;
       ctx.shadowColor = "#ff7a1a";
       ctx.shadowBlur = 8;
       ctx.beginPath();
@@ -585,7 +633,7 @@ function render(ctx, game, time) {
     ctx.strokeStyle = "#7de6ff";
     ctx.shadowColor = "#44c9ff";
     ctx.shadowBlur = 10;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.5 + arc.level;
     ctx.beginPath();
     ctx.moveTo(arc.x1, arc.y1);
     const midX = (arc.x1 + arc.x2) / 2 + Math.sin(time / 15) * 6;
@@ -668,16 +716,18 @@ function render(ctx, game, time) {
   ctx.shadowBlur = 17;
   ctx.shadowColor = abilityId ? abilityDefinition(abilityId).color : "#37bfff";
   ctx.fillStyle = "#5ed1ff";
-  roundedRect(ctx, game.paddleX, PADDLE_Y, PADDLE_WIDTH, PADDLE_HEIGHT, 6);
+  roundedRect(ctx, game.paddleX, PADDLE_Y, game.paddleWidth, PADDLE_HEIGHT, 6);
   ctx.shadowColor = abilityId ? abilityDefinition(abilityId).color : "#fff";
   ctx.shadowBlur = abilityId ? 18 : 14;
   ctx.fillStyle = abilityId === "lightning" ? "#7de6ff"
     : abilityId === "flame" ? "#ff9b3d"
       : abilityId === "explosion" ? "#ff6048"
         : abilityId === "molten" ? "#b7654c" : "#fff";
-  ctx.beginPath();
-  ctx.arc(game.ball.x, game.ball.y, BALL_RADIUS, 0, Math.PI * 2);
-  ctx.fill();
+  for (const ball of game.balls) {
+    ctx.beginPath();
+    ctx.arc(ball.x, ball.y, BALL_RADIUS, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -792,6 +842,8 @@ function mount() {
         : state.replace("-", " ").toUpperCase();
     document.querySelector("#skill-name").textContent = node.name;
     document.querySelector("#skill-description").textContent = node.description;
+    document.querySelector("#skill-current-effect").textContent =
+      state === "purchased" ? node.effect : "Not purchased";
     document.querySelector("#skill-effect").textContent = node.effect;
     document.querySelector("#skill-cost").textContent = node.cost === null ? "—" : `${node.cost}`;
     document.querySelector("#skill-prerequisites").textContent = node.prerequisites.length
@@ -865,13 +917,27 @@ function mount() {
       const label = document.createElement("span");
       label.className = "skill-node-label";
       label.textContent = node.name;
+      const cost = document.createElement("span");
+      cost.className = "skill-node-cost";
+      cost.textContent = node.cost === null ? "" : `${node.cost}`;
       button.addEventListener("click", () => {
         selectedSkillId = node.id;
         renderSkillNetwork();
         document.querySelector("#skill-inspector").scrollIntoView({ block: "nearest" });
       });
-      positionElement.append(button, label);
+      positionElement.append(button, label, cost);
       positionsElement.append(positionElement);
+    }
+    const paths = [...new Set(nodes.map(node => node.path))];
+    for (const pathId of paths) {
+      const node = nodes.find(item => item.path === pathId);
+      const position = positions.get(node.prerequisites.length ? node.id : node.id);
+      const lane = document.createElement("span");
+      lane.className = "skill-lane-label";
+      lane.style.left = `${position.x / width * 100}%`;
+      lane.style.top = `${node.prerequisites.length ? Math.max(93, position.y - 34) : 86}px`;
+      lane.textContent = pathId.replaceAll("-", " ");
+      positionsElement.append(lane);
     }
     skillNetwork.replaceChildren(svg, positionsElement);
     skillNetwork.style.height = `${height}px`;
@@ -1229,7 +1295,7 @@ function mount() {
   canvas.addEventListener("pointermove", event => {
     if (upgradesOpen || event.pointerType !== "mouse") return;
     const rect = canvas.getBoundingClientRect();
-    game.movePaddle((event.clientX - rect.left) * WIDTH / rect.width - PADDLE_WIDTH / 2);
+    game.movePaddle((event.clientX - rect.left) * WIDTH / rect.width - game.paddleWidth / 2);
   });
   canvas.addEventListener("click", () => { if (!upgradesOpen) game.launch(); });
   controls.addEventListener("pointerdown", event => {

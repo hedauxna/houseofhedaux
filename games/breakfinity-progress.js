@@ -3,10 +3,10 @@ import { BRICK_TIERS } from "./breakfinity-bricks.js";
 export const PROGRESS_KEY = "breakfinity.progress.v1";
 export const CURRENCY_SCALE = 4;
 export const UPGRADE_COST_MULTIPLIER = 1.5;
-export const UPGRADE_COST_FACTORS = Object.freeze([1, 1.5, 2.25, 3.4, 5.2, 8.5, 14, 23, 38, 62, 96, 150]);
+export const UPGRADE_COST_FACTORS = Object.freeze([1, 1.5, 2.25, 3.4, 5.2, 8.5, 14, 23, 38, 62, 100, 160, 255, 410, 660]);
 
 export const UPGRADES = Object.freeze({
-  power: { name: "POWER", description: "Ball Damage", baseCost: 2 },
+  power: { name: "POWER", description: "Ball Damage", baseCost: 2, maxLevel: 15 },
   endurance: { name: "ENDURANCE", description: "Run Duration", baseCost: 3, maxLevel: 12 },
   fortune: { name: "FORTUNE", description: "Currency Bonus", baseCost: 4 },
   abundance: { name: "ABUNDANCE", description: "Brick Production", baseCost: 5, maxLevel: 5 }
@@ -71,6 +71,9 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   const elementalNodes = new Set();
   const replacementNodes = new Set();
   const multiplicationNodes = new Set();
+  const paddleWidthNodes = new Set();
+  const ballSpeedNodes = new Set();
+  const multiballNodes = new Set();
   for (const id of new Set(purchasedInput)) {
     const startingBrickMatch = /^abundance-starting-([1-3])$/.exec(id);
     if (startingBrickMatch) {
@@ -102,6 +105,21 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
       multiplicationNodes.add(Number(multiplicationMatch[1]));
       continue;
     }
+    const paddleMatch = /^endurance-paddle-width-([1-3])$/.exec(id);
+    if (paddleMatch) {
+      paddleWidthNodes.add(Number(paddleMatch[1]));
+      continue;
+    }
+    const speedMatch = /^endurance-ball-speed-([1-3])$/.exec(id);
+    if (speedMatch) {
+      ballSpeedNodes.add(Number(speedMatch[1]));
+      continue;
+    }
+    const multiballMatch = /^endurance-multiball-([1-3])$/.exec(id);
+    if (multiballMatch) {
+      multiballNodes.add(Number(multiballMatch[1]));
+      continue;
+    }
     const scoreMultiplierMatch = /^fortune-score-multiplier-([1-5])$/.exec(id);
     if (scoreMultiplierMatch) {
       scoreMultiplierNodes.add(Number(scoreMultiplierMatch[1]));
@@ -128,6 +146,9 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   const maxComboFortuneLevel = Math.max(0, ...comboFortuneNodes);
   const maxReplacementLevel = Math.max(0, ...replacementNodes);
   const maxMultiplicationLevel = Math.max(0, ...multiplicationNodes);
+  const maxPaddleWidthLevel = Math.max(0, ...paddleWidthNodes);
+  const maxBallSpeedLevel = Math.max(0, ...ballSpeedNodes);
+  const maxMultiballLevel = Math.max(0, ...multiballNodes);
   if (maxStartingBrickLevel > 0 && levels.abundance < 1) {
     throw new Error("Breakfinity save data contains starting brick nodes without their Brick Production prerequisite.");
   }
@@ -142,6 +163,9 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   }
   if ((maxReplacementLevel > 0 || maxMultiplicationLevel > 0) && levels.abundance < 1) {
     throw new Error("Breakfinity save data contains brick spawning nodes without Brick Production I.");
+  }
+  if ((maxPaddleWidthLevel > 0 || maxBallSpeedLevel > 0 || maxMultiballLevel > 0) && levels.endurance < 1) {
+    throw new Error("Breakfinity save data contains Endurance branch nodes without Endurance I.");
   }
   const purchasedNodeIds = [
     ...Object.entries(levels).flatMap(([branch, level]) =>
@@ -158,7 +182,10 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     ...Array.from({ length: maxComboFortuneLevel }, (_, index) => `fortune-combo-fortune-${index + 1}`),
     ...Array.from({ length: maxStartingBrickLevel }, (_, index) => `abundance-starting-${index + 1}`),
     ...Array.from({ length: maxReplacementLevel }, (_, index) => `abundance-replacement-${index + 1}`),
-    ...Array.from({ length: maxMultiplicationLevel }, (_, index) => `abundance-multiplication-${index + 1}`)
+    ...Array.from({ length: maxMultiplicationLevel }, (_, index) => `abundance-multiplication-${index + 1}`),
+    ...Array.from({ length: maxPaddleWidthLevel }, (_, index) => `endurance-paddle-width-${index + 1}`),
+    ...Array.from({ length: maxBallSpeedLevel }, (_, index) => `endurance-ball-speed-${index + 1}`),
+    ...Array.from({ length: maxMultiballLevel }, (_, index) => `endurance-multiball-${index + 1}`)
   ];
   return {
     version: 1,
