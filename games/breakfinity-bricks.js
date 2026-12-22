@@ -49,3 +49,22 @@ export function newlyUnlockedTiers(runScore, unlockedTierIds) {
 export function nextBrickTier(unlockedTierIds) {
   return BRICK_TIERS[unlockedTierIds.length] || null;
 }
+
+export function brickEvolutionProgress(totalScore, unlockedTierIds) {
+  const current = highestUnlockedTier(unlockedTierIds);
+  const next = nextBrickTier(unlockedTierIds);
+  if (!next) {
+    return Object.freeze({ current, next: null, previousMilestone: current.unlockScore, nextMilestone: current.unlockScore, percent: 100 });
+  }
+  const span = next.unlockScore - current.unlockScore;
+  const percent = span > 0
+    ? Math.max(0, Math.min(100, (totalScore - current.unlockScore) / span * 100))
+    : 100;
+  return Object.freeze({
+    current,
+    next,
+    previousMilestone: current.unlockScore,
+    nextMilestone: next.unlockScore,
+    percent
+  });
+}

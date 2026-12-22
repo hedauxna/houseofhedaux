@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCash, formatWholeNumber, loadProgress, newProgress } from "./breakfinity-progress.js";
-import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
-import { SKILL_BRANCHES, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
+import { BRICK_TIERS, brickEvolutionProgress, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
+import { SKILL_BRANCHES, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, POWER_UP_VISUALS, abilityDefinition } from "./breakfinity-powers.js";
 
 const WIDTH = 360;
@@ -15,9 +15,9 @@ const BRICK_HEIGHT = 20;
 const BALL_DAMAGE = 2;
 const SPAWN_ANIMATION = 0.3;
 const BRICK_AREA_TOP = 16;
-const BRICK_AREA_HEIGHT = 324;
+const BRICK_AREA_HEIGHT = 360;
 const BRICK_SLOT_COLUMNS = 6;
-const BRICK_SLOT_ROWS = 9;
+const BRICK_SLOT_ROWS = 10;
 const BRICK_COLUMN_STEP = 61;
 const BRICK_ROW_STEP = 36;
 const BRICK_LEFT = (WIDTH - (BRICK_SLOT_COLUMNS - 1) * BRICK_COLUMN_STEP - BRICK_WIDTH) / 2;
@@ -75,6 +75,7 @@ export class BreakfinityGame {
     this.runRicochetFactor = ricochetFactor(this.progress);
     this.runRicochetScoreMultiplier = ricochetScoreMultiplier(this.progress);
     this.runPowerUpScoreMultiplier = powerUpScoreMultiplier(this.progress);
+    this.runElementalEffectiveness = elementalEffectiveness(this.progress);
     this.runCurrencyMultiplier = currencyMultiplier(this.progress);
     this.runPowerUpDurationMultiplier = powerUpDurationMultiplier(this.progress);
     this.runCriticalChance = criticalChance(this.progress);
@@ -304,7 +305,8 @@ export class BreakfinityGame {
       brick,
       this.ballDamage * this.lastHitMultiplier *
         (this.activeAbilities.has("molten")
-          ? 1 + (this.progress.legacyEffects?.moltenDamageBonus || 0) : 1) *
+          ? (1 + (this.progress.legacyEffects?.moltenDamageBonus || 0)) *
+            this.runElementalEffectiveness : 1) *
         (critical ? this.runCriticalDamageMultiplier : 1),
       { countComboScore: true, critical }
     );
@@ -324,7 +326,8 @@ export class BreakfinityGame {
   }
 
   applyLightning(source, originalDamage) {
-    const amount = Math.max(1, originalDamage * POWER_UP_BALANCE.lightning.damageMultiplier);
+    const amount = Math.max(1, originalDamage * POWER_UP_BALANCE.lightning.damageMultiplier *
+      this.runElementalEffectiveness);
     const eligible = this.bricks.filter(brick => brick !== source && brick.health > 0);
     for (let index = eligible.length - 1; index > 0; index--) {
       const swapIndex = Math.floor(Math.random() * (index + 1));
@@ -349,7 +352,8 @@ export class BreakfinityGame {
     );
     const x = source.x + BRICK_WIDTH / 2;
     const y = source.y + BRICK_HEIGHT / 2;
-    const amount = Math.max(1, originalDamage * POWER_UP_BALANCE.explosive.damageMultiplier);
+    const amount = Math.max(1, originalDamage * POWER_UP_BALANCE.explosive.damageMultiplier *
+      this.runElementalEffectiveness);
     this.shockwaves.push({ x, y, life: 0.32, level: 1 });
     for (const target of [...this.bricks]) {
       if (target === source) continue;
@@ -395,7 +399,7 @@ export class BreakfinityGame {
           this.ballDamage * POWER_UP_BALANCE.flame.damageMultiplier,
           this.progress.legacyEffects?.flameDamagePerSecond || 0
         );
-        this.applyBrickDamage(brick, ticks * burnDamage);
+        this.applyBrickDamage(brick, ticks * burnDamage * this.runElementalEffectiveness);
       }
     }
     for (const arc of this.arcs) arc.life -= dt;
@@ -958,6 +962,7 @@ function mount() {
     }
   }
   const game = new BreakfinityGame(progress, persistProgress);
+  if (params.has("breakfinityTest")) window.breakfinityTestGame = game;
   storageRetry.addEventListener("click", () => persistProgress(game.progress));
   const canvas = document.querySelector("#arena");
   const ctx = canvas.getContext("2d");
@@ -1115,7 +1120,7 @@ function mount() {
         circle.dataset.level = `${node.level}`;
         const tier = document.createElement("span");
         tier.className = "path-node-tier";
-        tier.textContent = ["I", "II", "III", "IV"][node.level - 1];
+        tier.textContent = ["I", "II", "III", "IV", "V"][node.level - 1];
         circle.append(tier);
         if (nodeState !== "purchased") {
           const cost = document.createElement("span");
@@ -1191,20 +1196,34 @@ function mount() {
   }
 
   function renderTreeEvolution() {
-    const highest = highestUnlockedTier(game.progress.unlockedBrickTiers);
-    const next = nextBrickTier(game.progress.unlockedBrickTiers);
-    document.querySelector("#tree-total-score").textContent = formatWholeNumber(game.progress.totalScore);
-    document.querySelector("#tree-highest-brick").textContent = highest.name.toUpperCase();
-    document.querySelector("#tree-next-brick").textContent = next ? next.name.toUpperCase() : "ALL";
+    const journey = brickEvolutionProgress(
+      game.progress.totalScore,
+      game.progress.unlockedBrickTiers
+    );
+    const unlocked = new Set(game.progress.unlockedBrickTiers);
+    document.querySelector("#tree-current-label").textContent = `${journey.current.name.toUpperCase()} UNLOCKED`;
+    document.querySelector("#tree-next-label").textContent = journey.next
+      ? `NEXT: ${journey.next.name.toUpperCase()}` : "ALL BRICKS UNLOCKED";
+    const journeyElement = document.querySelector("#brick-evolution-journey");
+    journeyElement.replaceChildren(...BRICK_TIERS.map(tier => {
+      const item = document.createElement("span");
+      item.className = "brick-evolution-step";
+      item.style.setProperty("--brick-color", tier.highlight);
+      item.classList.toggle("unlocked", unlocked.has(tier.id));
+      item.classList.toggle("current", tier.id === journey.current.id);
+      item.classList.toggle("next", tier.id === journey.next?.id);
+      item.innerHTML = `<i></i><strong>${tier.name.toUpperCase()}</strong><small>${formatWholeNumber(tier.unlockScore)}</small>`;
+      return item;
+    }));
     const fill = document.querySelector("#tree-evolution-fill");
-    if (!next) {
-      fill.style.width = "100%";
-      document.querySelector("#tree-evolution-target").textContent = "ALL BRICK TIERS UNLOCKED";
-      return;
-    }
-    fill.style.width = `${Math.min(100, game.progress.totalScore / next.unlockScore * 100)}%`;
+    fill.style.width = `${journey.percent}%`;
     document.querySelector("#tree-evolution-target").textContent =
-      `${formatWholeNumber(game.progress.totalScore)} / ${formatWholeNumber(next.unlockScore)}`;
+      journey.next
+        ? `${formatWholeNumber(journey.previousMilestone)} → ${formatWholeNumber(game.progress.totalScore)} / ${formatWholeNumber(journey.nextMilestone)} · ${Math.floor(journey.percent)}% Progress`
+        : `${formatWholeNumber(game.progress.totalScore)} · 100% Progress`;
+  }
+  if (params.has("breakfinityTest")) {
+    window.breakfinityTestRenderTreeEvolution = renderTreeEvolution;
   }
 
   function renderSkillTabs() {

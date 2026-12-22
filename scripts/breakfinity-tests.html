@@ -17,39 +17,78 @@
         const progressModule = await importInFrame(new URL("games/breakfinity-progress.js", base).href);
         const skills = await importInFrame(new URL("games/breakfinity-skills.js", base).href);
         const powers = await importInFrame(new URL("games/breakfinity-powers.js", base).href);
+        const bricks = await importInFrame(new URL("games/breakfinity-bricks.js", base).href);
         const { BreakfinityGame } = gameModule;
         const { loadProgress, newProgress } = progressModule;
         const branches = skills.SKILL_BRANCHES;
         assert(branches.length === 4, "Exactly four branches exist.");
         assert(branches.every(branch => {
           const paths = skills.orderedSkillPaths(branch.id);
-          return paths.length === 4 && paths.every(path => path.length === 4);
-        }), "Every branch has four paths with four levels.");
-        assert(branches.flatMap(branch => skills.buildSkillBranch(branch.id)).length === 64,
-          "Exactly 64 purchase nodes exist.");
+          return paths.length === 4 && paths.every(path => path.length === 5);
+        }), "Every branch has four paths with five levels.");
+        assert(branches.flatMap(branch => skills.buildSkillBranch(branch.id)).length === 80,
+          "Exactly 80 purchase nodes exist.");
         assert(branches.flatMap(branch => skills.buildSkillBranch(branch.id)).every(node =>
           node.level === 1 ? node.prerequisites.length === 0 :
             node.prerequisites.join() === skills.nodeId(node.branch, node.path, node.level - 1)
         ), "Levels require only the prior node in their path.");
 
-        const expectedCosts = "2,6,16,48,3,9,24,72,4,12,32,96,10,38,100,300,3,9,24,72,4,12,32,96,10,38,100,300,5,15,40,120,3,9,24,72,4,12,32,96,5,15,40,120,10,30,80,240,5,15,40,120,4,12,32,96,5,15,40,120,10,30,80,240";
+        const expectedCosts = "2,6,16,48,240,3,9,24,72,360,8,20,50,125,300,30,75,200,500,1500,3,9,24,72,360,4,12,32,96,480,30,75,200,500,1500,5,15,40,120,600,3,9,24,72,360,4,12,32,96,480,5,15,40,120,600,10,30,80,240,1200,5,15,40,120,600,4,12,32,96,480,5,15,40,120,600,10,30,80,240,1200";
         assert(branches.flatMap(branch => skills.buildSkillBranch(branch.id)).map(node => node.cost).join(",") === expectedCosts,
           "Upgrade costs apply 1x/1.5x/2x/3x tier pacing.");
         assert(skills.UPGRADE_COST_TIER_MULTIPLIERS.join(",") === "1,1.5,2,3" &&
+          skills.TIER_V_COST_MULTIPLIER === 5 &&
           branches.every(branch => skills.orderedSkillPaths(branch.id).every(path =>
+            ["power:ricochet", "power:power-ups", "endurance:multiball"].includes(`${branch.id}:${path[0].path}`) ||
             path[0].cost === skills.BASE_UPGRADE_COSTS[branch.id][path[0].path][0]
           )),
-          "Tier I prices remain unchanged and balancing multipliers are centralized.");
+          "Tier I prices remain unchanged except approved Ricochet, Power-ups and Multiball pacing overrides.");
 
         const damageProgress = newProgress();
-        damageProgress.purchasedNodeIds.push(...[1, 2, 3, 4].map(level => `power-damage-${level}`));
-        assert(skills.ballDamage(damageProgress) === 32, "Damage IV is 32 total base damage.");
+        damageProgress.purchasedNodeIds.push(...[1, 2, 3, 4, 5].map(level => `power-damage-${level}`));
+        assert(skills.ballDamage(damageProgress) === 64, "Damage V is 64 total base damage.");
+        const tierFiveProgress = newProgress();
+        tierFiveProgress.purchasedNodeIds.push(
+          ...[1, 2, 3, 4, 5].flatMap(level => [
+            `power-ricochet-${level}`,
+            `power-power-ups-${level}`,
+            `endurance-duration-${level}`,
+            `endurance-speed-${level}`,
+            `endurance-multiball-${level}`,
+            `endurance-power-up-duration-${level}`,
+            `fortune-currency-${level}`,
+            `fortune-score-${level}`,
+            `fortune-ricochet-score-${level}`,
+            `fortune-power-up-score-${level}`,
+            `abundance-production-${level}`,
+            `abundance-starting-bricks-${level}`,
+            `abundance-expanded-arena-${level}`,
+            `abundance-multiplication-${level}`
+          ])
+        );
+        assert(skills.ricochetFactor(tierFiveProgress) === 3.5 &&
+          skills.elementalEffectiveness(tierFiveProgress) === 1.5 &&
+          skills.runDuration(tierFiveProgress) === 120 &&
+          skills.ballSpeedMultiplier(tierFiveProgress) === 1.5 &&
+          skills.multiballCount(tierFiveProgress) === 6 &&
+          skills.powerUpDurationMultiplier(tierFiveProgress) === 2.25,
+          "Power and Endurance Tier V effects apply with the 120-second duration cap.");
+        assert(skills.currencyMultiplier(tierFiveProgress) === 8 &&
+          skills.permanentScoreMultiplier(tierFiveProgress) === 8 &&
+          skills.ricochetScoreMultiplier(tierFiveProgress) === 8 &&
+          skills.powerUpScoreMultiplier(tierFiveProgress) === 8,
+          "All Fortune paths reach x8 at Tier V.");
+        assert(skills.brickProductionInterval(tierFiveProgress) === 3 &&
+          skills.startingBrickCount(tierFiveProgress) === 20 &&
+          skills.expandedArenaRows(tierFiveProgress) === 10 &&
+          skills.brickMultiplicationChance(tierFiveProgress) === 0.5,
+          "All Abundance Tier V effects apply.");
 
         const criticalProgress = newProgress();
-        criticalProgress.purchasedNodeIds.push(...[1, 2, 3, 4].map(level => `power-critical-${level}`));
-        assert(skills.criticalChance(criticalProgress) === 0.15 &&
+        criticalProgress.purchasedNodeIds.push(...[1, 2, 3, 4, 5].map(level => `power-critical-${level}`));
+        assert(skills.criticalChance(criticalProgress) === 0.2 &&
           skills.criticalDamageMultiplier(criticalProgress) === 3,
-          "Critical ends at 15% chance and x3 damage.");
+          "Critical V ends at 20% chance and x3 damage.");
 
         const comboProgress = newProgress();
         comboProgress.purchasedNodeIds.push(...[1, 2, 3, 4].map(level => `power-damage-${level}`), "power-ricochet-1");
@@ -209,6 +248,15 @@
           "Migration preserves core progress and purchased abilities.");
         assert(persisted.size === 1 && migrated.migrationReport.length > 0,
           "Migration validates and backs up the original save with a developer report.");
+        const tierFiveSave = newProgress();
+        tierFiveSave.purchasedNodeIds.push(...[1, 2, 3, 4, 5].map(level => `power-damage-${level}`));
+        tierFiveSave.levels = skills.purchasedPathLevels(tierFiveSave.purchasedNodeIds);
+        const restoredTierFive = loadProgress({
+          getItem: () => JSON.stringify(tierFiveSave)
+        });
+        assert(restoredTierFive.purchasedNodeIds.length === 5 &&
+          restoredTierFive.levels.power.damage === 5,
+          "Tier V save ownership restores without migration or reset.");
         let rejectedUnknownMigration = false;
         try {
           loadProgress({ getItem: () => JSON.stringify({
@@ -224,16 +272,21 @@
         const upgradeScreen = document.querySelector("#upgrades-screen");
         const pathGrid = document.querySelector("#skill-paths");
         assert(document.querySelectorAll(".skill-path").length === 4 &&
-          document.querySelectorAll(".path-progress-node").length === 16,
-          "The selected branch displays four paths and all sixteen nodes.");
+          document.querySelectorAll(".path-progress-node").length === 20,
+          "The selected branch displays four paths and all twenty nodes.");
         assert(pathGrid.scrollWidth <= pathGrid.clientWidth &&
           upgradeScreen.scrollWidth <= upgradeScreen.clientWidth,
           "The four-path upgrade layout has no horizontal overflow.");
+        assert([...document.querySelectorAll(".path-progress-node")].every(node => {
+          const nodeRect = node.getBoundingClientRect();
+          const screenRect = upgradeScreen.getBoundingClientRect();
+          return nodeRect.top >= screenRect.top && nodeRect.bottom <= screenRect.bottom;
+        }), "All five tiers fit vertically within the upgrade screen.");
         const headers = [...document.querySelectorAll(".skill-path-heading")];
         assert(headers.length === 4 && new Set(headers.map(header =>
           Math.round(header.getBoundingClientRect().height))).size === 1,
           "All path headers use the same fixed height.");
-        const alignedTiers = [0, 1, 2, 3].every(tier => {
+        const alignedTiers = [0, 1, 2, 3, 4].every(tier => {
           const tops = [...document.querySelectorAll(".skill-path")].map(path =>
             Math.round(path.querySelectorAll(".path-progress-node")[tier].getBoundingClientRect().top));
           return Math.max(...tops) - Math.min(...tops) <= 1;
@@ -250,6 +303,14 @@
           gameModule.compactUpgradeCost(10000) === "10K" &&
           gameModule.compactUpgradeCost(100000) === "100K",
           "Large prices use readable compact formatting.");
+        const evolution = bricks.brickEvolutionProgress(81079, ["red", "orange", "yellow", "green", "blue"]);
+        assert(evolution.current.id === "blue" && evolution.next.id === "purple" &&
+          Math.round(evolution.percent) === 56 &&
+          evolution.previousMilestone === 25000 && evolution.nextMilestone === 125000,
+          "Brick Evolution progress is calculated between milestone thresholds.");
+        assert(bricks.BRICK_TIERS.map(tier => tier.unlockScore).join(",") ===
+          "0,250,1000,5000,25000,125000,625000",
+          "All seven brick evolution milestones remain unchanged.");
         assert(frame.contentWindow.getComputedStyle(document.querySelector(".game-header")).display === "none" &&
           document.querySelector(".game-shell").classList.contains("upgrades-active"),
           "Gameplay statistics hide while the expanded upgrade screen is active.");
@@ -293,6 +354,19 @@
         assert(!document.querySelector(".game-shell").classList.contains("upgrades-active") &&
           frame.contentWindow.getComputedStyle(document.querySelector(".game-header")).display !== "none",
           "Closing Upgrades restores gameplay statistics without resetting them.");
+        const visibleGame = frame.contentWindow.breakfinityTestGame;
+        visibleGame.progress = {
+          ...visibleGame.progress,
+          totalScore: 81079,
+          unlockedBrickTiers: ["red", "orange", "yellow", "green", "blue"]
+        };
+        frame.contentWindow.breakfinityTestRenderTreeEvolution();
+        assert(document.querySelectorAll(".brick-evolution-step").length === 7,
+          "Run Complete displays all seven brick evolution tiers.");
+        assert(Math.round(Number.parseFloat(document.querySelector("#tree-evolution-fill").style.width)) === 56 &&
+          document.querySelector("#tree-current-label").textContent === "BLUE UNLOCKED" &&
+          document.querySelector("#tree-next-label").textContent === "NEXT: PURPLE",
+          "Run Complete shows the correct current, next and milestone-relative progress.");
         results.textContent = "PASS: all Phase 4 Breakfinity checks completed.";
       } catch (error) {
         results.textContent = `FAIL: ${error.message}\n${error.stack || ""}`;

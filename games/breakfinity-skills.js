@@ -35,29 +35,38 @@ export const BASE_UPGRADE_COSTS = Object.freeze({
 });
 
 export const UPGRADE_COST_TIER_MULTIPLIERS = Object.freeze([1, 1.5, 2, 3]);
+export const TIER_V_COST_MULTIPLIER = 5;
+export const UPGRADE_COST_OVERRIDES = Object.freeze({
+  "power:ricochet": Object.freeze([8, 20, 50, 125, 300]),
+  "power:power-ups": Object.freeze([30, 75, 200, 500, 1500]),
+  "endurance:multiball": Object.freeze([30, 75, 200, 500, 1500])
+});
 export const UPGRADE_COSTS = Object.freeze(Object.fromEntries(
   Object.entries(BASE_UPGRADE_COSTS).map(([branchId, paths]) => [
     branchId,
     Object.freeze(Object.fromEntries(Object.entries(paths).map(([pathId, costs]) => [
       pathId,
-      Object.freeze(costs.map((cost, index) =>
-        Math.round(cost * UPGRADE_COST_TIER_MULTIPLIERS[index])
-      ))
+      UPGRADE_COST_OVERRIDES[`${branchId}:${pathId}`] ?? Object.freeze([
+        ...costs.map((cost, index) =>
+          Math.round(cost * UPGRADE_COST_TIER_MULTIPLIERS[index])
+        ),
+        Math.round(costs.at(-1) * UPGRADE_COST_TIER_MULTIPLIERS[3]) * TIER_V_COST_MULTIPLIER
+      ])
     ])))
   ])
 ));
 
-export const DAMAGE_VALUES = Object.freeze([4, 8, 16, 32]);
-export const RUN_DURATIONS = Object.freeze([75, 90, 105, 120]);
-export const BALL_SPEED_MULTIPLIERS = Object.freeze([1.1, 1.2, 1.3, 1.4]);
-export const MULTIBALL_COUNTS = Object.freeze([2, 3, 4, 5]);
-export const POWER_UP_DURATION_MULTIPLIERS = Object.freeze([1.25, 1.5, 1.75, 2]);
-export const FORTUNE_MULTIPLIERS = Object.freeze([1.5, 2, 3, 5]);
-export const PRODUCTION_INTERVALS = Object.freeze([10, 8, 6, 4]);
-export const STARTING_BRICK_COUNTS = Object.freeze([8, 10, 12, 16]);
-export const ARENA_ROWS = Object.freeze([6, 7, 8, 9]);
-export const MULTIPLICATION_CHANCES = Object.freeze([0.1, 0.2, 0.3, 0.4]);
-export const RICOCHET_FACTORS = Object.freeze([1.5, 2, 2.5, 3]);
+export const DAMAGE_VALUES = Object.freeze([4, 8, 16, 32, 64]);
+export const RUN_DURATIONS = Object.freeze([75, 90, 105, 120, 120]);
+export const BALL_SPEED_MULTIPLIERS = Object.freeze([1.1, 1.2, 1.3, 1.4, 1.5]);
+export const MULTIBALL_COUNTS = Object.freeze([2, 3, 4, 5, 6]);
+export const POWER_UP_DURATION_MULTIPLIERS = Object.freeze([1.25, 1.5, 1.75, 2, 2.25]);
+export const FORTUNE_MULTIPLIERS = Object.freeze([1.5, 2, 3, 5, 8]);
+export const PRODUCTION_INTERVALS = Object.freeze([10, 8, 6, 4, 3]);
+export const STARTING_BRICK_COUNTS = Object.freeze([8, 10, 12, 16, 20]);
+export const ARENA_ROWS = Object.freeze([6, 7, 8, 9, 10]);
+export const MULTIPLICATION_CHANCES = Object.freeze([0.1, 0.2, 0.3, 0.4, 0.5]);
+export const RICOCHET_FACTORS = Object.freeze([1.5, 2, 2.5, 3, 3.5]);
 
 const PATH_DEFINITIONS = Object.freeze({
   power: [
@@ -66,18 +75,20 @@ const PATH_DEFINITIONS = Object.freeze({
       "10% critical chance, x2 critical damage",
       "10% critical chance, x2.5 critical damage",
       "15% critical chance, x2.5 critical damage",
-      "15% critical chance, x3 critical damage"
+      "15% critical chance, x3 critical damage",
+      "20% critical chance, x3 critical damage"
     ]),
     path("ricochet", "Ricochet", RICOCHET_FACTORS, value => `x${value} consecutive-hit multiplier`),
     path("power-ups", "Power-ups", [
       "Unlock Flame",
       "Unlock Explosive",
       "Unlock Lightning",
-      "Unlock Molten Lead"
+      "Unlock Molten Lead",
+      "+50% effectiveness for all elemental abilities"
     ])
   ],
   endurance: [
-    path("duration", "Run Duration", RUN_DURATIONS, value => `${value}-second run`),
+    path("duration", "Run Duration", RUN_DURATIONS, value => value === 120 ? "120-second cap maintained" : `${value}-second run`),
     path("speed", "Ball Speed", BALL_SPEED_MULTIPLIERS, value => `+${Math.round((value - 1) * 100)}% total ball speed`),
     path("multiball", "Multiball", MULTIBALL_COUNTS, value => `${value} starting balls`),
     path("power-up-duration", "Power-up Duration", POWER_UP_DURATION_MULTIPLIERS, value => `+${Math.round((value - 1) * 100)}% total duration`)
@@ -111,7 +122,7 @@ function path(id, name, effects, formatter = String) {
 }
 
 function roman(level) {
-  return ["I", "II", "III", "IV"][level - 1];
+  return ["I", "II", "III", "IV", "V"][level - 1];
 }
 
 export function nodeId(branchId, pathId, level) {
@@ -151,7 +162,7 @@ export function purchasedNodeIdsForLevels(levels) {
   return Object.entries(levels).flatMap(([branchId, paths]) =>
     typeof paths !== "object" || paths === null ? [] :
       Object.entries(paths).flatMap(([pathId, level]) =>
-        Array.from({ length: Math.max(0, Math.min(4, level)) }, (_, index) =>
+        Array.from({ length: Math.max(0, Math.min(5, level)) }, (_, index) =>
           nodeId(branchId, pathId, index + 1)
         )
       )
@@ -164,7 +175,7 @@ export function purchasedPathLevel(purchasedNodeIds, branchId, pathId) {
   for (const id of purchasedNodeIds) {
     if (id.startsWith(prefix)) level = Math.max(level, Number(id.slice(prefix.length)) || 0);
   }
-  return Math.min(4, level);
+  return Math.min(5, level);
 }
 
 export function purchasedPathLevels(purchasedNodeIds) {
@@ -233,7 +244,7 @@ export function powerUpScoreMultiplier(progress) {
 
 export function criticalChance(progress) {
   const level = purchasedPathLevel(progress.purchasedNodeIds, "power", "critical");
-  const upgraded = level >= 3 ? 0.15 : level >= 1 ? 0.1 : 0.05;
+  const upgraded = level >= 5 ? 0.2 : level >= 3 ? 0.15 : level >= 1 ? 0.1 : 0.05;
   return Math.max(upgraded, progress.legacyEffects?.criticalChance ?? 0.05);
 }
 
@@ -258,7 +269,7 @@ export function startingBrickCount(progress) {
 
 export function expandedArenaRows(progress) {
   const upgraded = totalEffect(ARENA_ROWS, purchasedPathLevel(progress.purchasedNodeIds, "abundance", "expanded-arena"), 5);
-  return Math.min(9, Math.max(upgraded, progress.legacyEffects?.arenaRows || 5));
+  return Math.min(10, Math.max(upgraded, progress.legacyEffects?.arenaRows || 5));
 }
 
 export function brickMultiplicationChance(progress) {
@@ -269,6 +280,10 @@ export function brickMultiplicationChance(progress) {
 export function hasAbility(progress, abilityId) {
   const index = ELEMENTAL_ABILITIES.findIndex(ability => ability.id === abilityId);
   return index >= 0 && purchasedPathLevel(progress.purchasedNodeIds, "power", "power-ups") > index;
+}
+
+export function elementalEffectiveness(progress) {
+  return purchasedPathLevel(progress.purchasedNodeIds, "power", "power-ups") >= 5 ? 1.5 : 1;
 }
 
 export function skillBranch(branchId) {
