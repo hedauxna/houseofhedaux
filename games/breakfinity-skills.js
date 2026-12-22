@@ -7,54 +7,61 @@ export const SKILL_BRANCHES = Object.freeze([
   branch("abundance", "ABUNDANCE", "Brick generation and arena capacity", "#52c985")
 ]);
 
-export const BASE_UPGRADE_COSTS = Object.freeze({
+export const PREVIOUS_UPGRADE_COSTS = Object.freeze({
   power: Object.freeze({
-    damage: [2, 4, 8, 16],
-    critical: [3, 6, 12, 24],
-    ricochet: [4, 8, 16, 32],
-    "power-ups": [10, 25, 50, 100]
+    damage: [2, 6, 16, 48, 240],
+    critical: [3, 9, 24, 72, 360],
+    ricochet: [8, 20, 50, 125, 300],
+    "power-ups": [30, 75, 200, 500, 1500]
   }),
   endurance: Object.freeze({
-    duration: [3, 6, 12, 24],
-    speed: [4, 8, 16, 32],
-    multiball: [10, 25, 50, 100],
-    "power-up-duration": [5, 10, 20, 40]
+    duration: [3, 9, 24, 72, 360],
+    speed: [4, 12, 32, 96, 480],
+    multiball: [30, 75, 200, 500, 1500],
+    "power-up-duration": [5, 15, 40, 120, 600]
   }),
   fortune: Object.freeze({
-    currency: [3, 6, 12, 24],
-    score: [4, 8, 16, 32],
-    "ricochet-score": [5, 10, 20, 40],
-    "power-up-score": [10, 20, 40, 80]
+    currency: [3, 9, 24, 72, 360],
+    score: [4, 12, 32, 96, 480],
+    "ricochet-score": [5, 15, 40, 120, 600],
+    "power-up-score": [10, 30, 80, 240, 1200]
   }),
   abundance: Object.freeze({
-    production: [5, 10, 20, 40],
-    "starting-bricks": [4, 8, 16, 32],
-    "expanded-arena": [5, 10, 20, 40],
-    multiplication: [10, 20, 40, 80]
+    production: [5, 15, 40, 120, 600],
+    "starting-bricks": [4, 12, 32, 96, 480],
+    "expanded-arena": [5, 15, 40, 120, 600],
+    multiplication: [10, 30, 80, 240, 1200]
   })
 });
 
-export const UPGRADE_COST_TIER_MULTIPLIERS = Object.freeze([1, 1.5, 2, 3]);
-export const TIER_V_COST_MULTIPLIER = 5;
-export const UPGRADE_COST_OVERRIDES = Object.freeze({
-  "power:ricochet": Object.freeze([8, 20, 50, 125, 300]),
-  "power:power-ups": Object.freeze([30, 75, 200, 500, 1500]),
-  "endurance:multiball": Object.freeze([30, 75, 200, 500, 1500])
+export const PHASE_46_PRICE_ADJUSTMENTS = Object.freeze([1, 1.5, 1.75, 2, 2.25]);
+
+export const UPGRADE_COSTS = Object.freeze({
+  power: Object.freeze({
+    damage: [2, 9, 28, 96, 540],
+    critical: [3, 14, 42, 144, 810],
+    ricochet: [8, 30, 88, 250, 675],
+    "power-ups": [30, 113, 350, 1000, 3375]
+  }),
+  endurance: Object.freeze({
+    duration: [3, 14, 42, 144, 810],
+    speed: [4, 18, 56, 192, 1080],
+    multiball: [30, 113, 350, 1000, 3375],
+    "power-up-duration": [5, 23, 70, 240, 1350]
+  }),
+  fortune: Object.freeze({
+    currency: [3, 14, 42, 144, 810],
+    score: [4, 18, 56, 192, 1080],
+    "ricochet-score": [5, 23, 70, 240, 1350],
+    "power-up-score": [10, 45, 140, 480, 2700]
+  }),
+  abundance: Object.freeze({
+    production: [5, 23, 70, 240, 1350],
+    "starting-bricks": [4, 18, 56, 192, 1080],
+    "expanded-arena": [5, 23, 70, 240, 1350],
+    multiplication: [10, 45, 140, 480, 2700]
+  })
 });
-export const UPGRADE_COSTS = Object.freeze(Object.fromEntries(
-  Object.entries(BASE_UPGRADE_COSTS).map(([branchId, paths]) => [
-    branchId,
-    Object.freeze(Object.fromEntries(Object.entries(paths).map(([pathId, costs]) => [
-      pathId,
-      UPGRADE_COST_OVERRIDES[`${branchId}:${pathId}`] ?? Object.freeze([
-        ...costs.map((cost, index) =>
-          Math.round(cost * UPGRADE_COST_TIER_MULTIPLIERS[index])
-        ),
-        Math.round(costs.at(-1) * UPGRADE_COST_TIER_MULTIPLIERS[3]) * TIER_V_COST_MULTIPLIER
-      ])
-    ])))
-  ])
-));
 
 export const DAMAGE_VALUES = Object.freeze([4, 8, 16, 32, 64]);
 export const RUN_DURATIONS = Object.freeze([75, 90, 105, 120, 120]);
@@ -90,8 +97,8 @@ const PATH_DEFINITIONS = Object.freeze({
   endurance: [
     path("duration", "Run Duration", RUN_DURATIONS, value => value === 120 ? "120-second cap maintained" : `${value}-second run`),
     path("speed", "Ball Speed", BALL_SPEED_MULTIPLIERS, value => `+${Math.round((value - 1) * 100)}% total ball speed`),
-    path("multiball", "Multiball", MULTIBALL_COUNTS, value => `${value} starting balls`),
-    path("power-up-duration", "Power-up Duration", POWER_UP_DURATION_MULTIPLIERS, value => `+${Math.round((value - 1) * 100)}% total duration`)
+    path("power-up-duration", "Power-up Duration", POWER_UP_DURATION_MULTIPLIERS, value => `+${Math.round((value - 1) * 100)}% total duration`),
+    path("multiball", "Multiball", MULTIBALL_COUNTS, value => `${value} starting balls`)
   ],
   fortune: [
     path("currency", "Cash Multiplier", FORTUNE_MULTIPLIERS, value => `x${value} cash`),

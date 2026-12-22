@@ -33,16 +33,31 @@
             node.prerequisites.join() === skills.nodeId(node.branch, node.path, node.level - 1)
         ), "Levels require only the prior node in their path.");
 
-        const expectedCosts = "2,6,16,48,240,3,9,24,72,360,8,20,50,125,300,30,75,200,500,1500,3,9,24,72,360,4,12,32,96,480,30,75,200,500,1500,5,15,40,120,600,3,9,24,72,360,4,12,32,96,480,5,15,40,120,600,10,30,80,240,1200,5,15,40,120,600,4,12,32,96,480,5,15,40,120,600,10,30,80,240,1200";
+        const expectedCosts = "2,9,28,96,540,3,14,42,144,810,8,30,88,250,675,30,113,350,1000,3375,3,14,42,144,810,4,18,56,192,1080,5,23,70,240,1350,30,113,350,1000,3375,3,14,42,144,810,4,18,56,192,1080,5,23,70,240,1350,10,45,140,480,2700,5,23,70,240,1350,4,18,56,192,1080,5,23,70,240,1350,10,45,140,480,2700";
         assert(branches.flatMap(branch => skills.buildSkillBranch(branch.id)).map(node => node.cost).join(",") === expectedCosts,
-          "Upgrade costs apply 1x/1.5x/2x/3x tier pacing.");
-        assert(skills.UPGRADE_COST_TIER_MULTIPLIERS.join(",") === "1,1.5,2,3" &&
-          skills.TIER_V_COST_MULTIPLIER === 5 &&
+          "Final Phase 4.6 prices are stored centrally.");
+        assert(skills.PHASE_46_PRICE_ADJUSTMENTS.join(",") === "1,1.5,1.75,2,2.25" &&
           branches.every(branch => skills.orderedSkillPaths(branch.id).every(path =>
-            ["power:ricochet", "power:power-ups", "endurance:multiball"].includes(`${branch.id}:${path[0].path}`) ||
-            path[0].cost === skills.BASE_UPGRADE_COSTS[branch.id][path[0].path][0]
+            path[0].cost === skills.PREVIOUS_UPGRADE_COSTS[branch.id][path[0].path][0]
           )),
-          "Tier I prices remain unchanged except approved Ricochet, Power-ups and Multiball pacing overrides.");
+          "Tier I prices remain unchanged and the one-time adjustment factors are documented.");
+        assert(branches.every(branch => skills.orderedSkillPaths(branch.id).every(path =>
+          path.every((node, index) =>
+            node.cost === Math.round(skills.PREVIOUS_UPGRADE_COSTS[branch.id][node.path][index] *
+              skills.PHASE_46_PRICE_ADJUSTMENTS[index])
+          )
+        )), "Each final price is the current price multiplied once and rounded.");
+        assert(bricks.BRICK_TIERS.map(tier => tier.health).join(",") === "5,15,25,80,160,320,640",
+          "Brick health uses the Phase 4.6 central configuration.");
+        assert(gameModule.brickVisualStage(15, 15) === "normal" &&
+          gameModule.brickVisualStage(14, 15) === "damaged" &&
+          gameModule.brickVisualStage(8, 15) === "damaged" &&
+          gameModule.brickVisualStage(7, 15) === "critical" &&
+          gameModule.brickVisualStage(0, 15) === "destroyed",
+          "Brick visuals use 100%, 50–99% and 1–49% health stages.");
+        assert(bricks.BRICK_TIERS.map(tier => tier.baseCurrency).join(",") === "1,3,8,20,50,125,300" &&
+          bricks.BRICK_TIERS.map(tier => tier.scoreBonus).join(",") === "1,3,8,20,50,125,300",
+          "Brick health rebalancing preserves cash rewards and destruction bonuses.");
 
         const damageProgress = newProgress();
         damageProgress.purchasedNodeIds.push(...[1, 2, 3, 4, 5].map(level => `power-damage-${level}`));
@@ -117,6 +132,21 @@
           powers.POWER_UP_VISUALS.lightning.glow === "#55c8ff" &&
           powers.POWER_UP_VISUALS.flame.glow === "#ff8b32",
           "Elemental visuals retain Flame/Lightning and add red Explosive/silver Molten palettes.");
+        const dropProgress = newProgress();
+        dropProgress.purchasedNodeIds.push("power-power-ups-1");
+        const dropGame = new BreakfinityGame(dropProgress);
+        const dropBrick = dropGame.bricks[0];
+        const dropRandom = frame.contentWindow.Math.random;
+        let dropRolls = 0;
+        frame.contentWindow.Math.random = () => {
+          dropRolls++;
+          return 0;
+        };
+        dropGame.maybeDropPowerUp(dropBrick);
+        dropGame.maybeDropPowerUp(dropBrick);
+        frame.contentWindow.Math.random = dropRandom;
+        assert(dropRolls === 2 && dropGame.powerUps.length === 1,
+          "A destroyed brick performs only one drop roll; duplicate roll attempts cannot create a second drop.");
         const burnTarget = powerGame.bricks[0];
         burnTarget.health = 100;
         powerGame.applyElementalCollision(burnTarget, 0);
@@ -172,6 +202,9 @@
         assert(enduranceGame.runDuration === 120 && enduranceGame.balls.length === 5 &&
           Math.abs(Math.hypot(enduranceGame.ball.vx, enduranceGame.ball.vy) - 378) < 0.001,
           "Endurance applies duration, speed and five-ball starts.");
+        assert(skills.orderedSkillPaths("endurance").map(path => path[0].path).join(",") ===
+          "duration,speed,power-up-duration,multiball",
+          "Endurance visually orders Power-up Duration before Multiball without changing IDs.");
         const durationProgress = newProgress();
         for (const level of [1, 2, 3, 4]) {
           const progressAtLevel = { ...durationProgress, purchasedNodeIds:

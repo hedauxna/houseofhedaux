@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCash, formatWholeNumber, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickEvolutionProgress, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
-import { SKILL_BRANCHES, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
+import { PREVIOUS_UPGRADE_COSTS, SKILL_BRANCHES, UPGRADE_COSTS, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, POWER_UP_VISUALS, abilityDefinition } from "./breakfinity-powers.js";
 
 const WIDTH = 360;
@@ -26,12 +26,19 @@ export const BREAKFINITY_CONFIG = Object.freeze({
   maxRunDuration: 120,
   brickSpawnInterval: 10,
   additionalBrickQuantity: 1,
-  maxActiveBricks: 54,
+  maxActiveBricks: 60,
   baseBrickRows: 5,
   brickDestroyScore: 10,
   scoreTransferDuration: 1200
 });
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+export function brickVisualStage(health, maxHealth) {
+  if (health <= 0) return "destroyed";
+  const ratio = health / maxHealth;
+  if (ratio >= 1) return "normal";
+  return ratio >= 0.5 ? "damaged" : "critical";
+}
 
 export function scoreTransferValue(before, after, progress) {
   const normalized = clamp(progress, 0, 1);
@@ -171,6 +178,7 @@ export class BreakfinityGame {
       scoreBonus: definition.scoreBonus,
       burnRemaining: 0,
       burnAccumulator: 0,
+      dropRolled: false,
       spawnAge: animate ? 0 : SPAWN_ANIMATION
     });
     return true;
@@ -364,6 +372,8 @@ export class BreakfinityGame {
   }
 
   maybeDropPowerUp(brick) {
+    if (brick.dropRolled) return;
+    brick.dropRolled = true;
     const unlocked = ELEMENTAL_ABILITIES.filter(ability => this.unlockedAbilityIds.has(ability.id));
     if (!unlocked.length || Math.random() >= POWER_UP_BALANCE.dropChance) return;
     const ability = unlocked[Math.floor(Math.random() * unlocked.length)];
@@ -646,12 +656,14 @@ function render(ctx, game, time) {
     ctx.translate(brick.x + BRICK_WIDTH / 2, brick.y + BRICK_HEIGHT / 2);
     ctx.scale(scale, scale);
     const healthRatio = brick.health / brick.maxHealth;
-    if (healthRatio < 0.5) ctx.globalAlpha *= 0.9 + 0.1 * (0.5 + 0.5 * Math.sin(time / 180));
-    ctx.fillStyle = healthRatio >= 1 ? definition.color : healthRatio >= 0.5 ? definition.damaged : definition.critical;
+    const visualStage = brickVisualStage(brick.health, brick.maxHealth);
+    if (visualStage === "critical") ctx.globalAlpha *= 0.9 + 0.1 * (0.5 + 0.5 * Math.sin(time / 180));
+    ctx.fillStyle = visualStage === "normal" ? definition.color :
+      visualStage === "damaged" ? definition.damaged : definition.critical;
     roundedRect(ctx, -BRICK_WIDTH / 2, -BRICK_HEIGHT / 2, BRICK_WIDTH, BRICK_HEIGHT, 4);
-    ctx.fillStyle = healthRatio >= 1 ? definition.highlight : definition.color;
+    ctx.fillStyle = visualStage === "normal" ? definition.highlight : definition.color;
     ctx.fillRect(-BRICK_WIDTH / 2 + 5, -BRICK_HEIGHT / 2 + 3, BRICK_WIDTH - 10, 2);
-    if (healthRatio < 0.5) {
+    if (visualStage === "critical") {
       ctx.strokeStyle = definition.crack;
       ctx.lineWidth = healthRatio < 0.25 ? 2 : 1.4;
       ctx.lineCap = "round";
@@ -1279,7 +1291,19 @@ Elemental balancing:
   Lightning: ${POWER_UP_BALANCE.lightning.damageMultiplier * 100}% direct damage to ${POWER_UP_BALANCE.lightning.targetCount} targets, ${POWER_UP_BALANCE.lightning.duration}s
   Flame: ${POWER_UP_BALANCE.flame.damageMultiplier}x base damage per second for ${POWER_UP_BALANCE.flame.duration}s
   Explosive: ${POWER_UP_BALANCE.explosive.damageMultiplier * 100}% direct damage within ${POWER_UP_BALANCE.explosive.radius}px
-  Molten Lead: penetrates bricks for ${POWER_UP_BALANCE.molten.duration}s`].join("\n\n");
+  Molten Lead: penetrates bricks for ${POWER_UP_BALANCE.molten.duration}s
+
+Phase 4.6 price report:
+${SKILL_BRANCHES.flatMap(branch =>
+  orderedSkillPaths(branch.id).map(path =>
+    `  ${branch.name} / ${path[0].name.replace(/\s[IVXLCDM]+$/, "")}: ${PREVIOUS_UPGRADE_COSTS[branch.id][path[0].path].join("/") } -> ${UPGRADE_COSTS[branch.id][path[0].path].join("/")}`
+  )
+).join("\n")}
+
+Brick health report:
+  Previous: 5/10/20/40/80/160/320
+  Current: ${BRICK_TIERS.map(tier => tier.health).join("/")}
+  Drop audit: one guarded 10% roll per destroyed brick`].join("\n\n");
   }
 
   function openUpgrades() {
