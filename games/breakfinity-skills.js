@@ -1,5 +1,5 @@
 import { UPGRADES, upgradeCost } from "./breakfinity-progress.js";
-import { ELEMENTAL_ABILITIES } from "./breakfinity-powers.js";
+import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE } from "./breakfinity-powers.js";
 
 export const SKILL_BRANCHES = Object.freeze([
   branch("power", "POWER", "Ball damage", "#ef5967"),
@@ -25,30 +25,30 @@ export function orderedSkillPaths(branchId, nodes) {
     .filter(Boolean);
 }
 
-export const ADDITIONAL_STARTING_BRICK_COSTS = Object.freeze([7, 12, 18]);
+export const ADDITIONAL_STARTING_BRICK_COSTS = Object.freeze([18, 55, 180]);
 export const BRICK_PRODUCTION_INTERVALS = Object.freeze([10, 9, 8, 7, 6]);
-export const RICOCHET_COSTS = Object.freeze([10, 18, 30]);
-export const SCORE_MULTIPLIER_COSTS = Object.freeze([8, 14, 22, 34, 52]);
+export const RICOCHET_COSTS = Object.freeze([20, 65, 220]);
+export const SCORE_MULTIPLIER_COSTS = Object.freeze([25, 75, 240, 800, 2600]);
 export const SCORE_MULTIPLIER_STEP = 0.2;
-export const COMBO_FORTUNE_COSTS = Object.freeze([10, 18, 30]);
-export const BRICK_REPLACEMENT_COSTS = Object.freeze([9, 16, 26]);
-export const BRICK_MULTIPLICATION_COSTS = Object.freeze([14, 24, 40]);
-export const PADDLE_WIDTH_COSTS = Object.freeze([6, 14, 28]);
-export const BALL_SPEED_COSTS = Object.freeze([10, 22, 45]);
-export const MULTIBALL_COSTS = Object.freeze([35, 80, 160]);
-export const EXPANDED_ARENA_COSTS = Object.freeze([1000, 3000, 8000]);
-export const BRICK_SURGE_COSTS = Object.freeze([1500, 4000, 10000]);
+export const COMBO_FORTUNE_COSTS = Object.freeze([30, 100, 350]);
+export const BRICK_REPLACEMENT_COSTS = Object.freeze([30, 100, 350]);
+export const BRICK_MULTIPLICATION_COSTS = Object.freeze([45, 150, 500]);
+export const PADDLE_WIDTH_COSTS = Object.freeze([20, 65, 220]);
+export const BALL_SPEED_COSTS = Object.freeze([35, 120, 400]);
+export const MULTIBALL_COSTS = Object.freeze([120, 450, 1600]);
+export const EXPANDED_ARENA_COSTS = Object.freeze([1200, 4200, 15000]);
+export const BRICK_SURGE_COSTS = Object.freeze([1600, 5600, 20000]);
 export const BRICK_SURGE_SETTINGS = Object.freeze([
   Object.freeze({ amount: 3, cooldown: 10 }),
   Object.freeze({ amount: 5, cooldown: 8 }),
   Object.freeze({ amount: 8, cooldown: 6 })
 ]);
-export const POWER_UP_AMPLIFIER_COSTS = Object.freeze([2000, 6000, 15000]);
+export const POWER_UP_AMPLIFIER_COSTS = Object.freeze([1800, 6500, 24000]);
 export const POWER_UP_AMPLIFIERS = Object.freeze([1.5, 2, 3]);
-export const POWER_UP_DURATION_COSTS = Object.freeze([1000, 3000, 8000]);
+export const POWER_UP_DURATION_COSTS = Object.freeze([1200, 4200, 15000]);
 export const POWER_UP_DURATION_BONUSES = Object.freeze([0.25, 0.5, 1]);
-export const CRITICAL_CHANCE_COSTS = Object.freeze([18, 35, 60, 100, 160]);
-export const CRITICAL_DAMAGE_COSTS = Object.freeze([22, 42, 75, 130, 220]);
+export const CRITICAL_CHANCE_COSTS = Object.freeze([20, 60, 190, 600, 1900]);
+export const CRITICAL_DAMAGE_COSTS = Object.freeze([25, 75, 240, 800, 2600]);
 export const CRITICAL_CHANCES = Object.freeze([0.05, 0.1, 0.15, 0.2, 0.25]);
 export const CRITICAL_DAMAGE_MULTIPLIERS = Object.freeze([2, 2.5, 3, 4, 5]);
 
@@ -338,7 +338,10 @@ function mainEffect(branchId, level) {
 
 function elementalEffect(id, level) {
   if (id === "lightning") return `${[1, 2, 3][level - 1]} target${level > 1 ? "s" : ""} at ${[50, 75, 100][level - 1]}% damage`;
-  if (id === "flame") return `${[1, 2, 4][level - 1]} burn damage per second for 5 seconds`;
+  if (id === "flame") {
+    const balance = POWER_UP_BALANCE.flame;
+    return `${[1, 2, 4][level - 1]} burn damage per second; ${balance.spreadChance[level - 1] * 100}% spread to ${balance.spreadTargets[level - 1]} nearby brick${level > 1 ? "s" : ""}`;
+  }
   if (id === "explosion") return `${[50, 75, 100][level - 1]}% splash damage at ${[48, 72, 96][level - 1]} radius`;
   return `+${[25, 40, 60][level - 1]}% penetration damage`;
 }
@@ -364,7 +367,7 @@ function functionalNode(branchId, pathIndex, level, path, prerequisites) {
         ? `Permanently unlock ${ability.name} in the temporary power-up drop pool. Catch a drop to activate it for ${ability.duration} seconds.`
         : `Improve the temporary ${ability.name} effect.`,
       effect: elementalEffect(ability.id, level),
-      cost: ability.cost + (level - 1) * ability.cost,
+      cost: ability.costs[level - 1],
       prerequisites,
       comingSoon: false
     };

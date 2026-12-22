@@ -3,13 +3,13 @@ import { BRICK_TIERS } from "./breakfinity-bricks.js";
 export const PROGRESS_KEY = "breakfinity.progress.v1";
 export const CURRENCY_SCALE = 4;
 export const UPGRADE_COST_MULTIPLIER = 1.5;
-export const UPGRADE_COST_FACTORS = Object.freeze([1, 1.5, 2.25, 3.4, 5.2, 8.5, 14, 23, 38, 62, 100, 160, 255, 410, 660]);
+export const UPGRADE_COST_FACTORS = Object.freeze([1, 2.5, 5.5, 12, 25, 55, 120, 260, 600, 1400, 3300, 8000, 20000, 50000, 125000]);
 
 export const UPGRADES = Object.freeze({
-  power: { name: "POWER", description: "Ball Damage", baseCost: 2, maxLevel: 15 },
-  endurance: { name: "ENDURANCE", description: "Run Duration", baseCost: 3, maxLevel: 12 },
-  fortune: { name: "FORTUNE", description: "Currency Bonus", baseCost: 4 },
-  abundance: { name: "ABUNDANCE", description: "Brick Production", baseCost: 5, maxLevel: 5 }
+  power: { name: "POWER", description: "Ball Damage", baseCost: 6, maxLevel: 15 },
+  endurance: { name: "ENDURANCE", description: "Run Duration", baseCost: 8, maxLevel: 12 },
+  fortune: { name: "FORTUNE", description: "Currency Bonus", baseCost: 10 },
+  abundance: { name: "ABUNDANCE", description: "Brick Production", baseCost: 12, maxLevel: 5 }
 });
 
 export function newProgress() {
@@ -279,5 +279,9 @@ export function upgradeEffect(name, level, runDuration) {
 }
 
 export function displayCurrency(units) {
-  return Math.floor(units / CURRENCY_SCALE).toLocaleString();
+  return formatWholeNumber(units / CURRENCY_SCALE);
+}
+
+export function formatWholeNumber(value) {
+  return Math.round(value).toLocaleString();
 }

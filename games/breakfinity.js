@@ -1,4 +1,4 @@
-import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, loadProgress, newProgress } from "./breakfinity-progress.js";
+import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, formatWholeNumber, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
 import { BRICK_SURGE_SETTINGS, CRITICAL_CHANCES, CRITICAL_DAMAGE_MULTIPLIERS, POWER_UP_AMPLIFIERS, POWER_UP_DURATION_BONUSES, SKILL_BRANCHES, additionalStartingBrickCount, ballDamageForLevel, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, brickReplacementChance, brickSurgeSettings, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, criticalChance, criticalDamageMultiplier, elementalAbilityLevel, expandedArenaRows, multiballCount, orderedSkillPaths, paddleWidthBonus, permanentScoreMultiplier, powerUpAmplifier, powerUpDurationMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, abilityDefinition, unlockedAbilities } from "./breakfinity-powers.js";
@@ -98,6 +98,7 @@ export class BreakfinityGame {
     this.abilityRemaining = 0;
     this.arcs = [];
     this.shockwaves = [];
+    this.fireTransfers = [];
     this.ballTrail = [];
     this.pendingAbilityActivation = null;
     this.pendingBrickSpawns = 0;
@@ -176,7 +177,9 @@ export class BreakfinityGame {
 
   destroyBrick(brick) {
     if (!this.bricks.includes(brick)) return;
+    const wasBurning = brick.burnRemaining > 0;
     this.bricks.splice(this.bricks.indexOf(brick), 1);
+    if (wasBurning) this.spreadFire(brick);
     this.bricksDestroyed++;
     this.brickScoreBonus += brick.scoreBonus;
     this.applyPowerUpScoreAmplification(
@@ -210,6 +213,35 @@ export class BreakfinityGame {
     const replacement = replacementChance > 0 && Math.random() < replacementChance ? 1 : 0;
     const multiplication = multiplicationChance > 0 && Math.random() < multiplicationChance ? 2 : 0;
     return replacement + multiplication;
+  }
+
+  spreadFire(source) {
+    const level = this.runElementalLevels.flame;
+    if (!level || Math.random() >= POWER_UP_BALANCE.flame.spreadChance[level - 1]) return;
+    const sourceX = source.x + BRICK_WIDTH / 2;
+    const sourceY = source.y + BRICK_HEIGHT / 2;
+    const targets = this.bricks
+      .filter(brick => brick.burnRemaining <= 0)
+      .filter(brick => Math.hypot(
+        brick.x + BRICK_WIDTH / 2 - sourceX,
+        brick.y + BRICK_HEIGHT / 2 - sourceY
+      ) <= POWER_UP_BALANCE.flame.spreadRadius)
+      .sort((a, b) =>
+        Math.hypot(a.x - source.x, a.y - source.y) -
+        Math.hypot(b.x - source.x, b.y - source.y)
+      )
+      .slice(0, POWER_UP_BALANCE.flame.spreadTargets[level - 1]);
+    for (const target of targets) {
+      target.burnRemaining = POWER_UP_BALANCE.flame.burnDuration;
+      target.burnAccumulator = 0;
+      this.fireTransfers.push({
+        x1: sourceX,
+        y1: sourceY,
+        x2: target.x + BRICK_WIDTH / 2,
+        y2: target.y + BRICK_HEIGHT / 2,
+        life: 0.28
+      });
+    }
   }
 
   flushBrickSpawns() {
@@ -370,6 +402,8 @@ export class BreakfinityGame {
     this.arcs = this.arcs.filter(arc => arc.life > 0);
     for (const wave of this.shockwaves) wave.life -= dt;
     this.shockwaves = this.shockwaves.filter(wave => wave.life > 0);
+    for (const transfer of this.fireTransfers) transfer.life -= dt;
+    this.fireTransfers = this.fireTransfers.filter(transfer => transfer.life > 0);
     for (const ball of this.balls) {
       this.ballTrail.push({ x: ball.x, y: ball.y, life: 0.16 });
     }
@@ -638,12 +672,13 @@ function render(ctx, game, time) {
       ctx.stroke();
     }
     if (brick.burnRemaining > 0) {
-      ctx.fillStyle = "#35120a55";
+      const intensity = clamp(brick.burnRemaining / POWER_UP_BALANCE.flame.burnDuration, 0, 1);
+      ctx.fillStyle = `rgba(255, 79, 24, ${0.08 + intensity * 0.14})`;
       roundedRect(ctx, -BRICK_WIDTH / 2, -BRICK_HEIGHT / 2, BRICK_WIDTH, BRICK_HEIGHT, 4);
-      ctx.strokeStyle = "#ff8b32";
+      ctx.strokeStyle = intensity > 0.5 ? "#ffb14a" : "#ff6b2a";
       ctx.lineWidth = 2;
-      ctx.shadowColor = "#ff7a1a";
-      ctx.shadowBlur = 8;
+      ctx.shadowColor = "#ff4d1a";
+      ctx.shadowBlur = 7 + intensity * 7;
       ctx.beginPath();
       ctx.moveTo(-BRICK_WIDTH / 2 + 4, -BRICK_HEIGHT / 2 + 2);
       ctx.lineTo(BRICK_WIDTH / 2 - 4, -BRICK_HEIGHT / 2 + 2);
@@ -654,6 +689,11 @@ function render(ctx, game, time) {
         ctx.fillStyle = index ? "#ffcf70" : "#ff6b2a";
         ctx.beginPath();
         ctx.arc(-10 + index * 17, -BRICK_HEIGHT / 2 - lift, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.12 + intensity * 0.1;
+        ctx.fillStyle = "#9ca2a7";
+        ctx.beginPath();
+        ctx.arc(-5 + index * 13, -BRICK_HEIGHT / 2 - lift - 8, 3 + lift * 0.08, 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 0.25;
         ctx.fillStyle = "#8fa0aa";
@@ -688,6 +728,24 @@ function render(ctx, game, time) {
     ctx.lineWidth = 2 + wave.level;
     ctx.beginPath();
     ctx.arc(wave.x, wave.y, 8 + progress * 42, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  for (const transfer of game.fireTransfers) {
+    ctx.save();
+    ctx.globalAlpha = clamp(transfer.life / 0.28, 0, 1);
+    ctx.strokeStyle = "#ff8b32";
+    ctx.shadowColor = "#ff4d1a";
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(transfer.x1, transfer.y1);
+    ctx.quadraticCurveTo(
+      (transfer.x1 + transfer.x2) / 2,
+      Math.min(transfer.y1, transfer.y2) - 9,
+      transfer.x2,
+      transfer.y2
+    );
     ctx.stroke();
     ctx.restore();
   }
@@ -740,7 +798,7 @@ function render(ctx, game, time) {
       ctx.stroke();
       ctx.globalAlpha = clamp(feedback.life / 0.6, 0, 1);
     }
-    ctx.fillText(`${feedback.damage}`, 0, 0);
+    ctx.fillText(formatWholeNumber(feedback.damage), 0, 0);
     if (feedback.critical) {
       ctx.fillStyle = "#f7c94d";
       ctx.font = "800 8px Segoe UI, Arial";
@@ -1035,7 +1093,7 @@ function mount() {
         const copy = document.createElement("span");
         copy.className = "path-purchase-copy";
         copy.textContent = view.state === "insufficient"
-          ? `${Math.max(0, view.next.cost - Math.floor(game.progress.currencyUnits / CURRENCY_SCALE)).toLocaleString()} more currency needed`
+          ? `${formatWholeNumber(Math.max(0, view.next.cost - game.progress.currencyUnits / CURRENCY_SCALE))} more currency needed`
           : view.state === "locked" ? `Requires ${view.prerequisites}`
             : view.state === "maxed" ? "All functional levels purchased"
               : view.state === "coming-soon" ? "Future gameplay upgrade"
@@ -1067,7 +1125,7 @@ function mount() {
   function renderTreeEvolution() {
     const highest = highestUnlockedTier(game.progress.unlockedBrickTiers);
     const next = nextBrickTier(game.progress.unlockedBrickTiers);
-    document.querySelector("#tree-total-score").textContent = game.progress.totalScore.toLocaleString();
+    document.querySelector("#tree-total-score").textContent = formatWholeNumber(game.progress.totalScore);
     document.querySelector("#tree-highest-brick").textContent = highest.name.toUpperCase();
     document.querySelector("#tree-next-brick").textContent = next ? next.name.toUpperCase() : "ALL";
     const fill = document.querySelector("#tree-evolution-fill");
@@ -1078,7 +1136,7 @@ function mount() {
     }
     fill.style.width = `${Math.min(100, game.progress.totalScore / next.unlockScore * 100)}%`;
     document.querySelector("#tree-evolution-target").textContent =
-      `${game.progress.totalScore.toLocaleString()} / ${next.unlockScore.toLocaleString()}`;
+      `${formatWholeNumber(game.progress.totalScore)} / ${formatWholeNumber(next.unlockScore)}`;
   }
 
   function renderSkillTabs() {
@@ -1136,7 +1194,7 @@ function mount() {
     }), `Elemental balancing:
   Drop chance: ${POWER_UP_BALANCE.dropChance * 100}%
   Lightning: ${POWER_UP_BALANCE.lightning.damagePercent.map(value => value * 100).join("/")}% damage, targets ${POWER_UP_BALANCE.lightning.targetCount.join("/")}, ${POWER_UP_BALANCE.lightning.duration}s
-  Flame: ${POWER_UP_BALANCE.flame.damagePerSecond.join("/")} HP/s for ${POWER_UP_BALANCE.flame.burnDuration}s, ability ${POWER_UP_BALANCE.flame.duration}s
+  Flame: ${POWER_UP_BALANCE.flame.damagePerSecond.join("/")} HP/s for ${POWER_UP_BALANCE.flame.burnDuration}s, spread ${POWER_UP_BALANCE.flame.spreadChance.map(value => value * 100).join("/")}% to ${POWER_UP_BALANCE.flame.spreadTargets.join("/")} targets within ${POWER_UP_BALANCE.flame.spreadRadius}, ability ${POWER_UP_BALANCE.flame.duration}s
   Explosion: ${POWER_UP_BALANCE.explosion.damagePercent.map(value => value * 100).join("/")}% damage, radius ${POWER_UP_BALANCE.explosion.radius.join("/")}
   Molten Lead: +${POWER_UP_BALANCE.molten.damageBonus.map(value => value * 100).join("/")}% damage, ${POWER_UP_BALANCE.molten.duration}s`].join("\n\n");
   }
@@ -1160,43 +1218,6 @@ function mount() {
   openUpgradesButton.addEventListener("click", openUpgrades);
   document.querySelector("#close-upgrades").addEventListener("click", closeUpgrades);
 
-  function refreshEvolutionSummary(deferPendingUnlocks = false) {
-    const deferred = deferPendingUnlocks ? game.pendingUnlocks.length : 0;
-    const unlocked = game.progress.unlockedBrickTiers.slice(0, game.progress.unlockedBrickTiers.length - deferred);
-    const highest = highestUnlockedTier(unlocked);
-    const next = nextBrickTier(unlocked);
-    const total = game.progress.totalScore;
-    const best = game.progress.bestRunScore;
-    const tracker = document.querySelector("#tier-tracker");
-    tracker.replaceChildren(...BRICK_TIERS.map((tier, index) => {
-      const chip = document.createElement("span");
-      chip.className = "tier-chip";
-      chip.textContent = tier.name;
-      chip.title = `${tier.name}: ${tier.health} HP, ${tier.baseCurrency} base currency`;
-      chip.style.setProperty("--tier-color", tier.highlight);
-      if (index < unlocked.length) chip.classList.add("unlocked");
-      if (next && index === unlocked.length) chip.classList.add("next");
-      return chip;
-    }));
-    document.querySelector("#highest-tier").textContent = `Highest: ${highest.name}`;
-    document.querySelector("#personal-best").textContent = `Best: ${best.toLocaleString()}`;
-    const target = document.querySelector("#evolution-target");
-    const fill = document.querySelector("#evolution-progress-fill");
-    const progressBar = fill.parentElement;
-    if (!next) {
-      target.textContent = "ALL BRICK TIERS UNLOCKED";
-      fill.style.width = "100%";
-      progressBar.setAttribute("aria-valuenow", "100");
-      progressBar.setAttribute("aria-valuetext", "All brick tiers unlocked");
-      return;
-    }
-    const percent = Math.min(100, Math.round(total / next.unlockScore * 100));
-    target.textContent = `NEXT UNLOCK: ${next.name.toUpperCase()} · ${total.toLocaleString()} / ${next.unlockScore.toLocaleString()}`;
-    fill.style.width = `${percent}%`;
-    progressBar.setAttribute("aria-valuenow", String(percent));
-    progressBar.setAttribute("aria-valuetext", `${total} of ${next.unlockScore} total points toward ${next.name}`);
-  }
-
   function refreshEvolutionDiagnostics() {
     const unlocked = game.progress.unlockedBrickTiers;
     const next = nextBrickTier(unlocked);
@@ -1207,7 +1228,7 @@ function mount() {
       "Spawn probabilities:",
       ...spawnDistribution(unlocked).map(entry => `  ${brickTier(entry.id).name}: ${entry.weight}%`),
       `Total score: ${game.progress.totalScore}`,
-      `Personal best: ${game.progress.bestRunScore}`,
+      `Personal best: ${formatWholeNumber(game.progress.bestRunScore)}`,
       `Lifetime best combo: ${game.progress.lifetimeBestCombo}`,
       "Scoring validation:",
       `  Damage: ${game.damage}`,
@@ -1227,7 +1248,8 @@ function mount() {
     const tier = unlockQueue.shift();
     unlockNotice.style.setProperty("--unlock-color", tier.highlight);
     document.querySelector("#unlock-name").textContent = tier.name.toUpperCase();
-    document.querySelector("#unlock-details").textContent = `${tier.health} HP · ${tier.baseCurrency} Base Currency`;
+    document.querySelector("#unlock-details").textContent =
+      `${formatWholeNumber(tier.health)} HP · ${formatWholeNumber(tier.baseCurrency)} Base Currency`;
     unlockNotice.hidden = false;
     unlockNoticeTimer = window.setTimeout(() => {
       unlockNoticeTimer = 0;
@@ -1248,24 +1270,23 @@ function mount() {
     const after = game.progress.totalScore;
     const previousElement = document.querySelector("#total-score-previous");
     const valueElement = document.querySelector("#total-score-value");
-    previousElement.textContent = before.toLocaleString();
-    valueElement.textContent = before.toLocaleString();
+    previousElement.textContent = formatWholeNumber(before);
+    valueElement.textContent = formatWholeNumber(before);
     valueElement.classList.add("score-transferring");
     setSummaryActionsEnabled(false);
     const startedAt = performance.now();
     function advance(now) {
       if (token !== scoreAnimationToken) return;
       const progress = Math.min(1, (now - startedAt) / BREAKFINITY_CONFIG.scoreTransferDuration);
-      valueElement.textContent = scoreTransferValue(before, after, progress).toLocaleString();
+      valueElement.textContent = formatWholeNumber(scoreTransferValue(before, after, progress));
       if (progress < 1) {
         scoreAnimationFrame = requestAnimationFrame(advance);
         return;
       }
       scoreAnimationFrame = 0;
-      valueElement.textContent = after.toLocaleString();
+      valueElement.textContent = formatWholeNumber(after);
       valueElement.classList.remove("score-transferring");
       setSummaryActionsEnabled(true);
-      refreshEvolutionSummary();
       if (game.pendingUnlocks.length) {
         unlockQueue.push(...game.pendingUnlocks.splice(0));
         showNextUnlock();
@@ -1450,17 +1471,17 @@ function mount() {
         unlockQueue.length = 0;
         unlockNotice.hidden = true;
         unlockNotificationActive = false;
-        document.querySelector("#summary-score").textContent = game.runScore;
-        document.querySelector("#total-score-run").textContent = game.runScore;
-        document.querySelector("#summary-damage").textContent = game.damage;
-        document.querySelector("#summary-bricks").textContent = game.bricksDestroyed;
-        document.querySelector("#summary-combo").textContent = game.bestCombo;
-        document.querySelector("#summary-base-score").textContent = game.baseScore;
-        document.querySelector("#summary-brick-bonus").textContent = `+${game.brickScoreBonus}`;
-        document.querySelector("#summary-combo-bonus").textContent = `+${game.comboScoreBonus}`;
-        document.querySelector("#summary-power-up-bonus").textContent = `+${game.powerUpScoreBonus}`;
+        document.querySelector("#summary-score").textContent = formatWholeNumber(game.runScore);
+        document.querySelector("#total-score-run").textContent = formatWholeNumber(game.runScore);
+        document.querySelector("#summary-damage").textContent = formatWholeNumber(game.damage);
+        document.querySelector("#summary-bricks").textContent = formatWholeNumber(game.bricksDestroyed);
+        document.querySelector("#summary-combo").textContent = formatWholeNumber(game.bestCombo);
+        document.querySelector("#summary-base-score").textContent = formatWholeNumber(game.baseScore);
+        document.querySelector("#summary-brick-bonus").textContent = `+${formatWholeNumber(game.brickScoreBonus)}`;
+        document.querySelector("#summary-combo-bonus").textContent = `+${formatWholeNumber(game.comboScoreBonus)}`;
+        document.querySelector("#summary-power-up-bonus").textContent = `+${formatWholeNumber(game.powerUpScoreBonus)}`;
         document.querySelector("#summary-score-multiplier").textContent = `x${game.scoreMultiplier}`;
-        document.querySelector("#summary-final-score").textContent = game.runScore;
+        document.querySelector("#summary-final-score").textContent = formatWholeNumber(game.runScore);
         if (game.isPersonalBest) {
           const badge = document.createElement("small");
           badge.textContent = "NEW PERSONAL BEST";
@@ -1468,18 +1489,17 @@ function mount() {
         }
         document.querySelector("#summary-currency").textContent = displayCurrency(game.runCurrencyUnits);
         document.querySelector("#summary-duration").textContent = formatTime(game.runDuration);
-        refreshEvolutionSummary(true);
         animateTotalScoreTransfer();
         keys.clear();
       }
     }
     if (shownScore !== game.runScore) {
       shownScore = game.runScore;
-      score.textContent = game.runScore;
+      score.textContent = formatWholeNumber(game.runScore);
     }
     if (shownDamage !== game.damage) {
       shownDamage = game.damage;
-      damage.textContent = game.damage;
+      damage.textContent = formatWholeNumber(game.damage);
     }
     if (shownCurrency !== game.progress.currencyUnits) {
       shownCurrency = game.progress.currencyUnits;

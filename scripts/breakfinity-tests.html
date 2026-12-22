@@ -27,7 +27,7 @@
         const moduleUrl = new URL("../games/breakfinity.js", location.href).href;
         const { BreakfinityGame, BREAKFINITY_CONFIG, scoreTransferValue } = await frame.contentWindow.Function("url", "return import(url)")(moduleUrl);
         const progressUrl = new URL("../games/breakfinity-progress.js", location.href).href;
-        const { newProgress, loadProgress, upgradeCost, displayCurrency } =
+        const { newProgress, loadProgress, upgradeCost, displayCurrency, formatWholeNumber } =
           await frame.contentWindow.Function("url", "return import(url)")(progressUrl);
         const brickUrl = new URL("../games/breakfinity-bricks.js", location.href).href;
         const { BRICK_TIERS, chooseBrickTier, nextBrickTier, spawnDistribution } =
@@ -107,13 +107,13 @@
           endurancePaths.find(node => node.id === "endurance-power-up-duration-1").prerequisites.join() === "endurance-level-1" &&
           buildSkillBranch("fortune", 1).find(node => node.id === "fortune-power-up-amplifier-1").prerequisites.join() === "fortune-level-1",
           "Phase 3C.4 paths require their own gateway and do not cross branches.");
-        assert(EXPANDED_ARENA_COSTS.join(",") === "1000,3000,8000" &&
-          BRICK_SURGE_COSTS.join(",") === "1500,4000,10000" &&
-          POWER_UP_AMPLIFIER_COSTS.join(",") === "2000,6000,15000" &&
-          POWER_UP_DURATION_COSTS.join(",") === "1000,3000,8000",
+        assert(EXPANDED_ARENA_COSTS.join(",") === "1200,4200,15000" &&
+          BRICK_SURGE_COSTS.join(",") === "1600,5600,20000" &&
+          POWER_UP_AMPLIFIER_COSTS.join(",") === "1800,6500,24000" &&
+          POWER_UP_DURATION_COSTS.join(",") === "1200,4200,15000",
           "Late-game skill costs remain centralized and configurable.");
-        assert(CRITICAL_CHANCE_COSTS.join(",") === "18,35,60,100,160" &&
-          CRITICAL_DAMAGE_COSTS.join(",") === "22,42,75,130,220" &&
+        assert(CRITICAL_CHANCE_COSTS.join(",") === "20,60,190,600,1900" &&
+          CRITICAL_DAMAGE_COSTS.join(",") === "25,75,240,800,2600" &&
           criticalChance(["power-critical-chance-5"]) === 0.25 &&
           criticalDamageMultiplier(["power-critical-damage-5"]) === 5 &&
           criticalDamageMultiplier([]) === 1.5,
@@ -129,9 +129,9 @@
             .every(node => node.prerequisites.includes("power-level-1")),
           "Existing levels beyond the initial path generate additional nodes without losing future placeholders.");
         assert(damagePath.filter(node => node.path === "damage").slice(0, 10).map(node => node.cost).join(",") ===
-          "2,3,5,7,10,17,28,46,76,124",
+          "6,15,33,72,150,330,720,1560,3600,8400",
           "Skill node costs preserve the existing upgrade formula.");
-        assert(upgradeCost("endurance", 11) === 480 &&
+        assert(upgradeCost("endurance", 11) === 64000 &&
           new BreakfinityGame(newProgress()).runDuration === 60,
           "Endurance costs are configurable and the base run starts at 60 seconds.");
         const maxEndurance = newProgress();
@@ -170,15 +170,15 @@
           "Losing all balls restores one parked ball for relaunch.");
         multiballGame.launch();
         assert(multiballGame.balls.length === 1, "A relaunch after full ball loss does not duplicate the multiball run start.");
-        assert(ADDITIONAL_STARTING_BRICK_COSTS.join(",") === "7,12,18" &&
+        assert(ADDITIONAL_STARTING_BRICK_COSTS.join(",") === "18,55,180" &&
           [1, 2, 3, 4, 5].map(level => brickProductionInterval(level)).join(",") === "10,9,8,7,6",
           "New Abundance nodes use their own fixed costs and production intervals.");
-        assert(RICOCHET_COSTS.join(",") === "10,18,30" &&
+        assert(RICOCHET_COSTS.join(",") === "20,65,220" &&
           ricochetMultiplier(1, 4) === 2.5 && ricochetMultiplier(1, 20) === 5 &&
           ricochetMultiplier(2, 4) === 4 && ricochetMultiplier(2, 20) === 8 &&
           ricochetMultiplier(3, 4) === 5.5 && ricochetMultiplier(3, 20) === 12,
           "Ricochet node costs and all three multiplier caps are configurable and correct.");
-        assert(SCORE_MULTIPLIER_COSTS.join(",") === "8,14,22,34,52" &&
+        assert(SCORE_MULTIPLIER_COSTS.join(",") === "25,75,240,800,2600" &&
           permanentScoreMultiplier(["fortune-score-multiplier-1"]) === 1.2 &&
           permanentScoreMultiplier(["fortune-score-multiplier-1", "fortune-score-multiplier-2"]) === 1.4,
           "Permanent Score Multiplier nodes use fixed costs and additive 0.2x steps.");
@@ -190,6 +190,7 @@
           multiballCount(["endurance-multiball-3"]) === 4,
           "Paddle Width, Ball Speed and Multiball use non-stacking total bonuses.");
         assert(ELEMENTAL_ABILITIES.map(ability => ability.cost).join(",") === "100,125,175,250" &&
+          ELEMENTAL_ABILITIES.map(ability => ability.costs.join(":")).join(",") === "100:320:1050,125:400:1300,175:560:1800,250:800:2600" &&
           POWER_UP_BALANCE.dropChance === 0.1 && POWER_UP_BALANCE.lightning.duration === 15 &&
           POWER_UP_BALANCE.fallSpeed === 164 &&
           POWER_UP_BALANCE.lightning.damagePercent.join(",") === "0.5,0.75,1" &&
@@ -197,16 +198,20 @@
           POWER_UP_BALANCE.flame.damagePerSecond.join(",") === "1,2,4" &&
           POWER_UP_BALANCE.explosion.radius.join(",") === "48,72,96" &&
           POWER_UP_BALANCE.molten.damageBonus.join(",") === "0.25,0.4,0.6" &&
-          POWER_UP_BALANCE.flame.burnDuration === 5 && POWER_UP_BALANCE.molten.duration === 10,
+          POWER_UP_BALANCE.flame.burnDuration === 5 &&
+          POWER_UP_BALANCE.flame.spreadChance.join(",") === "0.2,0.4,0.6" &&
+          POWER_UP_BALANCE.flame.spreadTargets.join(",") === "1,2,3" &&
+          POWER_UP_BALANCE.flame.spreadRadius === 62 &&
+          POWER_UP_BALANCE.molten.duration === 10,
           "Elemental node costs and balance values are centralized.");
         assert(unlockedAbilities(["power-level-1", "power-flame"]).map(ability => ability.id).join(",") === "flame",
           "Only permanently unlocked elemental abilities enter the drop pool.");
-        assert(COMBO_FORTUNE_COSTS.join(",") === "10,18,30" &&
+        assert(COMBO_FORTUNE_COSTS.join(",") === "30,100,350" &&
           comboScoreMultiplier(1, 3) === 2 && comboScoreMultiplier(2, 4) === 4 &&
           comboScoreMultiplier(3, 4) === 8 && comboScoreMultiplier(3, 5) === 12,
           "Combo Fortune tiers preserve the configured score sequences and caps.");
-        assert(BRICK_REPLACEMENT_COSTS.join(",") === "9,16,26" &&
-          BRICK_MULTIPLICATION_COSTS.join(",") === "14,24,40" &&
+        assert(BRICK_REPLACEMENT_COSTS.join(",") === "30,100,350" &&
+          BRICK_MULTIPLICATION_COSTS.join(",") === "45,150,500" &&
           brickReplacementChance(["abundance-replacement-3"]) === 0.3 &&
           brickMultiplicationChance(["abundance-multiplication-3"]) === 0.15,
           "Replacement and multiplication costs and capped chances are configurable.");
@@ -629,7 +634,12 @@
         hit(boostedBrick);
         assert(game.damage === 5 && game.runCurrency === 1.25 && game.totalCurrency === 1.25,
           "Fortune awards fractional currency without excess damage.");
-        assert(displayCurrency(game.progress.currencyUnits) === "1", "Fractional currency is displayed as whole currency.");
+        assert(displayCurrency(game.progress.currencyUnits) === "1" &&
+          displayCurrency(5) === "1" && displayCurrency(14) === "4" &&
+          formatWholeNumber(22982.75) === "22,983" &&
+          formatWholeNumber(2671.4) === "2,671" &&
+          formatWholeNumber(3192.5) === "3,193",
+          "Fractional currency and statistics display as rounded whole numbers with separators.");
         const ricochetProgress = newProgress();
         ricochetProgress.levels.power = 1;
         ricochetProgress.purchasedNodeIds.push("power-level-1", "power-ricochet-1");
@@ -776,6 +786,38 @@
         upgradedGame.updateEffects(1);
         assert(upgradedFlame.burnRemaining === 4 && upgradedFlame.health === 93,
           "Flame III burns for four damage per second without changing burn duration.");
+        const spreadSource = upgradedGame.bricks[0];
+        spreadSource.x = 120;
+        spreadSource.y = 100;
+        spreadSource.burnRemaining = 2;
+        spreadSource.burnAccumulator = 0;
+        spreadSource.health = 1;
+        const spreadTargets = upgradedGame.bricks.slice(1, 5);
+        const spreadPositions = [[120, 124], [168, 100], [120, 160], [300, 100]];
+        spreadTargets.forEach((target, index) => {
+          [target.x, target.y] = spreadPositions[index];
+          target.burnRemaining = 0;
+          target.health = 100;
+        });
+        const spreadRandom = frame.contentWindow.Math.random;
+        frame.contentWindow.Math.random = () => 0;
+        const beforeTransfers = upgradedGame.fireTransfers.length;
+        upgradedGame.bricks = [spreadSource, ...spreadTargets];
+        upgradedGame.destroyBrick(spreadSource);
+        const ignited = spreadTargets.filter(target => target.burnRemaining === 5);
+        assert(ignited.length === 3 &&
+          upgradedGame.fireTransfers.length === beforeTransfers + 3 &&
+          spreadTargets.every(target => target.burnRemaining === 5 || target.burnRemaining === 0),
+          "Flame III ignites at most three nearby, previously unburned bricks on destruction.");
+        const transferCount = upgradedGame.fireTransfers.length;
+        upgradedGame.destroyBrick(spreadSource);
+        assert(upgradedGame.fireTransfers.length === transferCount,
+          "A destroyed burning brick cannot trigger the same spread event twice.");
+        frame.contentWindow.Math.random = () => 0.99;
+        upgradedGame.spreadFire({ x: 120, y: 100 });
+        assert(upgradedGame.fireTransfers.length === transferCount,
+          "A failed Flame spread roll produces no transfer or burn timers.");
+        frame.contentWindow.Math.random = spreadRandom;
         const dropGame = new BreakfinityGame(elementalProgress);
         dropGame.launch();
         const oldRandom = frame.contentWindow.Math.random;
@@ -862,9 +904,9 @@
         assert(stagedGame.ballDamage === 2, "Upgrade changes do not alter an active run.");
         stagedGame.reset();
         assert(stagedGame.ballDamage === 3, "Changed upgrade levels apply when the next run starts.");
-        assert(upgradeCost("power", 0) === 2 && upgradeCost("power", 1) === 3 &&
-          upgradeCost("endurance", 0) === 3 && upgradeCost("fortune", 0) === 4 &&
-          upgradeCost("abundance", 0) === 5 && upgradeCost("abundance", 4) === 26 &&
+        assert(upgradeCost("power", 0) === 6 && upgradeCost("power", 1) === 15 &&
+          upgradeCost("endurance", 0) === 8 && upgradeCost("fortune", 0) === 10 &&
+          upgradeCost("abundance", 0) === 12 && upgradeCost("abundance", 4) === 300 &&
           upgradeCost("abundance", 5) === null,
           "Costs scale and Brick Production supports five levels.");
         const mockStorage = { getItem: () => JSON.stringify(savedResult) };
@@ -946,12 +988,10 @@
           doc.querySelector("#summary-bricks").textContent === "1" && doc.querySelector("#summary-currency").textContent === "1" &&
           doc.querySelector("#summary-combo").textContent === "3" &&
           doc.querySelector("#summary-duration").textContent === "1:00" &&
-          doc.querySelectorAll("#tier-tracker .tier-chip").length === 7 &&
-          doc.querySelector("#highest-tier").textContent === "Highest: Red" &&
-          doc.querySelector("#evolution-target").textContent.includes("ORANGE") &&
-          doc.querySelector("#personal-best").textContent === "Best: 16" &&
-          doc.querySelector(".evolution-progress").getAttribute("aria-valuenow") === "6",
-          "The summary displays results and brick evolution progress.");
+          !doc.querySelector("#run-summary .brick-evolution") &&
+          !doc.querySelector("#run-summary .tier-tracker") &&
+          doc.querySelector("#message-title").textContent.includes("NEW PERSONAL BEST"),
+          "The simplified summary displays results without the detailed brick evolution tracker.");
         const summaryPanel = doc.querySelector("#run-summary");
         const arenaPanel = doc.querySelector(".arena");
         const summaryBounds = summaryPanel.getBoundingClientRect();
@@ -986,6 +1026,8 @@
           "The developer run reset preserves currency.");
         BreakfinityGame.prototype.update = function () {
           this.launch();
+          this.progress = { ...this.progress, currencyUnits: 20 };
+          this.persist(this.progress);
           const target = this.bricks[0];
           this.bricks = [target];
           target.health = 1;
@@ -998,8 +1040,7 @@
         await waitUntil(() => doc.querySelector("#total-score-value").textContent === "28" &&
           !doc.querySelector("#open-upgrades").disabled);
         assert(doc.querySelector("#total-score-previous").textContent === "16" &&
-          doc.querySelector("#total-score-value").textContent === "28" &&
-          doc.querySelector("#evolution-target").textContent.includes("28 / 250"),
+          doc.querySelector("#total-score-value").textContent === "28",
           "A later run adds to Total Score and evolution progress, not Run Score.");
         doc.querySelector("#open-upgrades").click();
         assert(doc.querySelectorAll(".skill-tab").length === 4 &&
@@ -1010,7 +1051,8 @@
           doc.querySelectorAll(".skill-connection").length === 0 &&
           [...doc.querySelectorAll(".skill-path-name")].some(node => node.textContent === "Ball Damage") &&
           doc.querySelector(".skill-tree-scroll").scrollWidth <= 320 &&
-          doc.querySelector(".available-currency-label").textContent.includes("AVAILABLE CURRENCY"),
+          doc.querySelector(".available-currency-label").textContent.includes("AVAILABLE CURRENCY") &&
+          doc.querySelector("#tree-evolution-target").textContent.includes("28 / 250"),
           "The upgrades interface shows four branch tabs and compact path cards.");
         assert(doc.querySelector("#upgrades-title").textContent === "UPGRADES" &&
           doc.querySelector("#open-upgrades").textContent === "UPGRADES",

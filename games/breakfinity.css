@@ -107,19 +107,6 @@ canvas { display: block; width: 100%; height: 100%; }
 .total-score-transfer strong.score-transferring { text-shadow: 0 0 9px #f1d38c80; }
 .message button, #upgrades-screen button, .storage-notice button { pointer-events: auto; padding: 7px 9px; border: 1px solid #ad8c4c; border-radius: 6px; background: #342d21; color: #f8df9f; cursor: pointer; font: inherit; font-size: 10px; font-weight: 700; letter-spacing: .05em; }
 .summary-actions { display: flex; justify-content: center; gap: 5px; flex-wrap: wrap; }
-.brick-evolution { margin-top: 4px; padding: 4px 0; border-top: 1px solid #284158; border-bottom: 1px solid #284158; }
-.brick-evolution h3 { margin: 0 0 3px; color: #f1d38c; font-size: clamp(8px, 1.3vh, 11px); letter-spacing: .1em; }
-.tier-tracker { display: flex; align-items: center; justify-content: center; gap: 2px; }
-.tier-chip { display: flex; align-items: center; gap: 2px; min-width: 0; color: #506276; font-size: clamp(6px, .9vh, 8px); }
-.tier-chip::before { content: ""; width: 7px; height: 7px; border: 1px solid #4b5d70; border-radius: 2px; background: #263544; }
-.tier-chip:not(:last-child)::after { content: "›"; color: #43576a; }
-.tier-chip.unlocked { color: #dce8f1; }
-.tier-chip.unlocked::before { border-color: var(--tier-color); background: var(--tier-color); box-shadow: 0 0 5px var(--tier-color); }
-.tier-chip.next { color: #f7dd9f; outline: 1px solid #b89550; outline-offset: 1px; }
-.evolution-meta { display: flex; justify-content: space-between; gap: 5px; margin-top: 5px; color: #a6bdd1; font-size: clamp(7px, 1vh, 9px); }
-.evolution-target { margin-top: 4px; color: #f1d38c; font-size: clamp(7px, 1vh, 9px); font-weight: 700; letter-spacing: .02em; }
-.evolution-progress { height: 5px; margin-top: 4px; overflow: hidden; border-radius: 999px; background: #1e3347; }
-.evolution-progress span { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3f96c5, #f1d38c); transition: width .25s ease; }
 .brick-unlock-notice { position: absolute; z-index: 3; top: 31%; left: 50%; width: min(82%, 250px); display: flex; align-items: center; gap: 9px; transform: translate(-50%, -50%); padding: 9px 12px; border: 1px solid var(--unlock-color); border-radius: 9px; background: #07182df2; box-shadow: 0 0 24px color-mix(in srgb, var(--unlock-color), transparent 45%); text-align: left; pointer-events: none; animation: unlock-reveal 2.6s ease both; }
 .brick-unlock-notice small { display: block; color: #f7dd9f; font-size: 8px; letter-spacing: .12em; }
 .brick-unlock-notice strong { display: block; margin-top: 2px; color: var(--unlock-color); font-size: 17px; letter-spacing: .08em; }
