@@ -22,8 +22,6 @@ body {
   align-items: center;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: radial-gradient(ellipse at 50% 30%, #112d4b 0, #071426 65%);
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 .game-shell {
@@ -76,13 +74,22 @@ h1 { margin: 0; font-size: clamp(20px, 3.6vh, 30px); letter-spacing: .1em; line-
   border-radius: 10px;
   background: #081728;
   box-shadow: inset 0 0 25px #0007, 0 0 16px #2b83bd15;
-  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: pan-y;
 }
-canvas { display: block; width: 100%; height: 100%; }
+canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.game-shell.run-complete .arena { touch-action: pan-y; }
+.game-shell.upgrades-active .arena { touch-action: pan-y; }
 .ability-status { position: absolute; z-index: 2; top: 6px; left: 50%; display: flex; align-items: center; gap: 5px; transform: translateX(-50%); padding: 4px 8px; border: 1px solid var(--ability-color); border-radius: 999px; background: #07182de8; color: #dcecf5; font-size: 8px; box-shadow: 0 0 12px color-mix(in srgb, var(--ability-color), transparent 55%); pointer-events: none; }
 .ability-status strong { color: var(--ability-color); letter-spacing: .08em; }
 .ability-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ability-color); box-shadow: 0 0 7px var(--ability-color); }
 .ability-activation-notice { position: absolute; z-index: 3; top: 39%; left: 50%; transform: translate(-50%, -50%); padding: 7px 12px; border: 1px solid var(--ability-color); border-radius: 999px; background: #07182df2; color: var(--ability-color); box-shadow: 0 0 16px color-mix(in srgb, var(--ability-color), transparent 45%); font-size: 9px; font-weight: 800; letter-spacing: .08em; pointer-events: none; animation: ability-activate 1.25s ease both; }
+.missed-ball-notice { position: absolute; z-index: 4; top: 70%; left: 50%; transform: translate(-50%, -50%); min-width: 140px; padding: 8px 12px; border: 1px solid #ff6b68; border-radius: 8px; background: #331417ec; box-shadow: 0 0 18px #d9383866; color: #ffb0a8; pointer-events: none; text-align: center; animation: missed-ball 1.2s ease both; }
+.missed-ball-notice strong { color: #ffe1dc; font-size: 11px; letter-spacing: .11em; }
+.missed-ball-notice span { margin-top: 2px; color: #ff7f77; font-size: 10px; font-weight: 800; letter-spacing: .08em; }
+@keyframes missed-ball { 0% { opacity: 0; transform: translate(-50%, -35%) scale(.92); } 15%, 75% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -62%); } }
 @keyframes ability-activate { 0% { opacity: 0; transform: translate(-50%, -25%) scale(.9); } 20%, 78% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -65%); } }
 .message { position: absolute; top: 56%; left: 50%; width: 100%; transform: translate(-50%, -50%); text-align: center; pointer-events: none; text-shadow: 0 2px 12px #000; }
 .message[hidden], [hidden] { display: none !important; }
@@ -218,6 +225,9 @@ canvas { display: block; width: 100%; height: 100%; }
   font-weight: 700;
   letter-spacing: .15em;
   touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 .control-mark { color: #66cafa; font-size: 23px; line-height: .8; }
 .control-mark i { display: inline-block; width: 34px; margin: 0 6px 5px; border-top: 2px solid #487e9a; }

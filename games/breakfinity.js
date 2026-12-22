@@ -29,6 +29,7 @@ export const BREAKFINITY_CONFIG = Object.freeze({
   maxActiveBricks: 60,
   baseBrickRows: 5,
   brickDestroyScore: 10,
+  missedBallTimePenalty: 10,
   scoreTransferDuration: 1200
 });
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -117,6 +118,7 @@ export class BreakfinityGame {
     this.fireTransfers = [];
     this.ballTrail = [];
     this.pendingAbilityActivation = null;
+    this.pendingMissedBallPenalty = null;
     this.pendingBrickSpawns = 0;
     this.timeRemaining = this.runDuration;
     this.spawnTimer = 0;
@@ -124,6 +126,7 @@ export class BreakfinityGame {
     this.runStarted = false;
     this.multiballInitialized = false;
     this.state = "ready";
+    this.missedBallPenaltyApplied = false;
     this.currentRunNumber = this.progress.runCount + 1;
     this.pendingUnlocks = [];
     this.scoreTransferred = false;
@@ -503,6 +506,7 @@ export class BreakfinityGame {
 
   launch() {
     if (this.state === "ready") {
+      this.missedBallPenaltyApplied = false;
       if (!this.runStarted) {
         this.progress = { ...this.progress, runCount: this.progress.runCount + 1 };
         this.currentRunNumber = this.progress.runCount;
@@ -608,10 +612,11 @@ export class BreakfinityGame {
       if (this.balls.length) {
         this.ball = this.balls[0];
       } else {
-        this.state = "ready";
-        this.parkBall();
+        this.applyMissedBallPenalty();
+        if (this.state !== "complete") this.parkBall();
       }
     }
+    if (this.state === "complete") return;
     for (const feedback of this.floatingFeedback) {
       feedback.y -= 20 * dt;
       feedback.life -= dt;
@@ -630,6 +635,19 @@ export class BreakfinityGame {
         this.bricks.length >= 3 || this.surgeCooldownRemaining > 0) return;
     this.pendingBrickSpawns += this.surgeSettings.amount;
     this.surgeCooldownRemaining = this.surgeSettings.cooldown;
+  }
+
+  applyMissedBallPenalty() {
+    if (this.state !== "playing" || this.missedBallPenaltyApplied) return false;
+    this.missedBallPenaltyApplied = true;
+    this.timeRemaining = Math.max(
+      0,
+      this.timeRemaining - BREAKFINITY_CONFIG.missedBallTimePenalty
+    );
+    this.pendingMissedBallPenalty = BREAKFINITY_CONFIG.missedBallTimePenalty;
+    if (this.timeRemaining === 0) this.completeRun();
+    else this.state = "ready";
+    return true;
   }
 }
 
@@ -1004,6 +1022,7 @@ function mount() {
   const unlockNotice = document.querySelector("#brick-unlock");
   const abilityStatus = document.querySelector("#ability-status");
   const abilityActivation = document.querySelector("#ability-activation");
+  const missedBallNotice = document.querySelector("#missed-ball-notice");
   const evolutionDiagnostics = document.querySelector("#evolution-diagnostics");
   const keys = new Set();
   let pointer = null;
@@ -1024,6 +1043,7 @@ function mount() {
   let selectedBranchId = "power";
   let modalReturnFocus = null;
   let confirmationTimer = 0;
+  let missedBallNoticeTimer = 0;
 
   function branchNodes(branchId) {
     return buildSkillBranch(branchId);
@@ -1321,6 +1341,7 @@ Brick health report:
     closeUpgradeModal(false);
     upgradesOpen = false;
     gameShell.classList.remove("upgrades-active");
+    gameShell.classList.remove("run-complete");
     upgradeScreen.hidden = true;
     message.hidden = false;
     openUpgradesButton.focus({ preventScroll: true });
@@ -1463,6 +1484,21 @@ Brick health report:
     window.setTimeout(() => { abilityActivation.hidden = true; }, 1250);
   }
 
+  function showMissedBallPenalty() {
+    const seconds = game.pendingMissedBallPenalty;
+    if (seconds === null) return;
+    game.pendingMissedBallPenalty = null;
+    window.clearTimeout(missedBallNoticeTimer);
+    document.querySelector("#missed-ball-notice span").textContent = `-${seconds} SECONDS`;
+    missedBallNotice.hidden = false;
+    missedBallNoticeTimer = window.setTimeout(() => {
+      missedBallNotice.hidden = true;
+    }, 1200);
+  }
+  if (params.has("breakfinityTest")) {
+    window.breakfinityTestShowMissedBallPenalty = showMissedBallPenalty;
+  }
+
   function resetGame() {
     clearScorePresentation();
     game.reset();
@@ -1470,6 +1506,8 @@ Brick health report:
     keys.clear();
     upgradesOpen = false;
     gameShell.classList.remove("upgrades-active");
+    window.clearTimeout(missedBallNoticeTimer);
+    missedBallNotice.hidden = true;
     upgradeScreen.hidden = true;
     shownState = "";
     developerMenu.open = false;
@@ -1546,7 +1584,24 @@ Brick health report:
     const rect = canvas.getBoundingClientRect();
     game.movePaddle((event.clientX - rect.left) * WIDTH / rect.width - game.paddleWidth / 2);
   });
+  canvas.addEventListener("pointerup", event => {
+    if (!upgradesOpen && event.pointerType === "touch") game.launch();
+  });
   canvas.addEventListener("click", () => { if (!upgradesOpen) game.launch(); });
+  for (const gameplaySurface of [canvas, controls]) {
+    gameplaySurface.addEventListener("touchmove", event => {
+      if (!upgradesOpen && event.cancelable) event.preventDefault();
+    }, { passive: false });
+    gameplaySurface.addEventListener("gesturestart", event => {
+      if (!upgradesOpen) event.preventDefault();
+    }, { passive: false });
+    gameplaySurface.addEventListener("gesturechange", event => {
+      if (!upgradesOpen) event.preventDefault();
+    }, { passive: false });
+    gameplaySurface.addEventListener("dblclick", event => {
+      if (!upgradesOpen) event.preventDefault();
+    });
+  }
   controls.addEventListener("pointerdown", event => {
     if (upgradesOpen || pointer) return;
     pointer = { id: event.pointerId, x: event.clientX, startX: event.clientX };
@@ -1575,6 +1630,8 @@ Brick health report:
   window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
   window.addEventListener("blur", () => keys.clear());
   document.addEventListener("visibilitychange", () => { previousTime = null; keys.clear(); });
+  window.addEventListener("resize", () => { previousTime = null; });
+  window.visualViewport?.addEventListener("resize", () => { previousTime = null; });
 
   function frame(time) {
     if (document.hidden) {
@@ -1594,10 +1651,12 @@ Brick health report:
     game.update(dt, elapsed);
     refreshAbilityStatus();
     showAbilityActivation();
+    showMissedBallPenalty();
     if (shownState !== game.state) {
       shownState = game.state;
       message.hidden = upgradesOpen || game.state === "playing";
       const complete = game.state === "complete";
+      gameShell.classList.toggle("run-complete", complete);
       title.textContent = complete ? "RUN COMPLETE" : "TAP TO START";
       hint.hidden = complete;
       summary.hidden = !complete;

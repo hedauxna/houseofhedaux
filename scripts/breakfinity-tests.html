@@ -21,6 +21,8 @@
         const { BreakfinityGame } = gameModule;
         const { cashRewardUnits, cashUnits, displayCash, loadProgress, newProgress, wholeCash } = progressModule;
         const branches = skills.SKILL_BRANCHES;
+        assert(gameModule.BREAKFINITY_CONFIG.missedBallTimePenalty === 10,
+          "Missed Ball Time Penalty is centrally configured as 10 seconds.");
         assert(branches.length === 4, "Exactly four branches exist.");
         assert(branches.every(branch => {
           const paths = skills.orderedSkillPaths(branch.id);
@@ -214,6 +216,47 @@
         assert(enduranceGame.runDuration === 120 && enduranceGame.balls.length === 5 &&
           Math.abs(Math.hypot(enduranceGame.ball.vx, enduranceGame.ball.vy) - 378) < 0.001,
           "Endurance applies duration, speed and five-ball starts.");
+        const missProgress = newProgress();
+        missProgress.purchasedNodeIds.push("endurance-multiball-1");
+        const missGame = new BreakfinityGame(missProgress);
+        missGame.launch();
+        missGame.timeRemaining = 60;
+        missGame.runScoreBonus = 0;
+        const scoreBeforeMiss = missGame.runScore;
+        const cashBeforeMiss = missGame.progress.currencyUnits;
+        missGame.balls[1].y = 700;
+        missGame.balls[1].vy = 270;
+        missGame.update(0.000001, 0);
+        assert(missGame.balls.length === 1 && missGame.timeRemaining === 60 &&
+          missGame.pendingMissedBallPenalty === null,
+          "Losing one Multiball does not trigger the missed-ball penalty.");
+        missGame.balls[0].y = 700;
+        missGame.balls[0].vy = 270;
+        missGame.update(0.000001, 0);
+        assert(missGame.state === "ready" && missGame.balls.length === 1 &&
+          missGame.timeRemaining === 50 && missGame.pendingMissedBallPenalty === 10,
+          "Losing the final active ball deducts exactly 10 seconds and restores one ball.");
+        missGame.update(0.01, 0);
+        assert(missGame.timeRemaining === 50 && missGame.runScore === scoreBeforeMiss &&
+          missGame.progress.currencyUnits === cashBeforeMiss,
+          "The same miss is not repeatedly penalized and score/cash remain intact.");
+        missGame.launch();
+        assert(missGame.state === "playing" && missGame.balls.length === 1 &&
+          missGame.pendingMissedBallPenalty === 10,
+          "The player can relaunch once after a missed ball.");
+        const finalPenaltyGame = new BreakfinityGame();
+        finalPenaltyGame.launch();
+        finalPenaltyGame.timeRemaining = 7;
+        finalPenaltyGame.damage = 123;
+        finalPenaltyGame.activeAbilities.set("flame", 10);
+        finalPenaltyGame.bricks[0].burnRemaining = 2;
+        finalPenaltyGame.balls[0].y = 700;
+        finalPenaltyGame.balls[0].vy = 270;
+        finalPenaltyGame.update(0.000001, 0);
+        assert(finalPenaltyGame.timeRemaining === 0 &&
+          finalPenaltyGame.state === "complete" && finalPenaltyGame.scoreTransferred &&
+          finalPenaltyGame.damage === 123,
+          "A penalty reaching zero completes the run immediately.");
         assert(skills.orderedSkillPaths("endurance").map(path => path[0].path).join(",") ===
           "duration,speed,power-up-duration,multiball",
           "Endurance visually orders Power-up Duration before Multiball without changing IDs.");
@@ -413,7 +456,33 @@
         assert(!document.querySelector(".game-shell").classList.contains("upgrades-active") &&
           frame.contentWindow.getComputedStyle(document.querySelector(".game-header")).display !== "none",
           "Closing Upgrades restores gameplay statistics without resetting them.");
+        assert(frame.contentWindow.getComputedStyle(document.querySelector("#arena")).touchAction === "none" &&
+          frame.contentWindow.getComputedStyle(document.querySelector("#controls")).touchAction === "none",
+          "Active canvas and control surfaces prevent browser zoom/scroll gestures.");
+        document.querySelector("#open-upgrades").click();
+        assert(frame.contentWindow.getComputedStyle(document.querySelector("#upgrades-screen")).touchAction === "pan-y",
+          "Upgrade menus preserve normal vertical touch scrolling.");
+        document.querySelector("#close-upgrades").click();
         const visibleGame = frame.contentWindow.breakfinityTestGame;
+        visibleGame.pendingMissedBallPenalty = 10;
+        frame.contentWindow.breakfinityTestShowMissedBallPenalty();
+        assert(!document.querySelector("#missed-ball-notice").hidden &&
+          document.querySelector("#missed-ball-notice").textContent.includes("-10 SECONDS"),
+          "A missed ball displays the brief -10 seconds notification.");
+        const positionBeforeResize = {
+          x: visibleGame.ball.x,
+          y: visibleGame.ball.y,
+          time: visibleGame.timeRemaining,
+          score: visibleGame.runScore,
+          cash: visibleGame.progress.currencyUnits
+        };
+        frame.contentWindow.dispatchEvent(new frame.contentWindow.Event("resize"));
+        assert(visibleGame.ball.x === positionBeforeResize.x &&
+          visibleGame.ball.y === positionBeforeResize.y &&
+          visibleGame.timeRemaining === positionBeforeResize.time &&
+          visibleGame.runScore === positionBeforeResize.score &&
+          visibleGame.progress.currencyUnits === positionBeforeResize.cash,
+          "Viewport recovery does not reset ball positions, timer, score or cash.");
         visibleGame.progress = {
           ...visibleGame.progress,
           totalScore: 81079,

@@ -74,6 +74,12 @@ The browser stores Total Score, cash, run count, personal best, brick unlocks an
 
 Phase 4.7 stores final prices directly from the Phase 4.6 configuration. Every Tier I remains unchanged; Tier II is multiplied by 2, Tier III by 5, Tier IV by 10 and Tier V by 20. The developer skill diagnostics list every upgrade name, tier, previous cost, new cost and multiplier. Cash generation, upgrade effects, save ownership and layout remain unchanged.
 
+### Phase 4.8 touch and missed-ball report
+
+Breakfinity scopes zoom and scroll suppression to the active canvas and paddle control surface. The page viewport remains accessibility-zoomable, while canvas/control double-tap, pinch and move gestures are prevented without changing mouse or keyboard controls. Run Complete and the Upgrades interface retain their normal vertical touch behaviour. Viewport resize only resets the animation frame timestamp; ball, paddle, score, cash and timer values remain intact.
+
+Losing the final active ball applies the centrally configured 10-second penalty once, clamps time at zero and parks one ball for relaunch. A Multiball loss is ignored while another ball remains. A penalty that reaches zero completes the run immediately; otherwise score, cash and run progression continue unchanged.
+
 ## Pit Wall
 
 Open `pit-wall.html` directly, or follow the Pit Wall link on the website. Pit Wall by House Of Hedaux can be installed on HTTPS (or localhost). On desktop, use the browser's install icon or menu; on Android, use **Install app** or **Add to Home screen**. On iPhone or iPad, open Pit Wall in Safari, then choose **Share → Add to Home Screen**. The installed shortcut opens Pit Wall in standalone mode; browser and operating-system controls determine the exact window appearance. Opening Pit Wall online first caches the game, circuit images and routes for later offline play. Updates are picked up when online; the browser may discard cached data under storage pressure. Existing installed shortcuts using the old app URL redirect to the standalone entry point.
