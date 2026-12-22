@@ -1,4 +1,4 @@
-import { CURRENCY_SCALE, PROGRESS_KEY, displayCash, formatWholeNumber, loadProgress, newProgress } from "./breakfinity-progress.js";
+import { CURRENCY_SCALE, PROGRESS_KEY, cashRewardUnits, cashUnits, displayCash, formatWholeNumber, loadProgress, newProgress, wholeCash } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickEvolutionProgress, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
 import { PREVIOUS_UPGRADE_COSTS, SKILL_BRANCHES, UPGRADE_COSTS, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, POWER_UP_VISUALS, abilityDefinition } from "./breakfinity-powers.js";
@@ -62,13 +62,13 @@ export function compactUpgradeCost(cost) {
 
 export class BreakfinityGame {
   constructor(progress = newProgress(), persist = () => true) {
-    this.progress = progress;
+    this.progress = { ...progress, currencyUnits: cashUnits(progress.currencyUnits) };
     this.persist = persist;
     this.reset();
   }
 
-  get totalCurrency() { return this.progress.currencyUnits / CURRENCY_SCALE; }
-  get runCurrency() { return this.runCurrencyUnits / CURRENCY_SCALE; }
+  get totalCurrency() { return wholeCash(this.progress.currencyUnits); }
+  get runCurrency() { return wholeCash(this.runCurrencyUnits); }
   get baseScore() { return this.damage + this.bricksDestroyed * BREAKFINITY_CONFIG.brickDestroyScore; }
   get scoreSubtotal() { return this.baseScore + this.brickScoreBonus + this.comboScoreBonus + this.powerUpScoreBonus; }
   get scoreMultiplier() { return this.runScoreMultiplier; }
@@ -199,7 +199,7 @@ export class BreakfinityGame {
     this.applyPowerUpScoreAmplification(
       BREAKFINITY_CONFIG.brickDestroyScore + brick.scoreBonus
     );
-    const earned = Math.round(brick.currencyReward * CURRENCY_SCALE * this.runCurrencyMultiplier);
+    const earned = cashRewardUnits(brick.currencyReward, this.runCurrencyMultiplier);
     this.runCurrencyUnits += earned;
     this.progress.currencyUnits += earned;
     this.persist(this.progress);
@@ -1048,7 +1048,7 @@ function mount() {
     const lastPurchased = purchased[purchased.length - 1] || null;
     const state = !next ? (purchasable.length > 0 && purchased.length === purchasable.length ? "maxed" : "coming-soon")
       : skillState(next) === "available"
-        ? (game.progress.currencyUnits >= next.cost * CURRENCY_SCALE ? "available" : "insufficient")
+        ? (wholeCash(game.progress.currencyUnits) >= next.cost ? "available" : "insufficient")
         : "locked";
     const prerequisites = next?.prerequisites.length
       ? next.prerequisites.map(id => allNodes.find(node => node.id === id)?.name || id).join(", ")
@@ -1080,7 +1080,7 @@ function mount() {
 
   function purchaseSkillNode(node) {
     if (!node || node.cost === null || skillState(node) !== "available" ||
-        game.progress.currencyUnits < node.cost * CURRENCY_SCALE) return false;
+        wholeCash(game.progress.currencyUnits) < node.cost) return false;
     const purchasedNodeIds = [...game.progress.purchasedNodeIds, node.id];
     const updated = {
       ...game.progress,
@@ -1121,7 +1121,7 @@ function mount() {
       for (const node of pathNodes) {
         const prerequisiteState = skillState(node);
         const nodeState = prerequisiteState === "available" &&
-          game.progress.currencyUnits < node.cost * CURRENCY_SCALE
+          wholeCash(game.progress.currencyUnits) < node.cost
           ? "insufficient" : prerequisiteState;
         const cell = document.createElement("span");
         cell.className = `path-node-cell ${nodeState}`;
@@ -1166,13 +1166,13 @@ function mount() {
     document.querySelector("#upgrade-modal-prerequisites").textContent = node.prerequisites
       .map(id => allNodes.find(item => item.id === id)?.name || id).join(", ") || "None";
     const canPurchase = node.id === view.next?.id && state === "available" &&
-      game.progress.currencyUnits >= node.cost * CURRENCY_SCALE;
+      wholeCash(game.progress.currencyUnits) >= node.cost;
     upgradeModalPurchase.disabled = !canPurchase;
     upgradeModalPurchase.textContent = state === "purchased" ? "PURCHASED" :
       canPurchase ? "PURCHASE" : state === "available" ? "INSUFFICIENT" : "LOCKED";
     upgradeModalMessage.textContent = state === "purchased" ? "This upgrade is already active."
       : state === "available" && !canPurchase
-        ? `$${formatWholeNumber(Math.max(0, node.cost - game.progress.currencyUnits / CURRENCY_SCALE))} more cash needed.`
+        ? `$${formatWholeNumber(Math.max(0, node.cost - wholeCash(game.progress.currencyUnits)))} more cash needed.`
         : state === "locked" ? `Requires ${node.prerequisites
           .map(id => allNodes.find(item => item.id === id)?.name || id).join(", ")}.`
           : "";

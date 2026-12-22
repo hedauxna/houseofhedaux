@@ -4,6 +4,18 @@ import { buildSkillBranch, nodeId, purchasedPathLevel, purchasedPathLevels } fro
 export const PROGRESS_KEY = "breakfinity.progress.v1";
 export const CURRENCY_SCALE = 4;
 
+export function wholeCash(units) {
+  return Math.floor(units / CURRENCY_SCALE);
+}
+
+export function cashUnits(units) {
+  return wholeCash(units) * CURRENCY_SCALE;
+}
+
+export function cashRewardUnits(baseCash, multiplier) {
+  return Math.floor(baseCash * multiplier) * CURRENCY_SCALE;
+}
+
 export function newProgress() {
   return {
     version: 2,
@@ -63,6 +75,10 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   if (raw === null) return newProgress();
   const parsed = JSON.parse(raw);
   const progress = parsed?.version === 1 ? migrateProgressV1(parsed) : validateProgressV2(parsed);
+  if (parsed?.version === 2 && parsed.currencyUnits !== progress.currencyUnits &&
+      typeof storage.setItem === "function") {
+    storage.setItem(key, JSON.stringify(progress));
+  }
   if (parsed?.version === 1 && typeof storage.setItem === "function") {
     const backupKey = `${key}.phase4-backup`;
     if (storage.getItem(backupKey) === null) storage.setItem(backupKey, raw);
@@ -75,7 +91,8 @@ export function validateProgressV2(progress) {
     throw new Error("Breakfinity save data is from an unsupported version.");
   }
   const validNumber = value => Number.isFinite(value) && value >= 0;
-  if (!Number.isSafeInteger(progress.currencyUnits) || progress.currencyUnits < 0 ||
+  if (!Number.isFinite(progress.currencyUnits) || progress.currencyUnits < 0 ||
+      progress.currencyUnits > Number.MAX_SAFE_INTEGER ||
       !Number.isSafeInteger(progress.runCount) || progress.runCount < 0 ||
       !validNumber(progress.totalScore) || !validNumber(progress.bestRunScore) ||
       !Number.isSafeInteger(progress.lifetimeBestCombo) || progress.lifetimeBestCombo < 0) {
@@ -107,6 +124,7 @@ export function validateProgressV2(progress) {
   return {
     ...newProgress(),
     ...progress,
+    currencyUnits: cashUnits(progress.currencyUnits),
     unlockedBrickTiers: [...progress.unlockedBrickTiers],
     purchasedNodeIds: [...purchased],
     levels,
@@ -125,7 +143,8 @@ function normalizeLegacyEffects(input = {}) {
 }
 
 export function migrateProgressV1(progress) {
-  if (!Number.isSafeInteger(progress.currencyUnits) || progress.currencyUnits < 0 ||
+  if (!Number.isFinite(progress.currencyUnits) || progress.currencyUnits < 0 ||
+      progress.currencyUnits > Number.MAX_SAFE_INTEGER ||
       !progress.levels || typeof progress.levels !== "object" ||
       !["power", "endurance", "fortune", "abundance"].every(branch =>
         Number.isSafeInteger(progress.levels[branch]) && progress.levels[branch] >= 0)) {
@@ -271,7 +290,7 @@ export function migrateProgressV1(progress) {
 
   return validateProgressV2({
     version: 2,
-    currencyUnits: progress.currencyUnits,
+    currencyUnits: cashUnits(progress.currencyUnits),
     runCount: progress.runCount || 0,
     totalScore: progress.totalScore || 0,
     unlockedBrickTiers: Array.isArray(progress.unlockedBrickTiers) ? [...progress.unlockedBrickTiers] : ["red"],
@@ -285,11 +304,11 @@ export function migrateProgressV1(progress) {
 }
 
 export function displayCurrency(units) {
-  return formatWholeNumber(units / CURRENCY_SCALE);
+  return formatWholeNumber(wholeCash(units));
 }
 
 export function displayCash(units) {
-  return `$${formatWholeNumber(units / CURRENCY_SCALE)}`;
+  return `$${formatWholeNumber(wholeCash(units))}`;
 }
 
 export function formatWholeNumber(value) {
