@@ -32,9 +32,14 @@
             node.prerequisites.join() === skills.nodeId(node.branch, node.path, node.level - 1)
         ), "Levels require only the prior node in their path.");
 
-        const expectedCosts = "2,4,8,16,3,6,12,24,4,8,16,32,10,25,50,100,3,6,12,24,4,8,16,32,10,25,50,100,5,10,20,40,3,6,12,24,4,8,16,32,5,10,20,40,10,20,40,80,5,10,20,40,4,8,16,32,5,10,20,40,10,20,40,80";
+        const expectedCosts = "2,6,16,48,3,9,24,72,4,12,32,96,10,38,100,300,3,9,24,72,4,12,32,96,10,38,100,300,5,15,40,120,3,9,24,72,4,12,32,96,5,15,40,120,10,30,80,240,5,15,40,120,4,12,32,96,5,15,40,120,10,30,80,240";
         assert(branches.flatMap(branch => skills.buildSkillBranch(branch.id)).map(node => node.cost).join(",") === expectedCosts,
-          "Upgrade costs match Phase 4 configuration.");
+          "Upgrade costs apply 1x/1.5x/2x/3x tier pacing.");
+        assert(skills.UPGRADE_COST_TIER_MULTIPLIERS.join(",") === "1,1.5,2,3" &&
+          branches.every(branch => skills.orderedSkillPaths(branch.id).every(path =>
+            path[0].cost === skills.BASE_UPGRADE_COSTS[branch.id][path[0].path][0]
+          )),
+          "Tier I prices remain unchanged and balancing multipliers are centralized.");
 
         const damageProgress = newProgress();
         damageProgress.purchasedNodeIds.push(...[1, 2, 3, 4].map(level => `power-damage-${level}`));
@@ -64,6 +69,15 @@
         const powerGame = new BreakfinityGame(powerProgress);
         for (const ability of powers.ELEMENTAL_ABILITIES) powerGame.activateAbility(ability.id);
         assert(powerGame.activeAbilities.size === 4, "All elemental abilities can remain active together.");
+        assert(powers.ELEMENTAL_ABILITIES.every(ability => ability.duration === 10),
+          "Every elemental power-up starts with a 10-second base duration.");
+        assert([...powerGame.activeAbilities.values()].every(duration => duration === 10),
+          "Collected elemental durations use the standardized base.");
+        assert(powers.POWER_UP_VISUALS.explosive.base === "#ff4039" &&
+          powers.POWER_UP_VISUALS.molten.base === "#e8eef2" &&
+          powers.POWER_UP_VISUALS.lightning.glow === "#55c8ff" &&
+          powers.POWER_UP_VISUALS.flame.glow === "#ff8b32",
+          "Elemental visuals retain Flame/Lightning and add red Explosive/silver Molten palettes.");
         const burnTarget = powerGame.bricks[0];
         burnTarget.health = 100;
         powerGame.applyElementalCollision(burnTarget, 0);
@@ -119,6 +133,18 @@
         assert(enduranceGame.runDuration === 120 && enduranceGame.balls.length === 5 &&
           Math.abs(Math.hypot(enduranceGame.ball.vx, enduranceGame.ball.vy) - 378) < 0.001,
           "Endurance applies duration, speed and five-ball starts.");
+        const durationProgress = newProgress();
+        for (const level of [1, 2, 3, 4]) {
+          const progressAtLevel = { ...durationProgress, purchasedNodeIds:
+            ["power-power-ups-1", ...[1, 2, 3, 4]
+              .filter(item => item <= level)
+              .map(item => `endurance-power-up-duration-${item}`)]
+          };
+          const durationGame = new BreakfinityGame(progressAtLevel);
+          durationGame.activateAbility("flame");
+          assert(durationGame.activeAbilities.get("flame") === 10 * [1.25, 1.5, 1.75, 2][level - 1],
+            `Duration level ${level} applies as a total bonus over 10 seconds.`);
+        }
 
         const fortuneProgress = newProgress();
         fortuneProgress.purchasedNodeIds.push(

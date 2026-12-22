@@ -1,7 +1,7 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCash, formatWholeNumber, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
 import { SKILL_BRANCHES, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
-import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, abilityDefinition, unlockedAbilities } from "./breakfinity-powers.js";
+import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, POWER_UP_VISUALS, abilityDefinition } from "./breakfinity-powers.js";
 
 const WIDTH = 360;
 const HEIGHT = 620;
@@ -813,33 +813,102 @@ function render(ctx, game, time) {
     }
     ctx.restore();
   }
-  const abilityId = Array.from(game.activeAbilities.keys()).at(-1);
   if (game.activeAbilities.has("flame")) {
     for (const point of game.ballTrail) {
       ctx.save();
       ctx.globalAlpha = clamp(point.life / 0.16, 0, 1);
-      ctx.fillStyle = "#ff8b32";
+      ctx.fillStyle = POWER_UP_VISUALS.flame.trail;
       ctx.beginPath();
       ctx.arc(point.x, point.y, BALL_RADIUS * 0.7, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
   }
+  if (game.activeAbilities.has("explosive")) {
+    for (let index = 0; index < game.ballTrail.length; index += 2) {
+      const point = game.ballTrail[index];
+      ctx.save();
+      ctx.globalAlpha = clamp(point.life / 0.16, 0, 1) * 0.5;
+      ctx.fillStyle = index % 4 ? POWER_UP_VISUALS.explosive.trail : POWER_UP_VISUALS.explosive.glow;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, BALL_RADIUS * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  if (game.activeAbilities.has("molten")) {
+    for (let index = 1; index < game.ballTrail.length; index += 2) {
+      const point = game.ballTrail[index];
+      ctx.save();
+      ctx.globalAlpha = clamp(point.life / 0.16, 0, 1) * 0.42;
+      ctx.fillStyle = POWER_UP_VISUALS.molten.trail;
+      ctx.shadowColor = POWER_UP_VISUALS.molten.glow;
+      ctx.shadowBlur = 5;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, BALL_RADIUS * 0.58, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  const hasMolten = game.activeAbilities.has("molten");
+  const hasLightning = game.activeAbilities.has("lightning");
+  const hasFlame = game.activeAbilities.has("flame");
+  const hasExplosive = game.activeAbilities.has("explosive");
+  const explosivePulse = hasExplosive ? 0.5 + 0.5 * Math.sin(time / 85) : 0;
   ctx.save();
   ctx.shadowBlur = 17;
-  ctx.shadowColor = abilityId ? abilityDefinition(abilityId).color : "#37bfff";
+  ctx.shadowColor = hasMolten ? POWER_UP_VISUALS.molten.glow
+    : hasLightning ? POWER_UP_VISUALS.lightning.glow
+      : hasFlame ? POWER_UP_VISUALS.flame.glow
+        : hasExplosive ? POWER_UP_VISUALS.explosive.glow : "#37bfff";
   ctx.fillStyle = "#5ed1ff";
   roundedRect(ctx, game.paddleX, PADDLE_Y, game.paddleWidth, PADDLE_HEIGHT, 6);
-  ctx.shadowColor = abilityId ? abilityDefinition(abilityId).color : "#fff";
-  ctx.shadowBlur = abilityId ? 18 : 14;
-  ctx.fillStyle = abilityId === "lightning" ? "#7de6ff"
-    : abilityId === "flame" ? "#ff9b3d"
-      : abilityId === "explosion" ? "#ff6048"
-        : abilityId === "molten" ? "#b7654c" : "#fff";
+  ctx.shadowColor = hasMolten ? POWER_UP_VISUALS.molten.glow
+    : hasLightning ? POWER_UP_VISUALS.lightning.glow
+      : hasFlame ? POWER_UP_VISUALS.flame.glow
+        : hasExplosive ? POWER_UP_VISUALS.explosive.glow : "#fff";
+  ctx.shadowBlur = hasExplosive ? 14 + explosivePulse * 16 : 18;
+  ctx.fillStyle = hasMolten ? POWER_UP_VISUALS.molten.base
+    : hasLightning ? POWER_UP_VISUALS.lightning.base
+      : hasFlame ? POWER_UP_VISUALS.flame.base
+        : hasExplosive ? POWER_UP_VISUALS.explosive.base : "#fff";
   for (const ball of game.balls) {
+    if (hasMolten) {
+      const shimmer = ctx.createRadialGradient(
+        ball.x - 2, ball.y - 2, 1,
+        ball.x, ball.y, BALL_RADIUS
+      );
+      shimmer.addColorStop(0, "#fff");
+      shimmer.addColorStop(0.45, "#e6edf2");
+      shimmer.addColorStop(1, "#7d8c99");
+      ctx.fillStyle = shimmer;
+    }
     ctx.beginPath();
     ctx.arc(ball.x, ball.y, BALL_RADIUS, 0, Math.PI * 2);
     ctx.fill();
+    if (hasExplosive) {
+      ctx.save();
+      ctx.globalAlpha = 0.18 + explosivePulse * 0.22;
+      ctx.strokeStyle = POWER_UP_VISUALS.explosive.glow;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, BALL_RADIUS + 2 + explosivePulse * 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (hasLightning) {
+      ctx.save();
+      ctx.strokeStyle = POWER_UP_VISUALS.lightning.arc;
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = 0.65;
+      ctx.beginPath();
+      ctx.moveTo(ball.x - 5, ball.y - 2);
+      ctx.lineTo(ball.x - 1, ball.y - 5);
+      ctx.lineTo(ball.x + 1, ball.y - 1);
+      ctx.lineTo(ball.x + 5, ball.y - 4);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
   ctx.restore();
 }

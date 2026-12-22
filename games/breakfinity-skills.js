@@ -7,7 +7,7 @@ export const SKILL_BRANCHES = Object.freeze([
   branch("abundance", "ABUNDANCE", "Brick generation and arena capacity", "#52c985")
 ]);
 
-export const UPGRADE_COSTS = Object.freeze({
+export const BASE_UPGRADE_COSTS = Object.freeze({
   power: Object.freeze({
     damage: [2, 4, 8, 16],
     critical: [3, 6, 12, 24],
@@ -33,6 +33,19 @@ export const UPGRADE_COSTS = Object.freeze({
     multiplication: [10, 20, 40, 80]
   })
 });
+
+export const UPGRADE_COST_TIER_MULTIPLIERS = Object.freeze([1, 1.5, 2, 3]);
+export const UPGRADE_COSTS = Object.freeze(Object.fromEntries(
+  Object.entries(BASE_UPGRADE_COSTS).map(([branchId, paths]) => [
+    branchId,
+    Object.freeze(Object.fromEntries(Object.entries(paths).map(([pathId, costs]) => [
+      pathId,
+      Object.freeze(costs.map((cost, index) =>
+        Math.round(cost * UPGRADE_COST_TIER_MULTIPLIERS[index])
+      ))
+    ])))
+  ])
+));
 
 export const DAMAGE_VALUES = Object.freeze([4, 8, 16, 32]);
 export const RUN_DURATIONS = Object.freeze([75, 90, 105, 120]);
