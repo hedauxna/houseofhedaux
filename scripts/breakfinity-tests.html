@@ -192,6 +192,36 @@
           rejectedUnknownMigration = true;
         }
         assert(rejectedUnknownMigration, "Unknown legacy upgrade IDs stop migration instead of being discarded.");
+
+        const document = frame.contentDocument;
+        document.querySelector("#open-upgrades").click();
+        const upgradeScreen = document.querySelector("#upgrades-screen");
+        const pathGrid = document.querySelector("#skill-paths");
+        assert(document.querySelectorAll(".skill-path").length === 4 &&
+          document.querySelectorAll(".path-progress-node").length === 16,
+          "The selected branch displays four paths and all sixteen nodes.");
+        assert(pathGrid.scrollWidth <= pathGrid.clientWidth &&
+          upgradeScreen.scrollWidth <= upgradeScreen.clientWidth,
+          "The four-path upgrade layout has no horizontal overflow.");
+        assert(frame.contentWindow.getComputedStyle(document.querySelector(".game-header")).display === "none" &&
+          document.querySelector(".game-shell").classList.contains("upgrades-active"),
+          "Gameplay statistics hide while the expanded upgrade screen is active.");
+        assert(document.querySelectorAll("#upgrades-screen .tree-evolution").length === 0 &&
+          document.querySelectorAll("#run-summary .tree-evolution").length === 1,
+          "Brick Evolution appears only in Run Complete.");
+        const firstNode = document.querySelector(".path-progress-node");
+        firstNode.click();
+        assert(!document.querySelector("#upgrade-modal").hidden &&
+          document.querySelector("#upgrade-modal-title").textContent.includes("DAMAGE I"),
+          "Selecting a node opens the dedicated details modal.");
+        assert(!document.querySelector(".path-progress-node").textContent.includes("OWNED") &&
+          !upgradeScreen.textContent.includes("OWNED"),
+          "Purchased-state labels do not use OWNED text.");
+        document.querySelector("#upgrade-modal-cancel").click();
+        document.querySelector("#close-upgrades").click();
+        assert(!document.querySelector(".game-shell").classList.contains("upgrades-active") &&
+          frame.contentWindow.getComputedStyle(document.querySelector(".game-header")).display !== "none",
+          "Closing Upgrades restores gameplay statistics without resetting them.");
         results.textContent = "PASS: all Phase 4 Breakfinity checks completed.";
       } catch (error) {
         results.textContent = `FAIL: ${error.message}\n${error.stack || ""}`;

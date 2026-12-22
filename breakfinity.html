@@ -66,6 +66,13 @@
             <div><dt>Currency Earned</dt><dd id="summary-currency">0</dd></div>
             <div><dt>Run Duration</dt><dd id="summary-duration">1:00</dd></div>
           </dl>
+          <section class="tree-evolution run-evolution" aria-label="Brick Evolution progress">
+            <div><strong id="tree-total-score">0</strong><span>TOTAL SCORE</span></div>
+            <div><strong id="tree-highest-brick">RED</strong><span>HIGHEST BRICK</span></div>
+            <div><strong id="tree-next-brick">ORANGE</strong><span>NEXT UNLOCK</span></div>
+            <div class="tree-evolution-progress"><span id="tree-evolution-fill"></span></div>
+            <p id="tree-evolution-target">0 / 250</p>
+          </section>
           <div class="summary-actions">
             <button id="open-upgrades" type="button">UPGRADES</button>
             <button id="next-run" type="button">START NEXT RUN</button>
@@ -80,21 +87,37 @@
       </div>
       <section id="upgrades-screen" aria-labelledby="upgrades-title" hidden>
         <header class="upgrades-header">
-          <div><h2 id="upgrades-title">UPGRADES</h2><p class="available-currency-label">AVAILABLE CURRENCY <strong id="upgrade-balance">0</strong></p></div>
+          <div class="upgrades-title-block">
+            <h2 id="upgrades-title">UPGRADES</h2>
+            <p class="available-currency-label"><span>AVAILABLE CURRENCY</span><strong id="upgrade-balance">0</strong></p>
+          </div>
           <button id="close-upgrades" type="button">BACK</button>
         </header>
         <nav id="skill-tabs" class="skill-tabs" aria-label="Upgrade branches"></nav>
-        <section class="tree-evolution" aria-label="Brick Evolution progress">
-          <div><strong id="tree-total-score">0</strong><span>TOTAL SCORE</span></div>
-          <div><strong id="tree-highest-brick">RED</strong><span>HIGHEST BRICK</span></div>
-          <div><strong id="tree-next-brick">ORANGE</strong><span>NEXT UNLOCK</span></div>
-          <div class="tree-evolution-progress"><span id="tree-evolution-fill"></span></div>
-          <p id="tree-evolution-target">0 / 250</p>
-        </section>
         <div class="skill-tree-scroll">
           <div id="skill-paths" class="skill-paths"></div>
         </div>
-        <p class="upgrades-note">Purchased skills apply to your next run.</p>
+        <div id="upgrade-confirmation" class="upgrade-confirmation" role="status" aria-live="polite" hidden></div>
+        <div id="upgrade-modal" class="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-modal-title" hidden>
+          <div class="upgrade-modal-card">
+            <button id="upgrade-modal-close" class="upgrade-modal-close" type="button" aria-label="Close upgrade details">×</button>
+            <p class="upgrade-modal-kicker" id="upgrade-modal-kicker">POWER</p>
+            <h3 id="upgrade-modal-title">DAMAGE I</h3>
+            <p id="upgrade-modal-description" class="upgrade-modal-description"></p>
+            <dl class="upgrade-modal-details">
+              <div><dt>Current Effect</dt><dd id="upgrade-modal-current"></dd></div>
+              <div><dt>Effect After Purchase</dt><dd id="upgrade-modal-next"></dd></div>
+              <div><dt>Purchase Cost</dt><dd id="upgrade-modal-cost"></dd></div>
+              <div><dt>Available Currency</dt><dd id="upgrade-modal-balance"></dd></div>
+              <div class="upgrade-modal-prerequisites"><dt>Prerequisites</dt><dd id="upgrade-modal-prerequisites"></dd></div>
+            </dl>
+            <p id="upgrade-modal-message" class="upgrade-modal-message"></p>
+            <div class="upgrade-modal-actions">
+              <button id="upgrade-modal-purchase" type="button">PURCHASE</button>
+              <button id="upgrade-modal-cancel" type="button">CANCEL</button>
+            </div>
+          </div>
+        </div>
       </section>
     </section>
     <div class="control-zone" id="controls" aria-label="Paddle controls: use arrow keys or A and D on desktop, or swipe and tap on mobile">
