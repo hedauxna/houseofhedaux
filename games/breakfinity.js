@@ -1,4 +1,4 @@
-import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, formatWholeNumber, loadProgress, newProgress } from "./breakfinity-progress.js";
+import { CURRENCY_SCALE, PROGRESS_KEY, displayCash, formatWholeNumber, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
 import { SKILL_BRANCHES, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, abilityDefinition, unlockedAbilities } from "./breakfinity-powers.js";
@@ -980,7 +980,7 @@ function mount() {
       speed: "100% ball speed",
       multiball: "1 starting ball",
       "power-up-duration": "100% power-up duration",
-      currency: "x1 currency",
+      currency: "x1 cash",
       score: "x1 final score",
       "ricochet-score": "x1 consecutive-hit score",
       "power-up-score": "x1 active power-up score",
@@ -1033,11 +1033,17 @@ function mount() {
       const circles = document.createElement("span");
       circles.className = "path-node-row";
       for (const node of pathNodes) {
-        const nodeState = skillState(node);
+        const prerequisiteState = skillState(node);
+        const nodeState = prerequisiteState === "available" &&
+          game.progress.currencyUnits < node.cost * CURRENCY_SCALE
+          ? "insufficient" : prerequisiteState;
+        const cell = document.createElement("span");
+        cell.className = `path-node-cell ${nodeState}`;
         const circle = document.createElement("button");
         circle.type = "button";
         circle.className = `path-progress-node ${nodeState}`;
         circle.dataset.skillId = node.id;
+        circle.dataset.level = `${node.level}`;
         const tier = document.createElement("span");
         tier.className = "path-node-tier";
         tier.textContent = ["I", "II", "III", "IV"][node.level - 1];
@@ -1045,12 +1051,13 @@ function mount() {
         if (nodeState !== "purchased") {
           const cost = document.createElement("span");
           cost.className = "path-node-cost";
-          cost.textContent = compactUpgradeCost(node.cost);
-          circle.append(cost);
+          cost.textContent = `$${compactUpgradeCost(node.cost)}`;
+          cell.append(cost);
         }
         circle.title = `${node.name} · ${nodeState.replace("-", " ")}${node.cost === null ? "" : ` · Cost ${node.cost}`}`;
         circle.addEventListener("click", () => openUpgradeModal(node, nodes, view, branch, circle));
-        circles.append(circle);
+        cell.prepend(circle);
+        circles.append(cell);
       }
       article.append(header, circles);
       return article;
@@ -1068,8 +1075,8 @@ function mount() {
       ? node.effect : view.lastPurchased?.effect || basePathEffect(node.path);
     document.querySelector("#upgrade-modal-next").textContent = state === "purchased"
       ? "Already purchased" : node.effect;
-    document.querySelector("#upgrade-modal-cost").textContent = formatWholeNumber(node.cost);
-    document.querySelector("#upgrade-modal-balance").textContent = displayCurrency(game.progress.currencyUnits);
+    document.querySelector("#upgrade-modal-cost").textContent = `$${formatWholeNumber(node.cost)}`;
+    document.querySelector("#upgrade-modal-balance").textContent = displayCash(game.progress.currencyUnits);
     document.querySelector("#upgrade-modal-prerequisites").textContent = node.prerequisites
       .map(id => allNodes.find(item => item.id === id)?.name || id).join(", ") || "None";
     const canPurchase = node.id === view.next?.id && state === "available" &&
@@ -1079,7 +1086,7 @@ function mount() {
       canPurchase ? "PURCHASE" : state === "available" ? "INSUFFICIENT" : "LOCKED";
     upgradeModalMessage.textContent = state === "purchased" ? "This upgrade is already active."
       : state === "available" && !canPurchase
-        ? `${formatWholeNumber(Math.max(0, node.cost - game.progress.currencyUnits / CURRENCY_SCALE))} more currency needed.`
+        ? `$${formatWholeNumber(Math.max(0, node.cost - game.progress.currencyUnits / CURRENCY_SCALE))} more cash needed.`
         : state === "locked" ? `Requires ${node.prerequisites
           .map(id => allNodes.find(item => item.id === id)?.name || id).join(", ")}.`
           : "";
@@ -1152,7 +1159,7 @@ function mount() {
   function refreshSkillTree() {
     renderSkillTabs();
     renderSkillPathCards();
-    upgradeBalance.textContent = displayCurrency(game.progress.currencyUnits);
+    upgradeBalance.textContent = displayCash(game.progress.currencyUnits);
   }
 
   function renderSkillTree() {
@@ -1251,7 +1258,7 @@ Elemental balancing:
     unlockNotice.style.setProperty("--unlock-color", tier.highlight);
     document.querySelector("#unlock-name").textContent = tier.name.toUpperCase();
     document.querySelector("#unlock-details").textContent =
-      `${formatWholeNumber(tier.health)} HP · ${formatWholeNumber(tier.baseCurrency)} Base Currency`;
+      `${formatWholeNumber(tier.health)} HP · $${formatWholeNumber(tier.baseCurrency)} Base Cash`;
     unlockNotice.hidden = false;
     unlockNoticeTimer = window.setTimeout(() => {
       unlockNoticeTimer = 0;
@@ -1363,7 +1370,7 @@ Elemental balancing:
   });
   document.querySelector("#reset-run").addEventListener("click", resetGame);
   document.querySelector("#reset-upgrades").addEventListener("click", () => {
-    if (!window.confirm("Reset all upgrade purchases? Currency will be kept.")) return;
+    if (!window.confirm("Reset all upgrade purchases? Cash will be kept.")) return;
     const fresh = newProgress();
     const updated = {
       ...game.progress,
@@ -1380,7 +1387,7 @@ Elemental balancing:
     developerMenu.open = false;
   });
   document.querySelector("#reset-currency").addEventListener("click", () => {
-    if (!window.confirm("Reset all saved currency? Upgrades will be kept.")) return;
+    if (!window.confirm("Reset all saved cash? Upgrades will be kept.")) return;
     const updated = { ...game.progress, currencyUnits: 0 };
     if (!persistProgress(updated)) return;
     game.progress = updated;
@@ -1388,14 +1395,14 @@ Elemental balancing:
     developerMenu.open = false;
   });
   document.querySelector("#reset-all").addEventListener("click", () => {
-    if (!window.confirm("Reset ALL Breakfinity progress, including skill nodes, currency, run count and brick evolution?")) return;
+    if (!window.confirm("Reset ALL Breakfinity progress, including skill nodes, cash, run count and brick evolution?")) return;
     const updated = newProgress();
     if (!persistProgress(updated)) return;
     game.progress = updated;
     resetGame();
   });
   document.querySelector("#reset-evolution").addEventListener("click", () => {
-    if (!window.confirm("Reset all brick evolution unlocks, total score and personal best? Upgrades and currency will be kept.")) return;
+    if (!window.confirm("Reset all brick evolution unlocks, total score and personal best? Upgrades and cash will be kept.")) return;
     const fresh = newProgress();
     const updated = {
       ...game.progress,
@@ -1408,7 +1415,7 @@ Elemental balancing:
     resetGame();
   });
   document.querySelector("#new-game").addEventListener("click", () => {
-    if (!window.confirm("Are you sure you want to end your current game? This resets all skills, currency, score, damage, brick evolution and run progress to Run 1.")) return;
+    if (!window.confirm("Are you sure you want to end your current game? This resets all skills, cash, score, damage, brick evolution and run progress to Run 1.")) return;
     const updated = newProgress();
     if (!persistProgress(updated)) return;
     game.progress = updated;
@@ -1504,7 +1511,7 @@ Elemental balancing:
           badge.textContent = "NEW PERSONAL BEST";
           title.append(badge);
         }
-        document.querySelector("#summary-currency").textContent = displayCurrency(game.runCurrencyUnits);
+        document.querySelector("#summary-currency").textContent = displayCash(game.runCurrencyUnits);
         document.querySelector("#summary-duration").textContent = formatTime(game.runDuration);
         animateTotalScoreTransfer();
         keys.clear();
@@ -1520,7 +1527,7 @@ Elemental balancing:
     }
     if (shownCurrency !== game.progress.currencyUnits) {
       shownCurrency = game.progress.currencyUnits;
-      currency.textContent = displayCurrency(game.progress.currencyUnits);
+      currency.textContent = displayCash(game.progress.currencyUnits);
     }
     const displayedTime = Math.ceil(game.timeRemaining);
     if (shownTime !== displayedTime) {

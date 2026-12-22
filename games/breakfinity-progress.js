@@ -172,7 +172,7 @@ export function migrateProgressV1(progress) {
   if (oldFortune) {
     ownPath("fortune", "currency", Math.min(4, Math.ceil(oldFortune / 4)));
     legacy.currencyMultiplier = 1 + oldFortune * 0.25;
-    record("Fortune branch levels", `x${legacy.currencyMultiplier} currency`, "Currency Multiplier", "x1.5/x2/x3/x5", "The stronger legacy multiplier is retained.");
+    record("Fortune branch levels", `x${legacy.currencyMultiplier} cash`, "Cash Multiplier", "x1.5/x2/x3/x5", "The stronger legacy multiplier is retained.");
   }
   if (oldProduction) {
     ownPath("abundance", "production", Math.min(4, oldProduction));
@@ -286,6 +286,10 @@ export function migrateProgressV1(progress) {
 
 export function displayCurrency(units) {
   return formatWholeNumber(units / CURRENCY_SCALE);
+}
+
+export function displayCash(units) {
+  return `$${formatWholeNumber(units / CURRENCY_SCALE)}`;
 }
 
 export function formatWholeNumber(value) {

@@ -153,15 +153,18 @@ canvas { display: block; width: 100%; height: 100%; }
 .skill-path { min-width: 0; display: flex; flex-direction: column; align-items: stretch; border: 1px solid #29445c; border-radius: 9px; background: #0d2135; overflow: hidden; }
 .skill-path-heading { min-width: 0; height: 48px; display: grid; place-items: center; padding: 5px 3px; border-bottom: 1px solid #29445c; text-align: center; }
 .skill-path-name { max-width: 100%; color: #f1d38c; font-size: clamp(7px, 1.25vh, 10px); font-weight: 800; letter-spacing: .015em; line-height: 1.15; overflow-wrap: anywhere; }
-.path-node-row { min-width: 0; flex: 1; display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); align-items: center; justify-items: center; gap: 0; padding: 8px 2px; }
-#upgrades-screen .path-progress-node { position: relative; width: clamp(38px, 11vw, 48px); height: clamp(38px, 11vw, 48px); padding: 4px 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 2px solid #41596d; border-radius: 50%; background: #0a192a; color: #839bad; cursor: pointer; font: inherit; font-weight: 800; box-shadow: inset 0 0 0 3px #081522; }
-#upgrades-screen .path-progress-node:not(:last-child)::before { position: absolute; z-index: 0; width: 2px; height: calc(50% + 5px); left: 50%; top: calc(100% + 2px); content: ""; transform: translateX(-50%); background: #344b5f; }
-.path-node-tier { position: relative; z-index: 1; color: inherit; font-size: clamp(10px, 1.6vh, 13px); line-height: 1; }
-.path-node-cost { position: relative; z-index: 1; color: #f1d38c; font-size: clamp(7px, 1.25vh, 10px); line-height: 1; letter-spacing: 0; white-space: nowrap; }
+.path-node-row { min-width: 0; flex: 1; display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); align-items: stretch; justify-items: stretch; gap: 0; padding: 8px 0; }
+.path-node-cell { position: relative; min-width: 0; min-height: 0; display: grid; place-items: center; }
+#upgrades-screen .path-progress-node { position: relative; width: clamp(38px, 11vw, 48px); height: clamp(38px, 11vw, 48px); padding: 0; display: grid; place-items: center; border: 2px solid #41596d; border-radius: 50%; background: #0a192a; color: #839bad; cursor: pointer; font: inherit; font-weight: 800; box-shadow: inset 0 0 0 3px #081522; }
+#upgrades-screen .path-progress-node:not([data-level="4"])::before { position: absolute; z-index: 0; width: 2px; height: calc(50% + 5px); left: 50%; top: calc(100% + 2px); content: ""; transform: translateX(-50%); background: #344b5f; }
+.path-node-tier { color: inherit; font-size: clamp(11px, 1.75vh, 14px); line-height: 1; }
+.path-node-cost { position: absolute; z-index: 2; top: calc(50% + 19px); right: 1px; color: #f1d38c; font-size: clamp(9px, 1.45vh, 12px); font-weight: 800; line-height: 1; letter-spacing: 0; white-space: nowrap; text-shadow: 0 1px 3px #000; }
 #upgrades-screen .path-progress-node.purchased { border-color: var(--branch-color); background: var(--branch-color); color: #071426; box-shadow: 0 0 12px color-mix(in srgb, var(--branch-color), transparent 42%); }
 #upgrades-screen .path-progress-node.available { border-color: var(--branch-color); background: #0a192a; color: #f4f8fb; box-shadow: 0 0 10px color-mix(in srgb, var(--branch-color), transparent 38%); animation: upgrade-pulse 2.2s ease-in-out infinite; }
+#upgrades-screen .path-progress-node.insufficient { border-color: #4a5b6a; background: #0a1726; color: #728493; box-shadow: none; }
 #upgrades-screen .path-progress-node.locked { opacity: .48; }
-#upgrades-screen .path-progress-node.locked .path-node-cost { color: #c7b67f; }
+.path-node-cell.insufficient .path-node-cost { color: #8b8c83; }
+.path-node-cell.locked .path-node-cost { color: #a09a80; opacity: .58; }
 @keyframes upgrade-pulse { 50% { box-shadow: 0 0 17px color-mix(in srgb, var(--branch-color), transparent 20%); } }
 #upgrades-screen button:disabled { opacity: .48; cursor: not-allowed; }
 .upgrade-modal { position: absolute; z-index: 6; inset: 0; display: grid; place-items: center; padding: 12px; background: #030a14bf; backdrop-filter: blur(2px); }

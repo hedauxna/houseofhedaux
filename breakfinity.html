@@ -24,7 +24,7 @@
             <div class="developer-actions">
               <button id="reset-run" type="button">Reset run</button>
               <button id="reset-upgrades" type="button">Reset upgrades</button>
-              <button id="reset-currency" type="button">Reset currency</button>
+              <button id="reset-currency" type="button">Reset cash</button>
               <button id="reset-evolution" type="button">Reset brick evolution</button>
               <button id="reset-all" type="button">Reset all progress</button>
               <pre id="evolution-diagnostics">Evolution diagnostics</pre>
@@ -36,7 +36,7 @@
       <div class="stats" aria-label="Run statistics">
         <div><span>RUN SCORE</span><strong id="score">0</strong></div>
         <div><span>DAMAGE</span><strong id="damage">0</strong></div>
-        <div><span>CURRENCY</span><strong id="currency">0</strong></div>
+        <div><span>CASH</span><strong id="currency">$0</strong></div>
         <div><span>TIME REMAINING</span><strong id="time-remaining">1:00</strong></div>
       </div>
     </header>
@@ -63,7 +63,7 @@
             <div class="score-breakdown-label"><dt>Power-up Bonus</dt><dd id="summary-power-up-bonus">+0</dd></div>
             <div class="score-breakdown-label"><dt>Score Multiplier</dt><dd id="summary-score-multiplier">x1</dd></div>
             <div class="final-run-score"><dt>FINAL RUN SCORE</dt><dd id="summary-final-score">0</dd></div>
-            <div><dt>Currency Earned</dt><dd id="summary-currency">0</dd></div>
+            <div><dt>Cash Earned</dt><dd id="summary-currency">$0</dd></div>
             <div><dt>Run Duration</dt><dd id="summary-duration">1:00</dd></div>
           </dl>
           <section class="tree-evolution run-evolution" aria-label="Brick Evolution progress">
@@ -80,7 +80,7 @@
         </div>
         <div class="brick-unlock-notice" id="brick-unlock" role="status" aria-live="polite" hidden>
           <span class="unlock-swatch" id="unlock-swatch"></span>
-          <div><small>NEW BRICK UNLOCKED!</small><strong id="unlock-name">ORANGE</strong><p id="unlock-details">10 HP · 3 Base Currency</p></div>
+          <div><small>NEW BRICK UNLOCKED!</small><strong id="unlock-name">ORANGE</strong><p id="unlock-details">10 HP · $3 Base Cash</p></div>
           <i></i><i></i><i></i><i></i>
         </div>
         <div class="ability-activation-notice" id="ability-activation" role="status" aria-live="polite" hidden></div>
@@ -89,7 +89,7 @@
         <header class="upgrades-header">
           <div class="upgrades-title-block">
             <h2 id="upgrades-title">UPGRADES</h2>
-            <p class="available-currency-label"><span>AVAILABLE CURRENCY</span><strong id="upgrade-balance">0</strong></p>
+            <p class="available-currency-label"><span>AVAILABLE CASH</span><strong id="upgrade-balance">$0</strong></p>
           </div>
           <button id="close-upgrades" type="button">BACK</button>
         </header>
@@ -108,7 +108,7 @@
               <div><dt>Current Effect</dt><dd id="upgrade-modal-current"></dd></div>
               <div><dt>Effect After Purchase</dt><dd id="upgrade-modal-next"></dd></div>
               <div><dt>Purchase Cost</dt><dd id="upgrade-modal-cost"></dd></div>
-              <div><dt>Available Currency</dt><dd id="upgrade-modal-balance"></dd></div>
+              <div><dt>Available Cash</dt><dd id="upgrade-modal-balance"></dd></div>
               <div class="upgrade-modal-prerequisites"><dt>Prerequisites</dt><dd id="upgrade-modal-prerequisites"></dd></div>
             </dl>
             <p id="upgrade-modal-message" class="upgrade-modal-message"></p>

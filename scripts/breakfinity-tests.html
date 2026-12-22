@@ -215,9 +215,11 @@
         assert(alignedTiers, "Matching node tiers align horizontally across all four paths.");
         assert([...document.querySelectorAll(".path-progress-node")].every(node =>
           node.querySelector(".path-node-tier") &&
-          (node.classList.contains("purchased") || node.querySelector(".path-node-cost")) &&
-          node.querySelectorAll(".path-node-cost").length <= 1),
-          "Tier and cost content renders inside each node, except purchased-node costs.");
+          node.querySelectorAll(".path-node-cost").length === 0),
+          "Circles contain only the Roman tier label.");
+        assert([...document.querySelectorAll(".path-node-cell")].every(cell =>
+          cell.classList.contains("purchased") || cell.querySelector(".path-node-cost")),
+          "Every unpurchased node has a price outside its circle.");
         assert(gameModule.compactUpgradeCost(1000) === "1K" &&
           gameModule.compactUpgradeCost(10000) === "10K" &&
           gameModule.compactUpgradeCost(100000) === "100K",
@@ -228,15 +230,39 @@
         assert(document.querySelectorAll("#upgrades-screen .tree-evolution").length === 0 &&
           document.querySelectorAll("#run-summary .tree-evolution").length === 1,
           "Brick Evolution appears only in Run Complete.");
-        const firstNode = document.querySelector(".path-progress-node");
-        firstNode.click();
+        assert(document.querySelector('[data-skill-id="power-damage-1"]').classList.contains("available") &&
+          document.querySelector('[data-skill-id="power-critical-1"]').classList.contains("available") &&
+          document.querySelector('[data-skill-id="power-power-ups-1"]').classList.contains("insufficient") &&
+          document.querySelector('[data-skill-id="power-damage-2"]').classList.contains("locked"),
+          "Affordable, insufficient and prerequisite-locked nodes receive distinct states.");
+        const unaffordableNode = document.querySelector('[data-skill-id="power-power-ups-1"]');
+        unaffordableNode.click();
         assert(!document.querySelector("#upgrade-modal").hidden &&
-          document.querySelector("#upgrade-modal-title").textContent.includes("DAMAGE I"),
+          document.querySelector("#upgrade-modal-title").textContent.includes("POWER-UPS I"),
           "Selecting a node opens the dedicated details modal.");
         assert(!document.querySelector(".path-progress-node").textContent.includes("OWNED") &&
           !upgradeScreen.textContent.includes("OWNED"),
           "Purchased-state labels do not use OWNED text.");
+        const cashCopy = document.querySelector(".game-shell").innerText;
+        assert(cashCopy.includes("AVAILABLE CASH") &&
+          document.querySelector("#upgrade-balance").textContent.startsWith("$") &&
+          !cashCopy.includes("AVAILABLE CURRENCY"),
+          "Player-facing upgrade balance uses Cash terminology and a dollar symbol.");
+        assert(document.querySelector("#upgrade-modal-purchase").disabled &&
+          document.querySelector("#upgrade-modal-balance").textContent === "$3",
+          "The modal disables purchasing when the node is unaffordable.");
         document.querySelector("#upgrade-modal-cancel").click();
+        document.querySelector('[data-skill-id="power-damage-1"]').click();
+        assert(!document.querySelector("#upgrade-modal-purchase").disabled &&
+          document.querySelector("#upgrade-modal-cost").textContent === "$2",
+          "Affordable nodes remain inspectable and purchasable with exact modal pricing.");
+        document.querySelector("#upgrade-modal-purchase").click();
+        assert(document.querySelector("#upgrade-balance").textContent === "$1" &&
+          document.querySelector('[data-skill-id="power-damage-1"]').classList.contains("purchased") &&
+          !document.querySelector('[data-skill-id="power-damage-1"]').parentElement.querySelector(".path-node-cost") &&
+          document.querySelector('[data-skill-id="power-damage-2"]').classList.contains("insufficient") &&
+          document.querySelector('[data-skill-id="power-critical-1"]').classList.contains("insufficient"),
+          "Purchasing immediately updates cash, ownership, hidden price and unaffordable styling.");
         document.querySelector("#close-upgrades").click();
         assert(!document.querySelector(".game-shell").classList.contains("upgrades-active") &&
           frame.contentWindow.getComputedStyle(document.querySelector(".game-header")).display !== "none",
@@ -247,6 +273,24 @@
         console.error(error);
       }
     });
+    localStorage.setItem("breakfinity.test.v1", JSON.stringify({
+      version: 2,
+      currencyUnits: 12,
+      runCount: 0,
+      totalScore: 0,
+      unlockedBrickTiers: ["red"],
+      bestRunScore: 0,
+      lifetimeBestCombo: 0,
+      purchasedNodeIds: [],
+      levels: {
+        power: { damage: 0, critical: 0, ricochet: 0, "power-ups": 0 },
+        endurance: { duration: 0, speed: 0, multiball: 0, "power-up-duration": 0 },
+        fortune: { currency: 0, score: 0, "ricochet-score": 0, "power-up-score": 0 },
+        abundance: { production: 0, "starting-bricks": 0, "expanded-arena": 0, multiplication: 0 }
+      },
+      legacyEffects: {},
+      migrationReport: []
+    }));
     frame.src = "../breakfinity.html?breakfinityDebug&breakfinityTest";
   </script>
 </body>

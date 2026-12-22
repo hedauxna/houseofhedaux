@@ -3,7 +3,7 @@ import { ELEMENTAL_ABILITIES } from "./breakfinity-powers.js";
 export const SKILL_BRANCHES = Object.freeze([
   branch("power", "POWER", "Damage, critical hits, ricochet and elemental power-ups", "#ef5967"),
   branch("endurance", "ENDURANCE", "Run length, speed, multiball and power-up duration", "#55bff2"),
-  branch("fortune", "FORTUNE", "Currency and score multipliers", "#e8bd4d"),
+  branch("fortune", "FORTUNE", "Cash and score multipliers", "#e8bd4d"),
   branch("abundance", "ABUNDANCE", "Brick generation and arena capacity", "#52c985")
 ]);
 
@@ -70,7 +70,7 @@ const PATH_DEFINITIONS = Object.freeze({
     path("power-up-duration", "Power-up Duration", POWER_UP_DURATION_MULTIPLIERS, value => `+${Math.round((value - 1) * 100)}% total duration`)
   ],
   fortune: [
-    path("currency", "Currency Multiplier", FORTUNE_MULTIPLIERS, value => `x${value} currency`),
+    path("currency", "Cash Multiplier", FORTUNE_MULTIPLIERS, value => `x${value} cash`),
     path("score", "Score Multiplier", FORTUNE_MULTIPLIERS, value => `x${value} final score`),
     path("ricochet-score", "Ricochet Score Multiplier", FORTUNE_MULTIPLIERS, value => `x${value} consecutive-hit score`),
     path("power-up-score", "Power-up Score Multiplier", FORTUNE_MULTIPLIERS, value => `x${value} active power-up score`)
