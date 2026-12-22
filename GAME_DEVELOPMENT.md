@@ -70,6 +70,10 @@ The browser stores Total Score, cash, run count, personal best, brick unlocks an
 - Endurance is now displayed as Run Duration, Ball Speed, Power-up Duration and Multiball while retaining every existing upgrade ID and purchased level.
 - Drop audit found no duplicate destruction path: a destroyed brick is removed before its single roll, and elemental collateral events roll only for distinct destroyed bricks. A per-brick `dropRolled` guard now enforces that invariant; the configured 10% chance and drop unlock filtering remain unchanged.
 
+### Phase 4.7 balancing report
+
+Phase 4.7 stores final prices directly from the Phase 4.6 configuration. Every Tier I remains unchanged; Tier II is multiplied by 2, Tier III by 5, Tier IV by 10 and Tier V by 20. The developer skill diagnostics list every upgrade name, tier, previous cost, new cost and multiplier. Cash generation, upgrade effects, save ownership and layout remain unchanged.
+
 ## Pit Wall
 
 Open `pit-wall.html` directly, or follow the Pit Wall link on the website. Pit Wall by House Of Hedaux can be installed on HTTPS (or localhost). On desktop, use the browser's install icon or menu; on Android, use **Install app** or **Add to Home screen**. On iPhone or iPad, open Pit Wall in Safari, then choose **Share → Add to Home Screen**. The installed shortcut opens Pit Wall in standalone mode; browser and operating-system controls determine the exact window appearance. Opening Pit Wall online first caches the game, circuit images and routes for later offline play. Updates are picked up when online; the browser may discard cached data under storage pressure. Existing installed shortcuts using the old app URL redirect to the standalone entry point.

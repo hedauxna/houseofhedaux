@@ -33,21 +33,21 @@
             node.prerequisites.join() === skills.nodeId(node.branch, node.path, node.level - 1)
         ), "Levels require only the prior node in their path.");
 
-        const expectedCosts = "2,9,28,96,540,3,14,42,144,810,8,30,88,250,675,30,113,350,1000,3375,3,14,42,144,810,4,18,56,192,1080,5,23,70,240,1350,30,113,350,1000,3375,3,14,42,144,810,4,18,56,192,1080,5,23,70,240,1350,10,45,140,480,2700,5,23,70,240,1350,4,18,56,192,1080,5,23,70,240,1350,10,45,140,480,2700";
+        const expectedCosts = "2,18,140,960,10800,3,28,210,1440,16200,8,60,440,2500,13500,30,226,1750,10000,67500,3,28,210,1440,16200,4,36,280,1920,21600,5,46,350,2400,27000,30,226,1750,10000,67500,3,28,210,1440,16200,4,36,280,1920,21600,5,46,350,2400,27000,10,90,700,4800,54000,5,46,350,2400,27000,4,36,280,1920,21600,5,46,350,2400,27000,10,90,700,4800,54000";
         assert(branches.flatMap(branch => skills.buildSkillBranch(branch.id)).map(node => node.cost).join(",") === expectedCosts,
-          "Final Phase 4.6 prices are stored centrally.");
+          "Final Phase 4.7 prices are stored centrally.");
         assert(branches.flatMap(branch => skills.buildSkillBranch(branch.id)).every(node =>
           Number.isInteger(node.cost) && node.cost >= 0),
           "Every upgrade price is a whole non-negative cash amount.");
-        assert(skills.PHASE_46_PRICE_ADJUSTMENTS.join(",") === "1,1.5,1.75,2,2.25" &&
+        assert(skills.PHASE_47_PRICE_ADJUSTMENTS.join(",") === "1,2,5,10,20" &&
           branches.every(branch => skills.orderedSkillPaths(branch.id).every(path =>
             path[0].cost === skills.PREVIOUS_UPGRADE_COSTS[branch.id][path[0].path][0]
           )),
-          "Tier I prices remain unchanged and the one-time adjustment factors are documented.");
+          "Tier I prices remain unchanged and the Phase 4.7 factors are documented.");
         assert(branches.every(branch => skills.orderedSkillPaths(branch.id).every(path =>
           path.every((node, index) =>
             node.cost === Math.round(skills.PREVIOUS_UPGRADE_COSTS[branch.id][node.path][index] *
-              skills.PHASE_46_PRICE_ADJUSTMENTS[index])
+              skills.PHASE_47_PRICE_ADJUSTMENTS[index])
           )
         )), "Each final price is the current price multiplied once and rounded.");
         assert(bricks.BRICK_TIERS.map(tier => tier.health).join(",") === "5,15,25,80,160,320,640",

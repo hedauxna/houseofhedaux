@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, cashRewardUnits, cashUnits, displayCash, formatWholeNumber, loadProgress, newProgress, wholeCash } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickEvolutionProgress, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
-import { PREVIOUS_UPGRADE_COSTS, SKILL_BRANCHES, UPGRADE_COSTS, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
+import { PHASE_47_PRICE_ADJUSTMENTS, PREVIOUS_UPGRADE_COSTS, SKILL_BRANCHES, UPGRADE_COSTS, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, POWER_UP_VISUALS, abilityDefinition } from "./breakfinity-powers.js";
 
 const WIDTH = 360;
@@ -1293,11 +1293,11 @@ Elemental balancing:
   Explosive: ${POWER_UP_BALANCE.explosive.damageMultiplier * 100}% direct damage within ${POWER_UP_BALANCE.explosive.radius}px
   Molten Lead: penetrates bricks for ${POWER_UP_BALANCE.molten.duration}s
 
-Phase 4.6 price report:
+Phase 4.7 price report:
 ${SKILL_BRANCHES.flatMap(branch =>
-  orderedSkillPaths(branch.id).map(path =>
-    `  ${branch.name} / ${path[0].name.replace(/\s[IVXLCDM]+$/, "")}: ${PREVIOUS_UPGRADE_COSTS[branch.id][path[0].path].join("/") } -> ${UPGRADE_COSTS[branch.id][path[0].path].join("/")}`
-  )
+  orderedSkillPaths(branch.id).flatMap(path => path.map(node =>
+    `  ${branch.name} / ${node.name}: ${PREVIOUS_UPGRADE_COSTS[branch.id][node.path][node.level - 1]} -> ${node.cost} (x${PHASE_47_PRICE_ADJUSTMENTS[node.level - 1]})`
+  ))
 ).join("\n")}
 
 Brick health report:

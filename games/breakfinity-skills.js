@@ -9,35 +9,6 @@ export const SKILL_BRANCHES = Object.freeze([
 
 export const PREVIOUS_UPGRADE_COSTS = Object.freeze({
   power: Object.freeze({
-    damage: [2, 6, 16, 48, 240],
-    critical: [3, 9, 24, 72, 360],
-    ricochet: [8, 20, 50, 125, 300],
-    "power-ups": [30, 75, 200, 500, 1500]
-  }),
-  endurance: Object.freeze({
-    duration: [3, 9, 24, 72, 360],
-    speed: [4, 12, 32, 96, 480],
-    multiball: [30, 75, 200, 500, 1500],
-    "power-up-duration": [5, 15, 40, 120, 600]
-  }),
-  fortune: Object.freeze({
-    currency: [3, 9, 24, 72, 360],
-    score: [4, 12, 32, 96, 480],
-    "ricochet-score": [5, 15, 40, 120, 600],
-    "power-up-score": [10, 30, 80, 240, 1200]
-  }),
-  abundance: Object.freeze({
-    production: [5, 15, 40, 120, 600],
-    "starting-bricks": [4, 12, 32, 96, 480],
-    "expanded-arena": [5, 15, 40, 120, 600],
-    multiplication: [10, 30, 80, 240, 1200]
-  })
-});
-
-export const PHASE_46_PRICE_ADJUSTMENTS = Object.freeze([1, 1.5, 1.75, 2, 2.25]);
-
-export const UPGRADE_COSTS = Object.freeze({
-  power: Object.freeze({
     damage: [2, 9, 28, 96, 540],
     critical: [3, 14, 42, 144, 810],
     ricochet: [8, 30, 88, 250, 675],
@@ -60,6 +31,35 @@ export const UPGRADE_COSTS = Object.freeze({
     "starting-bricks": [4, 18, 56, 192, 1080],
     "expanded-arena": [5, 23, 70, 240, 1350],
     multiplication: [10, 45, 140, 480, 2700]
+  })
+});
+
+export const PHASE_47_PRICE_ADJUSTMENTS = Object.freeze([1, 2, 5, 10, 20]);
+
+export const UPGRADE_COSTS = Object.freeze({
+  power: Object.freeze({
+    damage: [2, 18, 140, 960, 10800],
+    critical: [3, 28, 210, 1440, 16200],
+    ricochet: [8, 60, 440, 2500, 13500],
+    "power-ups": [30, 226, 1750, 10000, 67500]
+  }),
+  endurance: Object.freeze({
+    duration: [3, 28, 210, 1440, 16200],
+    speed: [4, 36, 280, 1920, 21600],
+    multiball: [30, 226, 1750, 10000, 67500],
+    "power-up-duration": [5, 46, 350, 2400, 27000]
+  }),
+  fortune: Object.freeze({
+    currency: [3, 28, 210, 1440, 16200],
+    score: [4, 36, 280, 1920, 21600],
+    "ricochet-score": [5, 46, 350, 2400, 27000],
+    "power-up-score": [10, 90, 700, 4800, 54000]
+  }),
+  abundance: Object.freeze({
+    production: [5, 46, 350, 2400, 27000],
+    "starting-bricks": [4, 36, 280, 1920, 21600],
+    "expanded-arena": [5, 46, 350, 2400, 27000],
+    multiplication: [10, 90, 700, 4800, 54000]
   })
 });
 
