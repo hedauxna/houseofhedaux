@@ -1,20 +1,12 @@
 import { BRICK_TIERS } from "./breakfinity-bricks.js";
+import { buildSkillBranch, nodeId, purchasedPathLevel, purchasedPathLevels } from "./breakfinity-skills.js";
 
 export const PROGRESS_KEY = "breakfinity.progress.v1";
 export const CURRENCY_SCALE = 4;
-export const UPGRADE_COST_MULTIPLIER = 1.5;
-export const UPGRADE_COST_FACTORS = Object.freeze([1, 2.5, 5.5, 12, 25, 55, 120, 260, 600, 1400, 3300, 8000, 20000, 50000, 125000]);
-
-export const UPGRADES = Object.freeze({
-  power: { name: "POWER", description: "Ball Damage", baseCost: 6, maxLevel: 15 },
-  endurance: { name: "ENDURANCE", description: "Run Duration", baseCost: 8, maxLevel: 12 },
-  fortune: { name: "FORTUNE", description: "Currency Bonus", baseCost: 10 },
-  abundance: { name: "ABUNDANCE", description: "Brick Production", baseCost: 12, maxLevel: 5 }
-});
 
 export function newProgress() {
   return {
-    version: 1,
+    version: 2,
     currencyUnits: 0,
     runCount: 0,
     totalScore: 0,
@@ -22,260 +14,274 @@ export function newProgress() {
     bestRunScore: 0,
     lifetimeBestCombo: 0,
     purchasedNodeIds: [],
-    levels: { power: 0, endurance: 0, fortune: 0, abundance: 0 }
+    levels: emptyLevels(),
+    legacyEffects: emptyLegacyEffects(),
+    migrationReport: []
+  };
+}
+
+export function emptyLevels() {
+  return {
+    power: { damage: 0, critical: 0, ricochet: 0, "power-ups": 0 },
+    endurance: { duration: 0, speed: 0, multiball: 0, "power-up-duration": 0 },
+    fortune: { currency: 0, score: 0, "ricochet-score": 0, "power-up-score": 0 },
+    abundance: { production: 0, "starting-bricks": 0, "expanded-arena": 0, multiplication: 0 }
+  };
+}
+
+function emptyLegacyEffects() {
+  return {
+    damageBonus: 0,
+    runDuration: 60,
+    criticalChance: 0.05,
+    criticalDamageMultiplier: 2,
+    ballSpeedMultiplier: 1,
+    multiballCount: 1,
+    powerUpDurationMultiplier: 1,
+    currencyMultiplier: 1,
+    scoreMultiplier: 1,
+    ricochetScoreMultiplier: 1,
+    comboFortuneLevel: 0,
+    powerUpScoreMultiplier: 1,
+    additionalStartingBricks: 0,
+    arenaRows: 5,
+    multiplicationChance: 0,
+    paddleWidthMultiplier: 1,
+    brickReplacementChance: 0,
+    brickSurge: null,
+    unlockedAbilities: [],
+    flameDamagePerSecond: 0,
+    flameSpreadChance: 0,
+    flameSpreadTargets: 0,
+    explosionRadius: 0,
+    moltenDamageBonus: 0
   };
 }
 
 export function loadProgress(storage, key = PROGRESS_KEY) {
   const raw = storage.getItem(key);
   if (raw === null) return newProgress();
-  const progress = JSON.parse(raw);
-  if (!progress || progress.version !== 1 || !Number.isSafeInteger(progress.currencyUnits) || progress.currencyUnits < 0 ||
-      !progress.levels || typeof progress.levels !== "object" ||
-      Object.keys(UPGRADES).some(name => !Number.isSafeInteger(progress.levels[name]) || progress.levels[name] < 0 ||
-        (UPGRADES[name].maxLevel !== undefined && progress.levels[name] > UPGRADES[name].maxLevel))) {
-    throw new Error("Breakfinity save data is invalid or from an unsupported version.");
+  const parsed = JSON.parse(raw);
+  const progress = parsed?.version === 1 ? migrateProgressV1(parsed) : validateProgressV2(parsed);
+  if (parsed?.version === 1 && typeof storage.setItem === "function") {
+    const backupKey = `${key}.phase4-backup`;
+    if (storage.getItem(backupKey) === null) storage.setItem(backupKey, raw);
   }
-  const runCount = progress.runCount === undefined ? 0 : progress.runCount;
-  if (!Number.isSafeInteger(runCount) || runCount < 0) {
-    throw new Error("Breakfinity save data contains an invalid run counter.");
+  return progress;
+}
+
+export function validateProgressV2(progress) {
+  if (!progress || progress.version !== 2) {
+    throw new Error("Breakfinity save data is from an unsupported version.");
   }
-  const totalScore = progress.totalScore === undefined ? 0 : progress.totalScore;
-  if (!Number.isFinite(totalScore) || totalScore < 0) {
-    throw new Error("Breakfinity save data contains an invalid total score.");
+  const validNumber = value => Number.isFinite(value) && value >= 0;
+  if (!Number.isSafeInteger(progress.currencyUnits) || progress.currencyUnits < 0 ||
+      !Number.isSafeInteger(progress.runCount) || progress.runCount < 0 ||
+      !validNumber(progress.totalScore) || !validNumber(progress.bestRunScore) ||
+      !Number.isSafeInteger(progress.lifetimeBestCombo) || progress.lifetimeBestCombo < 0) {
+    throw new Error("Breakfinity save data contains invalid progress values.");
   }
-  const unlockedBrickTiers = progress.unlockedBrickTiers === undefined
-    ? ["red"]
-    : progress.unlockedBrickTiers;
-  const validUnlocks = Array.isArray(unlockedBrickTiers) &&
-    unlockedBrickTiers.length >= 1 &&
-    unlockedBrickTiers.every((id, index) => id === BRICK_TIERS[index]?.id);
-  if (!validUnlocks) throw new Error("Breakfinity save data contains invalid brick unlocks.");
-  const bestRunScore = progress.bestRunScore === undefined ? 0 : progress.bestRunScore;
-  if (!Number.isFinite(bestRunScore) || bestRunScore < 0) {
-    throw new Error("Breakfinity save data contains an invalid personal best score.");
+  if (!Array.isArray(progress.unlockedBrickTiers) ||
+      !progress.unlockedBrickTiers.length ||
+      !progress.unlockedBrickTiers.every((id, index) => id === BRICK_TIERS[index]?.id)) {
+    throw new Error("Breakfinity save data contains invalid brick unlocks.");
   }
-  const lifetimeBestCombo = progress.lifetimeBestCombo === undefined ? 0 : progress.lifetimeBestCombo;
-  if (!Number.isSafeInteger(lifetimeBestCombo) || lifetimeBestCombo < 0) {
-    throw new Error("Breakfinity save data contains an invalid lifetime combo.");
+  if (!Array.isArray(progress.purchasedNodeIds) ||
+      progress.purchasedNodeIds.some(id => typeof id !== "string")) {
+    throw new Error("Breakfinity save data contains invalid skill ownership.");
   }
-  const levels = Object.fromEntries(Object.keys(UPGRADES).map(name => [name, progress.levels[name]]));
-  const purchasedInput = progress.purchasedNodeIds === undefined ? [] : progress.purchasedNodeIds;
-  if (!Array.isArray(purchasedInput) || purchasedInput.some(id => typeof id !== "string")) {
-    throw new Error("Breakfinity save data contains invalid skill node ownership.");
+  const allNodes = new Map(
+    ["power", "endurance", "fortune", "abundance"]
+      .flatMap(branch => buildSkillBranch(branch))
+      .map(node => [node.id, node])
+  );
+  const purchased = new Set(progress.purchasedNodeIds);
+  for (const id of purchased) {
+    const node = allNodes.get(id);
+    if (!node) throw new Error(`Breakfinity save data contains an unknown skill node: ${id}`);
+    if (!node.prerequisites.every(prerequisite => purchased.has(prerequisite))) {
+      throw new Error(`Breakfinity save data violates the prerequisite for: ${id}`);
+    }
   }
-  const additionalStartingBricks = new Set();
-  const ricochetNodes = new Set();
-  const criticalChanceNodes = new Set();
-  const criticalDamageNodes = new Set();
-  const scoreMultiplierNodes = new Set();
-  const comboFortuneNodes = new Set();
-  const elementalNodes = new Set();
-  const replacementNodes = new Set();
-  const multiplicationNodes = new Set();
-  const paddleWidthNodes = new Set();
-  const ballSpeedNodes = new Set();
-  const multiballNodes = new Set();
-  const expandedArenaNodes = new Set();
-  const brickSurgeNodes = new Set();
-  const powerUpAmplifierNodes = new Set();
-  const powerUpDurationNodes = new Set();
-  for (const id of new Set(purchasedInput)) {
-    const startingBrickMatch = /^abundance-starting-([1-3])$/.exec(id);
-    if (startingBrickMatch) {
-      additionalStartingBricks.add(Number(startingBrickMatch[1]));
-      continue;
-    }
-    const ricochetMatch = /^power-ricochet-([1-3])$/.exec(id);
-    if (ricochetMatch) {
-      ricochetNodes.add(Number(ricochetMatch[1]));
-      continue;
-    }
-    const criticalChanceMatch = /^power-critical-chance-([1-5])$/.exec(id);
-    if (criticalChanceMatch) {
-      criticalChanceNodes.add(Number(criticalChanceMatch[1]));
-      continue;
-    }
-    const criticalDamageMatch = /^power-critical-damage-([1-5])$/.exec(id);
-    if (criticalDamageMatch) {
-      criticalDamageNodes.add(Number(criticalDamageMatch[1]));
-      continue;
-    }
-    const elementalMatch = /^power-(lightning|flame|explosion|molten)$/.exec(id);
-    if (elementalMatch) {
-      elementalNodes.add(id);
-      continue;
-    }
-    const elementalLevelMatch = /^power-(lightning|flame|explosion|molten)-([1-3])$/.exec(id);
-    if (elementalLevelMatch) {
-      elementalNodes.add(elementalLevelMatch[0]);
-      continue;
-    }
-    const replacementMatch = /^abundance-replacement-([1-3])$/.exec(id);
-    if (replacementMatch) {
-      replacementNodes.add(Number(replacementMatch[1]));
-      continue;
-    }
-    const multiplicationMatch = /^abundance-multiplication-([1-3])$/.exec(id);
-    if (multiplicationMatch) {
-      multiplicationNodes.add(Number(multiplicationMatch[1]));
-      continue;
-    }
-    const paddleMatch = /^endurance-paddle-width-([1-3])$/.exec(id);
-    if (paddleMatch) {
-      paddleWidthNodes.add(Number(paddleMatch[1]));
-      continue;
-    }
-    const speedMatch = /^endurance-ball-speed-([1-3])$/.exec(id);
-    if (speedMatch) {
-      ballSpeedNodes.add(Number(speedMatch[1]));
-      continue;
-    }
-    const multiballMatch = /^endurance-multiball-([1-3])$/.exec(id);
-    if (multiballMatch) {
-      multiballNodes.add(Number(multiballMatch[1]));
-      continue;
-    }
-    const expandedArenaMatch = /^abundance-expanded-arena-([1-3])$/.exec(id);
-    if (expandedArenaMatch) {
-      expandedArenaNodes.add(Number(expandedArenaMatch[1]));
-      continue;
-    }
-    const brickSurgeMatch = /^abundance-brick-surge-([1-3])$/.exec(id);
-    if (brickSurgeMatch) {
-      brickSurgeNodes.add(Number(brickSurgeMatch[1]));
-      continue;
-    }
-    const amplifierMatch = /^fortune-power-up-amplifier-([1-3])$/.exec(id);
-    if (amplifierMatch) {
-      powerUpAmplifierNodes.add(Number(amplifierMatch[1]));
-      continue;
-    }
-    const durationMatch = /^endurance-power-up-duration-([1-3])$/.exec(id);
-    if (durationMatch) {
-      powerUpDurationNodes.add(Number(durationMatch[1]));
-      continue;
-    }
-    const scoreMultiplierMatch = /^fortune-score-multiplier-([1-5])$/.exec(id);
-    if (scoreMultiplierMatch) {
-      scoreMultiplierNodes.add(Number(scoreMultiplierMatch[1]));
-      continue;
-    }
-    const comboFortuneMatch = /^fortune-combo-fortune-([1-3])$/.exec(id);
-    if (comboFortuneMatch) {
-      comboFortuneNodes.add(Number(comboFortuneMatch[1]));
-      continue;
-    }
-    const match = /^(power|endurance|fortune|abundance)-level-(\d+)$/.exec(id);
-    if (!match) throw new Error(`Breakfinity save data contains an unknown skill node: ${id}`);
-    const branch = match[1];
-    const level = Number(match[2]);
-    if (!Number.isSafeInteger(level) || level < 1 ||
-        (UPGRADES[branch].maxLevel !== undefined && level > UPGRADES[branch].maxLevel)) {
-      throw new Error(`Breakfinity save data contains an invalid skill node: ${id}`);
-    }
-    levels[branch] = Math.max(levels[branch], level);
-  }
-  const maxStartingBrickLevel = Math.max(0, ...additionalStartingBricks);
-  const maxRicochetLevel = Math.max(0, ...ricochetNodes);
-  const maxCriticalChanceLevel = Math.max(0, ...criticalChanceNodes);
-  const maxCriticalDamageLevel = Math.max(0, ...criticalDamageNodes);
-  const maxScoreMultiplierLevel = Math.max(0, ...scoreMultiplierNodes);
-  const maxComboFortuneLevel = Math.max(0, ...comboFortuneNodes);
-  const maxReplacementLevel = Math.max(0, ...replacementNodes);
-  const maxMultiplicationLevel = Math.max(0, ...multiplicationNodes);
-  const maxPaddleWidthLevel = Math.max(0, ...paddleWidthNodes);
-  const maxBallSpeedLevel = Math.max(0, ...ballSpeedNodes);
-  const maxMultiballLevel = Math.max(0, ...multiballNodes);
-  const maxExpandedArenaLevel = Math.max(0, ...expandedArenaNodes);
-  const maxBrickSurgeLevel = Math.max(0, ...brickSurgeNodes);
-  const maxAmplifierLevel = Math.max(0, ...powerUpAmplifierNodes);
-  const maxPowerUpDurationLevel = Math.max(0, ...powerUpDurationNodes);
-  if (maxStartingBrickLevel > 0 && levels.abundance < 1) {
-    throw new Error("Breakfinity save data contains starting brick nodes without their Brick Production prerequisite.");
-  }
-  if (maxRicochetLevel > 0 && levels.power < 1) {
-    throw new Error("Breakfinity save data contains ricochet nodes without the Ball Damage I prerequisite.");
-  }
-  if ((maxCriticalChanceLevel > 0 || maxCriticalDamageLevel > 0) && levels.power < 1) {
-    throw new Error("Breakfinity save data contains critical hit nodes without the Ball Damage I prerequisite.");
-  }
-  if (elementalNodes.size > 0 && levels.power < 1) {
-    throw new Error("Breakfinity save data contains elemental nodes without the Ball Damage I prerequisite.");
-  }
-  if ((maxScoreMultiplierLevel > 0 || maxComboFortuneLevel > 0) && levels.fortune < 1) {
-    throw new Error("Breakfinity save data contains score nodes without the Fortune I prerequisite.");
-  }
-  if ((maxReplacementLevel > 0 || maxMultiplicationLevel > 0) && levels.abundance < 1) {
-    throw new Error("Breakfinity save data contains brick spawning nodes without Brick Production I.");
-  }
-  if ((maxPaddleWidthLevel > 0 || maxBallSpeedLevel > 0 || maxMultiballLevel > 0) && levels.endurance < 1) {
-    throw new Error("Breakfinity save data contains Endurance branch nodes without Endurance I.");
-  }
-  if ((maxExpandedArenaLevel > 0 || maxBrickSurgeLevel > 0) && levels.abundance < 1) {
-    throw new Error("Breakfinity save data contains late-game Abundance nodes without Brick Production I.");
-  }
-  if (maxAmplifierLevel > 0 && levels.fortune < 1) {
-    throw new Error("Breakfinity save data contains Power-up Amplifier without Fortune I.");
-  }
-  if (maxPowerUpDurationLevel > 0 && levels.endurance < 1) {
-    throw new Error("Breakfinity save data contains Power-up Duration without Endurance I.");
-  }
-  const purchasedNodeIds = [
-    ...Object.entries(levels).flatMap(([branch, level]) =>
-      Array.from({ length: level }, (_, index) => `${branch}-level-${index + 1}`)
-    ),
-    ...Array.from({ length: maxRicochetLevel }, (_, index) => `power-ricochet-${index + 1}`),
-    ...Array.from({ length: maxCriticalChanceLevel }, (_, index) => `power-critical-chance-${index + 1}`),
-    ...Array.from({ length: maxCriticalDamageLevel }, (_, index) => `power-critical-damage-${index + 1}`),
-    ...["power-lightning", "power-flame", "power-explosion", "power-molten"]
-      .flatMap(id => {
-        if (elementalNodes.has(id)) return [`${id}-1`];
-        const levels = [1, 2, 3].filter(level => elementalNodes.has(`${id}-${level}`));
-        return levels.length ? Array.from({ length: Math.max(...levels) }, (_, index) => `${id}-${index + 1}`) : [];
-      }),
-    ...Array.from({ length: maxScoreMultiplierLevel }, (_, index) => `fortune-score-multiplier-${index + 1}`),
-    ...Array.from({ length: maxComboFortuneLevel }, (_, index) => `fortune-combo-fortune-${index + 1}`),
-    ...Array.from({ length: maxStartingBrickLevel }, (_, index) => `abundance-starting-${index + 1}`),
-    ...Array.from({ length: maxReplacementLevel }, (_, index) => `abundance-replacement-${index + 1}`),
-    ...Array.from({ length: maxMultiplicationLevel }, (_, index) => `abundance-multiplication-${index + 1}`),
-    ...Array.from({ length: maxPaddleWidthLevel }, (_, index) => `endurance-paddle-width-${index + 1}`),
-    ...Array.from({ length: maxBallSpeedLevel }, (_, index) => `endurance-ball-speed-${index + 1}`),
-    ...Array.from({ length: maxMultiballLevel }, (_, index) => `endurance-multiball-${index + 1}`),
-    ...Array.from({ length: maxExpandedArenaLevel }, (_, index) => `abundance-expanded-arena-${index + 1}`),
-    ...Array.from({ length: maxBrickSurgeLevel }, (_, index) => `abundance-brick-surge-${index + 1}`),
-    ...Array.from({ length: maxAmplifierLevel }, (_, index) => `fortune-power-up-amplifier-${index + 1}`),
-    ...Array.from({ length: maxPowerUpDurationLevel }, (_, index) => `endurance-power-up-duration-${index + 1}`)
-  ];
+  const levels = purchasedPathLevels([...purchased]);
   return {
-    version: 1,
-    currencyUnits: progress.currencyUnits,
-    runCount,
-    totalScore,
-    unlockedBrickTiers: [...unlockedBrickTiers],
-    bestRunScore,
-    lifetimeBestCombo,
-    purchasedNodeIds,
-    levels
+    ...newProgress(),
+    ...progress,
+    unlockedBrickTiers: [...progress.unlockedBrickTiers],
+    purchasedNodeIds: [...purchased],
+    levels,
+    legacyEffects: normalizeLegacyEffects(progress.legacyEffects),
+    migrationReport: Array.isArray(progress.migrationReport) ? progress.migrationReport : []
   };
 }
 
-export function upgradeCost(name, level) {
-  const upgrade = UPGRADES[name];
-  if (upgrade.maxLevel !== undefined && level >= upgrade.maxLevel) return null;
-  const factor = UPGRADE_COST_FACTORS[level] ?? UPGRADE_COST_FACTORS.at(-1) * 1.55 ** (level - UPGRADE_COST_FACTORS.length + 1);
-  const cost = Math.round(upgrade.baseCost * factor);
-  return Number.isSafeInteger(cost) ? cost : null;
+function normalizeLegacyEffects(input = {}) {
+  const fallback = emptyLegacyEffects();
+  const output = { ...fallback, ...input };
+  output.unlockedAbilities = Array.isArray(input.unlockedAbilities) ? [...input.unlockedAbilities] : [];
+  output.brickSurge = input.brickSurge && typeof input.brickSurge === "object"
+    ? { ...input.brickSurge } : null;
+  return output;
 }
 
-export function upgradeEffect(name, level, runDuration) {
-  switch (name) {
-    case "power": return `${2 + level} damage`;
-    case "endurance": return `${runDuration + 5 * level} seconds`;
-    case "fortune": return `+${25 * level}% currency`;
-    case "abundance": return level ? `1 brick / ${11 - level} sec` : "Disabled";
-    default: throw new Error(`Unknown upgrade: ${name}`);
+export function migrateProgressV1(progress) {
+  if (!Number.isSafeInteger(progress.currencyUnits) || progress.currencyUnits < 0 ||
+      !progress.levels || typeof progress.levels !== "object" ||
+      !["power", "endurance", "fortune", "abundance"].every(branch =>
+        Number.isSafeInteger(progress.levels[branch]) && progress.levels[branch] >= 0)) {
+    throw new Error("Breakfinity legacy save data is invalid.");
   }
+  const purchasedInput = progress.purchasedNodeIds === undefined ? [] : progress.purchasedNodeIds;
+  if (!Array.isArray(purchasedInput) || purchasedInput.some(id => typeof id !== "string")) {
+    throw new Error("Breakfinity legacy save contains invalid skill ownership.");
+  }
+  const ids = new Set(purchasedInput);
+  const mapped = new Set();
+  const report = [];
+  const legacy = emptyLegacyEffects();
+  const numericLevel = pattern => Math.max(0, ...[...ids].map(id => Number(pattern.exec(id)?.[1] || 0)));
+  const ownPath = (branch, path, level) => {
+    for (let index = 1; index <= Math.max(0, Math.min(4, level)); index++) {
+      mapped.add(nodeId(branch, path, index));
+    }
+  };
+  const record = (previous, previousEffect, next, nextEffect, difference = "Equivalent or improved") =>
+    report.push({ previous, previousEffect, next, nextEffect, difference });
+
+  const oldPower = Math.max(progress.levels.power || 0, numericLevel(/^power-level-(\d+)$/));
+  const oldEndurance = Math.max(progress.levels.endurance || 0, numericLevel(/^endurance-level-(\d+)$/));
+  const oldFortune = Math.max(progress.levels.fortune || 0, numericLevel(/^fortune-level-(\d+)$/));
+  const oldProduction = Math.max(progress.levels.abundance || 0, numericLevel(/^abundance-level-(\d+)$/));
+  if (oldPower > 15 || oldEndurance > 12 || oldProduction > 5) {
+    throw new Error("Breakfinity legacy save exceeds the supported upgrade limits.");
+  }
+  if (oldPower) {
+    ownPath("power", "damage", oldPower >= 4 ? 4 : oldPower);
+    const oldDamage = oldPower <= 10 ? 2 + oldPower
+      : 12 + [2, 2, 5, 5, 10].slice(0, oldPower - 10).reduce((sum, value) => sum + value, 0);
+    legacy.damageBonus = Math.max(0, oldDamage - 2);
+    record("Power branch levels", `${oldDamage} damage`, "Damage I-IV", `${[4, 8, 16, 32][Math.min(oldPower, 4) - 1]} base damage`,
+      oldDamage > [4, 8, 16, 32][Math.min(oldPower, 4) - 1] ? "Legacy damage retained as compatibility bonus" : "Equivalent or improved");
+  }
+  if (oldEndurance) {
+    ownPath("endurance", "duration", Math.min(4, Math.ceil(oldEndurance / 3)));
+    legacy.runDuration = 60 + oldEndurance * 5;
+    record("Endurance branch levels", `${legacy.runDuration}s`, "Run Duration", "75/90/105/120s",
+      "The stronger legacy duration is retained.");
+  }
+  if (oldFortune) {
+    ownPath("fortune", "currency", Math.min(4, Math.ceil(oldFortune / 4)));
+    legacy.currencyMultiplier = 1 + oldFortune * 0.25;
+    record("Fortune branch levels", `x${legacy.currencyMultiplier} currency`, "Currency Multiplier", "x1.5/x2/x3/x5", "The stronger legacy multiplier is retained.");
+  }
+  if (oldProduction) {
+    ownPath("abundance", "production", Math.min(4, oldProduction));
+    record("Abundance branch levels", `Every ${11 - oldProduction}s`, "Brick Production", "10/8/6/4s", "Migrated to the closest stronger level.");
+  }
+
+  const oldRicochet = numericLevel(/^power-ricochet-([1-3])$/);
+  ownPath("power", "ricochet", Math.min(4, oldRicochet + (oldRicochet ? 1 : 0)));
+  if (oldRicochet) record("Ricochet", `Legacy tier ${oldRicochet}`, "Ricochet", "Four compounding total levels", "Rebalanced to Phase 4.");
+
+  const oldCriticalChance = numericLevel(/^power-critical-chance-([1-5])$/);
+  const oldCriticalDamage = numericLevel(/^power-critical-damage-([1-5])$/);
+  if (oldCriticalChance || oldCriticalDamage) {
+    const mappedLevel = Math.max(oldCriticalChance >= 1 ? 1 : 0, oldCriticalChance >= 3 ? 3 : 0, oldCriticalDamage >= 1 ? 2 : 0, oldCriticalDamage >= 3 ? 4 : 0);
+    ownPath("power", "critical", mappedLevel);
+    legacy.criticalChance = Math.max(0.05, oldCriticalChance * 0.05);
+    legacy.criticalDamageMultiplier = oldCriticalDamage ? [2, 2.5, 3, 4, 5][oldCriticalDamage - 1] : 2;
+    record("Critical Chance / Damage", `${legacy.criticalChance * 100}% / x${legacy.criticalDamageMultiplier}`, "Critical", "Combined four-level path", "Legacy values are retained if stronger.");
+  }
+
+  const abilityLegacy = ["flame", "explosion", "lightning", "molten"];
+  const abilityOrder = ["flame", "explosive", "lightning", "molten"];
+  let powerUpLevel = 0;
+  for (const oldAbility of abilityLegacy) {
+    if ([...ids].some(id => id === `power-${oldAbility}` || /^power-(lightning|flame|explosion|molten)-[1-3]$/.test(id) && id.startsWith(`power-${oldAbility}-`))) {
+      const name = oldAbility === "explosion" ? "explosive" : oldAbility;
+      const oldLevel = Math.max(
+        1,
+        numericLevel(new RegExp(`^power-${oldAbility}-([1-3])$`))
+      );
+      powerUpLevel = Math.max(powerUpLevel, abilityOrder.indexOf(name) + 1);
+      legacy.unlockedAbilities.push(name);
+      if (name === "flame") {
+        legacy.flameDamagePerSecond = [1, 2, 4][oldLevel - 1];
+        legacy.flameSpreadChance = [0.2, 0.4, 0.6][oldLevel - 1];
+        legacy.flameSpreadTargets = oldLevel;
+      }
+      if (name === "explosive") legacy.explosionRadius = [48, 72, 96][oldLevel - 1];
+      if (name === "molten") legacy.moltenDamageBonus = [0.25, 0.4, 0.6][oldLevel - 1];
+      record(`${name} ability`, "Purchased previously", `${name} unlock`, "Unlocked through Power-ups", "No ability discarded.");
+    }
+  }
+  ownPath("power", "power-ups", powerUpLevel);
+
+  for (const entry of [
+    ["ball speed", /^endurance-ball-speed-([1-3])$/, "speed", "endurance", level => `+${level * 10}%`],
+    ["multiball", /^endurance-multiball-([1-3])$/, "multiball", "endurance", level => `${level + 1} balls`],
+    ["power-up duration", /^endurance-power-up-duration-([1-3])$/, "power-up-duration", "endurance", level => `+${[25, 50, 100][level - 1]}%`],
+    ["score multiplier", /^fortune-score-multiplier-([1-5])$/, "score", "fortune", level => `x${(1 + level * 0.2).toFixed(1)}`],
+    ["combo fortune", /^fortune-combo-fortune-([1-3])$/, "ricochet-score", "fortune", level => `Legacy tier ${level}`],
+    ["power-up amplifier", /^fortune-power-up-amplifier-([1-3])$/, "power-up-score", "fortune", level => `x${[1.5, 2, 3][level - 1]}`],
+    ["starting bricks", /^abundance-starting-([1-3])$/, "starting-bricks", "abundance", level => `+${level * 2}`],
+    ["expanded arena", /^abundance-expanded-arena-([1-3])$/, "expanded-arena", "abundance", level => `${5 + level} rows`],
+    ["brick multiplication", /^abundance-multiplication-([1-3])$/, "multiplication", "abundance", level => `${[5, 10, 15][level - 1]}%`]
+  ]) {
+    const [name, pattern, path, branch, formatter] = entry;
+    const oldLevel = numericLevel(pattern);
+    if (!oldLevel) continue;
+    ownPath(branch, path, Math.min(4, oldLevel));
+    record(name, formatter(oldLevel), path, `Four-level ${branch} path`, "Equivalent or rebalanced; stronger legacy behavior retained where needed.");
+  }
+
+  legacy.ballSpeedMultiplier = 1 + numericLevel(/^endurance-ball-speed-([1-3])$/) * 0.1;
+  legacy.multiballCount = 1 + numericLevel(/^endurance-multiball-([1-3])$/);
+  const oldDurationLevel = numericLevel(/^endurance-power-up-duration-([1-3])$/);
+  legacy.powerUpDurationMultiplier = 1 + (oldDurationLevel ? [0.25, 0.5, 1][oldDurationLevel - 1] : 0);
+  legacy.scoreMultiplier = 1 + numericLevel(/^fortune-score-multiplier-([1-5])$/) * 0.2;
+  legacy.comboFortuneLevel = numericLevel(/^fortune-combo-fortune-([1-3])$/);
+  const oldAmpLevel = numericLevel(/^fortune-power-up-amplifier-([1-3])$/);
+  legacy.powerUpScoreMultiplier = oldAmpLevel ? [1.5, 2, 3][oldAmpLevel - 1] : 1;
+  legacy.additionalStartingBricks = numericLevel(/^abundance-starting-([1-3])$/) * 2;
+  legacy.arenaRows = 5 + numericLevel(/^abundance-expanded-arena-([1-3])$/);
+  const oldMultiplication = numericLevel(/^abundance-multiplication-([1-3])$/);
+  legacy.multiplicationChance = oldMultiplication ? [0.05, 0.1, 0.15][oldMultiplication - 1] : 0;
+  const oldReplacement = numericLevel(/^abundance-replacement-([1-3])$/);
+  legacy.brickReplacementChance = oldReplacement ? [0.1, 0.2, 0.3][oldReplacement - 1] : 0;
+  const oldPaddle = numericLevel(/^endurance-paddle-width-([1-3])$/);
+  legacy.paddleWidthMultiplier = 1 + oldPaddle * 0.15;
+  const oldSurge = numericLevel(/^abundance-brick-surge-([1-3])$/);
+  legacy.brickSurge = oldSurge
+    ? [{ amount: 3, cooldown: 10 }, { amount: 5, cooldown: 8 }, { amount: 8, cooldown: 6 }][oldSurge - 1]
+    : null;
+  if (oldReplacement) record("Brick Replacement", `${legacy.brickReplacementChance * 100}%`, "Legacy compatibility effect", "Still active", "No direct Phase 4 path; preserved without a purchase node.");
+  if (oldPaddle) record("Paddle Width", `${Math.round((legacy.paddleWidthMultiplier - 1) * 100)}%`, "Legacy compatibility effect", "Still active", "No direct Phase 4 path; preserved without a purchase node.");
+  if (legacy.brickSurge) record("Brick Surge", `${legacy.brickSurge.amount} at ${legacy.brickSurge.cooldown}s`, "Legacy compatibility effect", "Still active", "No direct Phase 4 path; preserved without a purchase node.");
+
+  const knownIds = new Set([...ids].filter(id =>
+    /^(power|endurance|fortune|abundance)-level-\d+$/.test(id) ||
+    /^(power-(ricochet|critical-chance|critical-damage|lightning|flame|explosion|molten)|endurance-(paddle-width|ball-speed|multiball|power-up-duration)|fortune-(score-multiplier|combo-fortune|power-up-amplifier)|abundance-(starting|replacement|multiplication|expanded-arena|brick-surge))(-[1-5])$/.test(id) ||
+    /^power-(lightning|flame|explosion|molten)$/.test(id)
+  ));
+  const unknown = [...ids].filter(id => !knownIds.has(id));
+  if (unknown.length) {
+    throw new Error(`Breakfinity legacy save contains unmapped skill nodes: ${unknown.join(", ")}`);
+  }
+
+  return validateProgressV2({
+    version: 2,
+    currencyUnits: progress.currencyUnits,
+    runCount: progress.runCount || 0,
+    totalScore: progress.totalScore || 0,
+    unlockedBrickTiers: Array.isArray(progress.unlockedBrickTiers) ? [...progress.unlockedBrickTiers] : ["red"],
+    bestRunScore: progress.bestRunScore || 0,
+    lifetimeBestCombo: progress.lifetimeBestCombo || 0,
+    purchasedNodeIds: [...mapped],
+    levels: purchasedPathLevels([...mapped]),
+    legacyEffects: legacy,
+    migrationReport: report
+  });
 }
 
 export function displayCurrency(units) {

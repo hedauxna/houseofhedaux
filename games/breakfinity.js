@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, displayCurrency, formatWholeNumber, loadProgress, newProgress } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
-import { BRICK_SURGE_SETTINGS, CRITICAL_CHANCES, CRITICAL_DAMAGE_MULTIPLIERS, POWER_UP_AMPLIFIERS, POWER_UP_DURATION_BONUSES, SKILL_BRANCHES, additionalStartingBrickCount, ballDamageForLevel, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, brickReplacementChance, brickSurgeSettings, buildSkillBranch, comboFortuneLevel, comboScoreMultiplier, criticalChance, criticalDamageMultiplier, elementalAbilityLevel, expandedArenaRows, multiballCount, orderedSkillPaths, paddleWidthBonus, permanentScoreMultiplier, powerUpAmplifier, powerUpDurationMultiplier, purchasedNodeIdsForLevels, ricochetLevel, ricochetMultiplier, skillBranch } from "./breakfinity-skills.js";
+import { SKILL_BRANCHES, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, abilityDefinition, unlockedAbilities } from "./breakfinity-powers.js";
 
 const WIDTH = 360;
@@ -15,9 +15,9 @@ const BRICK_HEIGHT = 20;
 const BALL_DAMAGE = 2;
 const SPAWN_ANIMATION = 0.3;
 const BRICK_AREA_TOP = 16;
-const BRICK_AREA_HEIGHT = Math.floor(HEIGHT * 0.47);
+const BRICK_AREA_HEIGHT = 324;
 const BRICK_SLOT_COLUMNS = 6;
-const BRICK_SLOT_ROWS = 8;
+const BRICK_SLOT_ROWS = 9;
 const BRICK_COLUMN_STEP = 61;
 const BRICK_ROW_STEP = 36;
 const BRICK_LEFT = (WIDTH - (BRICK_SLOT_COLUMNS - 1) * BRICK_COLUMN_STEP - BRICK_WIDTH) / 2;
@@ -26,7 +26,7 @@ export const BREAKFINITY_CONFIG = Object.freeze({
   maxRunDuration: 120,
   brickSpawnInterval: 10,
   additionalBrickQuantity: 1,
-  maxActiveBricks: 30,
+  maxActiveBricks: 54,
   baseBrickRows: 5,
   brickDestroyScore: 10,
   scoreTransferDuration: 1200
@@ -55,31 +55,26 @@ export class BreakfinityGame {
 
   reset() {
     this.runLevels = { ...this.progress.levels };
-    this.ballDamage = ballDamageForLevel(this.runLevels.power);
-    this.runDuration = Math.min(
-      BREAKFINITY_CONFIG.maxRunDuration,
-      BREAKFINITY_CONFIG.runDuration + 5 * this.runLevels.endurance
-    );
-    this.runScoreMultiplier = permanentScoreMultiplier(this.progress.purchasedNodeIds);
-    this.runRicochetLevel = ricochetLevel(this.progress.purchasedNodeIds);
-    this.runComboFortuneLevel = comboFortuneLevel(this.progress.purchasedNodeIds);
-    this.runPowerUpAmplifier = powerUpAmplifier(this.progress.purchasedNodeIds);
-    this.runPowerUpDurationMultiplier = powerUpDurationMultiplier(this.progress.purchasedNodeIds);
-    this.runCriticalChance = criticalChance(this.progress.purchasedNodeIds);
-    this.runCriticalDamageMultiplier = criticalDamageMultiplier(this.progress.purchasedNodeIds);
-    this.availableBrickRows = Math.min(
-      BRICK_SLOT_ROWS,
-      BREAKFINITY_CONFIG.baseBrickRows +
-        expandedArenaRows(this.progress.purchasedNodeIds) - 5
-    );
-    this.surgeSettings = brickSurgeSettings(this.progress.purchasedNodeIds);
+    this.ballDamage = ballDamage(this.progress);
+    this.runDuration = Math.min(BREAKFINITY_CONFIG.maxRunDuration, runDuration(this.progress));
+    this.runScoreMultiplier = permanentScoreMultiplier(this.progress);
+    this.runRicochetFactor = ricochetFactor(this.progress);
+    this.runRicochetScoreMultiplier = ricochetScoreMultiplier(this.progress);
+    this.runPowerUpScoreMultiplier = powerUpScoreMultiplier(this.progress);
+    this.runCurrencyMultiplier = currencyMultiplier(this.progress);
+    this.runPowerUpDurationMultiplier = powerUpDurationMultiplier(this.progress);
+    this.runCriticalChance = criticalChance(this.progress);
+    this.runCriticalDamageMultiplier = criticalDamageMultiplier(this.progress);
+    this.availableBrickRows = Math.min(BRICK_SLOT_ROWS, expandedArenaRows(this.progress));
+    this.surgeSettings = this.progress.legacyEffects?.brickSurge || null;
     this.surgeCooldownRemaining = 0;
-    this.runBallSpeedMultiplier = ballSpeedMultiplier(this.progress.purchasedNodeIds);
-    this.runMultiballCount = multiballCount(this.progress.purchasedNodeIds);
-    this.paddleWidth = Math.min(WIDTH * 0.48, PADDLE_WIDTH * (1 + paddleWidthBonus(this.progress.purchasedNodeIds)));
-    this.runElementalLevels = Object.fromEntries(
-      ELEMENTAL_ABILITIES.map(ability => [ability.id, elementalAbilityLevel(this.progress.purchasedNodeIds, ability.id)])
-    );
+    this.runBallSpeedMultiplier = ballSpeedMultiplier(this.progress);
+    this.runMultiballCount = multiballCount(this.progress);
+    this.paddleWidth = Math.min(WIDTH * 0.48, PADDLE_WIDTH * (this.progress.legacyEffects?.paddleWidthMultiplier || 1));
+    this.unlockedAbilityIds = new Set([
+      ...ELEMENTAL_ABILITIES.filter(ability => hasAbility(this.progress, ability.id)).map(ability => ability.id),
+      ...(this.progress.legacyEffects?.unlockedAbilities || [])
+    ]);
     this.paddleX = (WIDTH - this.paddleWidth) / 2;
     this.bricks = [];
     this.particles = [];
@@ -94,8 +89,7 @@ export class BreakfinityGame {
     this.lastHitMultiplier = 1;
     this.floatingFeedback = [];
     this.powerUps = [];
-    this.activeAbility = null;
-    this.abilityRemaining = 0;
+    this.activeAbilities = new Map();
     this.arcs = [];
     this.shockwaves = [];
     this.fireTransfers = [];
@@ -104,7 +98,7 @@ export class BreakfinityGame {
     this.pendingBrickSpawns = 0;
     this.timeRemaining = this.runDuration;
     this.spawnTimer = 0;
-    this.brickSpawnInterval = brickProductionInterval(this.runLevels.abundance);
+    this.brickSpawnInterval = brickProductionInterval(this.progress);
     this.runStarted = false;
     this.multiballInitialized = false;
     this.state = "ready";
@@ -115,11 +109,8 @@ export class BreakfinityGame {
     this.completedRunScore = 0;
     this.isPersonalBest = false;
     this.parkBall();
-    const startingBrickCount = Math.min(
-      BREAKFINITY_CONFIG.maxActiveBricks,
-      6 + additionalStartingBrickCount(this.progress.purchasedNodeIds)
-    );
-    for (let index = 0; index < startingBrickCount; index++) this.addBrick(null, false);
+    const initialBrickCount = Math.min(BREAKFINITY_CONFIG.maxActiveBricks, startingBrickCount(this.progress));
+    for (let index = 0; index < initialBrickCount; index++) this.addBrick(null, false);
   }
 
   availableBrickPositions() {
@@ -179,13 +170,13 @@ export class BreakfinityGame {
     if (!this.bricks.includes(brick)) return;
     const wasBurning = brick.burnRemaining > 0;
     this.bricks.splice(this.bricks.indexOf(brick), 1);
-    if (wasBurning) this.spreadFire(brick);
+    if (wasBurning) this.spreadLegacyFire(brick);
     this.bricksDestroyed++;
     this.brickScoreBonus += brick.scoreBonus;
     this.applyPowerUpScoreAmplification(
       BREAKFINITY_CONFIG.brickDestroyScore + brick.scoreBonus
     );
-    const earned = brick.currencyReward * (CURRENCY_SCALE + this.runLevels.fortune);
+    const earned = Math.round(brick.currencyReward * CURRENCY_SCALE * this.runCurrencyMultiplier);
     this.runCurrencyUnits += earned;
     this.progress.currencyUnits += earned;
     this.persist(this.progress);
@@ -208,16 +199,16 @@ export class BreakfinityGame {
   }
 
   replacementSpawnCount() {
-    const replacementChance = brickReplacementChance(this.progress.purchasedNodeIds);
-    const multiplicationChance = brickMultiplicationChance(this.progress.purchasedNodeIds);
+    const replacementChance = this.progress.legacyEffects?.brickReplacementChance || 0;
+    const multiplicationChance = brickMultiplicationChance(this.progress);
     const replacement = replacementChance > 0 && Math.random() < replacementChance ? 1 : 0;
     const multiplication = multiplicationChance > 0 && Math.random() < multiplicationChance ? 2 : 0;
     return replacement + multiplication;
   }
 
-  spreadFire(source) {
-    const level = this.runElementalLevels.flame;
-    if (!level || Math.random() >= POWER_UP_BALANCE.flame.spreadChance[level - 1]) return;
+  spreadLegacyFire(source) {
+    const chance = this.progress.legacyEffects?.flameSpreadChance || 0;
+    if (!chance || Math.random() >= chance) return;
     const sourceX = source.x + BRICK_WIDTH / 2;
     const sourceY = source.y + BRICK_HEIGHT / 2;
     const targets = this.bricks
@@ -225,22 +216,15 @@ export class BreakfinityGame {
       .filter(brick => Math.hypot(
         brick.x + BRICK_WIDTH / 2 - sourceX,
         brick.y + BRICK_HEIGHT / 2 - sourceY
-      ) <= POWER_UP_BALANCE.flame.spreadRadius)
+      ) <= 62)
       .sort((a, b) =>
         Math.hypot(a.x - source.x, a.y - source.y) -
         Math.hypot(b.x - source.x, b.y - source.y)
       )
-      .slice(0, POWER_UP_BALANCE.flame.spreadTargets[level - 1]);
+      .slice(0, this.progress.legacyEffects?.flameSpreadTargets || 0);
     for (const target of targets) {
-      target.burnRemaining = POWER_UP_BALANCE.flame.burnDuration;
+      target.burnRemaining = POWER_UP_BALANCE.flame.duration;
       target.burnAccumulator = 0;
-      this.fireTransfers.push({
-        x1: sourceX,
-        y1: sourceY,
-        x2: target.x + BRICK_WIDTH / 2,
-        y2: target.y + BRICK_HEIGHT / 2,
-        life: 0.28
-      });
     }
   }
 
@@ -259,8 +243,10 @@ export class BreakfinityGame {
     brick.health -= actual;
     this.damage += actual;
     if (countComboScore) {
-      const comboMultiplier = comboScoreMultiplier(this.runComboFortuneLevel, this.currentCombo);
-      const comboBonus = actual * (comboMultiplier - 1);
+      const ricochetBonus = this.currentCombo > 1
+        ? actual * (ricochetScoreMultiplier(this.progress, this.currentCombo) - 1)
+        : 0;
+      const comboBonus = ricochetBonus;
       this.comboScoreBonus += comboBonus;
       this.applyPowerUpScoreAmplification(actual + comboBonus);
     } else {
@@ -280,8 +266,8 @@ export class BreakfinityGame {
   }
 
   applyPowerUpScoreAmplification(score) {
-    if (!this.activeAbility || this.runPowerUpAmplifier <= 1 || score <= 0) return;
-    this.powerUpScoreBonus += score * (this.runPowerUpAmplifier - 1);
+    if (this.activeAbilities.size === 0 || this.runPowerUpScoreMultiplier <= 1 || score <= 0) return;
+    this.powerUpScoreBonus += score * (this.runPowerUpScoreMultiplier - 1);
   }
 
   resetCombo(ball = this.ball) {
@@ -298,15 +284,13 @@ export class BreakfinityGame {
       this.progress = { ...this.progress, lifetimeBestCombo: ball.combo };
       this.persist(this.progress);
     }
-    this.lastHitMultiplier = ricochetMultiplier(this.runRicochetLevel, ball.combo);
-    const moltenLevel = this.runElementalLevels.molten;
-    const damageMultiplier = this.activeAbility?.id === "molten"
-      ? 1 + POWER_UP_BALANCE.molten.damageBonus[moltenLevel - 1]
-      : 1;
+    this.lastHitMultiplier = this.runRicochetFactor ** Math.max(0, ball.combo - 1);
     const critical = this.runCriticalChance > 0 && Math.random() < this.runCriticalChance;
     const damage = this.applyBrickDamage(
       brick,
-      this.ballDamage * this.lastHitMultiplier * damageMultiplier *
+      this.ballDamage * this.lastHitMultiplier *
+        (this.activeAbilities.has("molten")
+          ? 1 + (this.progress.legacyEffects?.moltenDamageBonus || 0) : 1) *
         (critical ? this.runCriticalDamageMultiplier : 1),
       { countComboScore: true, critical }
     );
@@ -315,42 +299,44 @@ export class BreakfinityGame {
   }
 
   applyElementalCollision(brick, collisionDamage) {
-    if (!this.activeAbility) return;
-    const balance = POWER_UP_BALANCE[this.activeAbility.id];
-    if (this.activeAbility.id === "lightning") this.applyLightning(brick, collisionDamage);
-    if (this.activeAbility.id === "flame" && this.bricks.includes(brick)) {
-      brick.burnRemaining = Math.max(brick.burnRemaining, balance.burnDuration);
+    if (this.activeAbilities.has("lightning")) this.applyLightning(brick, collisionDamage);
+    if (this.activeAbilities.has("flame") && this.bricks.includes(brick)) {
+      brick.burnRemaining = Math.max(
+        brick.burnRemaining,
+        POWER_UP_BALANCE.flame.duration * this.runPowerUpDurationMultiplier
+      );
     }
-    if (this.activeAbility.id === "explosion") this.applyExplosion(brick, collisionDamage);
+    if (this.activeAbilities.has("explosive")) this.applyExplosion(brick, collisionDamage);
   }
 
   applyLightning(source, originalDamage) {
-    const level = this.runElementalLevels.lightning;
-    const amount = Math.max(POWER_UP_BALANCE.lightning.minimumDamage,
-      originalDamage * POWER_UP_BALANCE.lightning.damagePercent[level - 1]);
-    const targets = this.bricks
-      .filter(brick => brick !== source)
-      .sort((a, b) => Math.hypot(a.x - source.x, a.y - source.y) - Math.hypot(b.x - source.x, b.y - source.y))
-      .slice(0, POWER_UP_BALANCE.lightning.targetCount[level - 1]);
+    const amount = Math.max(1, originalDamage * POWER_UP_BALANCE.lightning.damageMultiplier);
+    const eligible = this.bricks.filter(brick => brick !== source && brick.health > 0);
+    for (let index = eligible.length - 1; index > 0; index--) {
+      const swapIndex = Math.floor(Math.random() * (index + 1));
+      [eligible[index], eligible[swapIndex]] = [eligible[swapIndex], eligible[index]];
+    }
+    const targets = eligible.slice(0, POWER_UP_BALANCE.lightning.targetCount);
     for (const target of targets) {
       this.arcs.push({
         x1: source.x + BRICK_WIDTH / 2, y1: source.y + BRICK_HEIGHT / 2,
         x2: target.x + BRICK_WIDTH / 2, y2: target.y + BRICK_HEIGHT / 2,
         life: 0.18,
-        level
+        level: 1
       });
       this.applyBrickDamage(target, amount);
     }
   }
 
   applyExplosion(source, originalDamage) {
-    const level = this.runElementalLevels.explosion;
-    const radius = POWER_UP_BALANCE.explosion.radius[level - 1];
+    const radius = Math.max(
+      POWER_UP_BALANCE.explosive.radius,
+      this.progress.legacyEffects?.explosionRadius || 0
+    );
     const x = source.x + BRICK_WIDTH / 2;
     const y = source.y + BRICK_HEIGHT / 2;
-    const amount = Math.max(POWER_UP_BALANCE.explosion.minimumDamage,
-      originalDamage * POWER_UP_BALANCE.explosion.damagePercent[level - 1]);
-    this.shockwaves.push({ x, y, life: 0.32, level });
+    const amount = Math.max(1, originalDamage * POWER_UP_BALANCE.explosive.damageMultiplier);
+    this.shockwaves.push({ x, y, life: 0.32, level: 1 });
     for (const target of [...this.bricks]) {
       if (target === source) continue;
       if (Math.hypot(target.x + BRICK_WIDTH / 2 - x, target.y + BRICK_HEIGHT / 2 - y) <= radius) {
@@ -360,7 +346,7 @@ export class BreakfinityGame {
   }
 
   maybeDropPowerUp(brick) {
-    const unlocked = unlockedAbilities(this.progress.purchasedNodeIds);
+    const unlocked = ELEMENTAL_ABILITIES.filter(ability => this.unlockedAbilityIds.has(ability.id));
     if (!unlocked.length || Math.random() >= POWER_UP_BALANCE.dropChance) return;
     const ability = unlocked[Math.floor(Math.random() * unlocked.length)];
     this.powerUps.push({
@@ -373,19 +359,16 @@ export class BreakfinityGame {
 
   activateAbility(abilityId) {
     const ability = abilityDefinition(abilityId);
-    this.activeAbility = ability;
-    this.abilityRemaining = ability.duration * this.runPowerUpDurationMultiplier;
-    for (const ball of this.balls) ball.penetratedBricks?.clear();
+    if (!this.unlockedAbilityIds.has(abilityId)) return;
+    this.activeAbilities.set(abilityId, ability.duration * this.runPowerUpDurationMultiplier);
     this.pendingAbilityActivation = ability;
   }
 
   updateEffects(dt) {
-    if (this.activeAbility) {
-      this.abilityRemaining = Math.max(0, this.abilityRemaining - dt);
-      if (this.abilityRemaining === 0) {
-        this.activeAbility = null;
-        for (const ball of this.balls) ball.penetratedBricks?.clear();
-      }
+    for (const [abilityId, remaining] of this.activeAbilities) {
+      const next = Math.max(0, remaining - dt);
+      if (next) this.activeAbilities.set(abilityId, next);
+      else this.activeAbilities.delete(abilityId);
     }
     for (const brick of [...this.bricks]) {
       if (brick.burnRemaining <= 0) continue;
@@ -394,8 +377,11 @@ export class BreakfinityGame {
       const ticks = Math.floor(brick.burnAccumulator);
       if (ticks > 0) {
         brick.burnAccumulator -= ticks;
-        const flameLevel = this.runElementalLevels.flame;
-        this.applyBrickDamage(brick, ticks * POWER_UP_BALANCE.flame.damagePerSecond[flameLevel - 1]);
+        const burnDamage = Math.max(
+          this.ballDamage * POWER_UP_BALANCE.flame.damageMultiplier,
+          this.progress.legacyEffects?.flameDamagePerSecond || 0
+        );
+        this.applyBrickDamage(brick, ticks * burnDamage);
       }
     }
     for (const arc of this.arcs) arc.life -= dt;
@@ -444,8 +430,7 @@ export class BreakfinityGame {
     };
     this.pendingUnlocks.push(...unlocked);
     this.state = "complete";
-    this.activeAbility = null;
-    this.abilityRemaining = 0;
+    this.activeAbilities.clear();
     this.powerUps.length = 0;
     this.pendingAbilityActivation = null;
     this.persist(this.progress);
@@ -513,7 +498,7 @@ export class BreakfinityGame {
       const activeElapsed = Math.min(elapsed, this.timeRemaining);
       if (elapsed > 0) activeDt *= Math.min(elapsed, this.timeRemaining) / elapsed;
       this.timeRemaining = Math.max(0, this.timeRemaining - elapsed);
-      if (this.runLevels.abundance) {
+      if (this.brickSpawnInterval) {
         this.spawnTimer += activeElapsed;
         const intervals = Math.floor(this.spawnTimer / this.brickSpawnInterval);
         this.spawnTimer -= intervals * this.brickSpawnInterval;
@@ -557,9 +542,10 @@ export class BreakfinityGame {
         for (const brick of [...this.bricks]) {
           if (ball.x + BALL_RADIUS < brick.x || ball.x - BALL_RADIUS > brick.x + BRICK_WIDTH ||
               ball.y + BALL_RADIUS < brick.y || ball.y - BALL_RADIUS > brick.y + BRICK_HEIGHT) continue;
-          if (this.activeAbility?.id === "molten" && ball.penetratedBricks.has(brick.index)) continue;
+          const penetrating = this.activeAbilities.has("molten");
+          if (penetrating && ball.penetratedBricks.has(brick.index)) continue;
           this.registerBrickHit(brick, ball);
-          if (this.activeAbility?.id === "molten") {
+          if (penetrating) {
             ball.penetratedBricks.add(brick.index);
             continue;
           }
@@ -575,7 +561,7 @@ export class BreakfinityGame {
           }
           break;
         }
-        if (this.activeAbility?.id === "molten") {
+        if (this.activeAbilities.has("molten")) {
           for (const index of ball.penetratedBricks) {
             const brick = this.bricks.find(item => item.index === index);
             const overlapping = brick && ball.x + BALL_RADIUS >= brick.x &&
@@ -672,7 +658,8 @@ function render(ctx, game, time) {
       ctx.stroke();
     }
     if (brick.burnRemaining > 0) {
-      const intensity = clamp(brick.burnRemaining / POWER_UP_BALANCE.flame.burnDuration, 0, 1);
+      const intensity = clamp(brick.burnRemaining /
+        (POWER_UP_BALANCE.flame.duration * game.runPowerUpDurationMultiplier), 0, 1);
       ctx.fillStyle = `rgba(255, 79, 24, ${0.08 + intensity * 0.14})`;
       roundedRect(ctx, -BRICK_WIDTH / 2, -BRICK_HEIGHT / 2, BRICK_WIDTH, BRICK_HEIGHT, 4);
       ctx.strokeStyle = intensity > 0.5 ? "#ffb14a" : "#ff6b2a";
@@ -812,8 +799,8 @@ function render(ctx, game, time) {
     }
     ctx.restore();
   }
-  const abilityId = game.activeAbility?.id;
-  if (abilityId === "flame") {
+  const abilityId = Array.from(game.activeAbilities.keys()).at(-1);
+  if (game.activeAbilities.has("flame")) {
     for (const point of game.ballTrail) {
       ctx.save();
       ctx.globalAlpha = clamp(point.life / 0.16, 0, 1);
@@ -931,9 +918,10 @@ function mount() {
   const unlockQueue = [];
   let selectedBranchId = "power";
   let selectedPathId = null;
+  let selectedNodeId = null;
 
   function branchNodes(branchId) {
-    return buildSkillBranch(branchId, game.progress.levels[branchId]);
+    return buildSkillBranch(branchId);
   }
 
   function skillState(node) {
@@ -965,43 +953,21 @@ function mount() {
 
   function currentPathEffect(pathNodes, view) {
     const level = view.purchased.length;
-    if (!level) {
-      if (pathNodes[0].path === "critical-chance") return "0% critical chance";
-      if (pathNodes[0].path === "critical-damage") return "x1.5 base critical damage";
-      return "Not purchased";
-    }
-    switch (pathNodes[0].path) {
-      case "damage": return `+${ballDamageForLevel(level) - 2} Damage`;
-      case "duration": return `+${level * 5} Seconds`;
-      case "currency": return `+${level * 25}% Currency`;
-      case "production": return `${brickProductionInterval(level)}-second interval`;
-      case "starting-bricks": return `+${level * 2} Starting Bricks`;
-      case "replacement": return `${level * 10}% replacement chance`;
-      case "multiplication": return `${level * 5}% two-brick chance`;
-      case "paddle-width": return `+${level * 15}% Paddle Width`;
-      case "ball-speed": return `+${level * 10}% Ball Speed`;
-      case "multiball": return `${level + 1} starting balls`;
-      case "expanded-arena": return `${5 + level} brick rows`;
-      case "critical-chance": return `${CRITICAL_CHANCES[level - 1] * 100}% critical chance`;
-      case "critical-damage": return `x${CRITICAL_DAMAGE_MULTIPLIERS[level - 1]} critical damage`;
-      case "brick-surge": return `Below 3 bricks: +${BRICK_SURGE_SETTINGS[level - 1].amount}, ${BRICK_SURGE_SETTINGS[level - 1].cooldown}s`;
-      case "power-up-amplifier": return `x${POWER_UP_AMPLIFIERS[level - 1]} active score`;
-      case "power-up-duration": return `+${POWER_UP_DURATION_BONUSES[level - 1] * 100}% duration`;
-      case "score-multiplier": return `x${(1 + level * 0.2).toFixed(1)} Final Score`;
-      default: return view.lastPurchased.effect;
-    }
+    return level ? view.lastPurchased.effect : pathNodes[0].branch === "power" &&
+      pathNodes[0].path === "damage" ? "2 base damage"
+        : pathNodes[0].branch === "power" && pathNodes[0].path === "critical" ? "5% chance, x2 critical damage"
+          : "Not purchased";
   }
 
   function purchaseSkillNode(node) {
     if (!node || node.cost === null || skillState(node) !== "available" ||
         game.progress.currencyUnits < node.cost * CURRENCY_SCALE) return false;
+    const purchasedNodeIds = [...game.progress.purchasedNodeIds, node.id];
     const updated = {
       ...game.progress,
       currencyUnits: game.progress.currencyUnits - node.cost * CURRENCY_SCALE,
-      levels: node.updatesLevel
-        ? { ...game.progress.levels, [selectedBranchId]: node.level }
-        : game.progress.levels,
-      purchasedNodeIds: [...game.progress.purchasedNodeIds, node.id]
+      levels: purchasedPathLevels(purchasedNodeIds),
+      purchasedNodeIds
     };
     if (!persistProgress(updated)) return false;
     game.progress = updated;
@@ -1020,14 +986,16 @@ function mount() {
       const pathId = pathNodes[0].path;
       const view = pathView(pathNodes, nodes);
       const expanded = pathId === selectedPathId;
+      const selectedNode = pathNodes.find(node => node.id === selectedNodeId) || view.next || pathNodes.at(-1);
       const article = document.createElement("article");
       article.className = `skill-path ${expanded ? "expanded" : ""}`;
       article.style.setProperty("--branch-color", branch.color);
       article.dataset.skillPath = pathId;
 
-      const header = document.createElement("button");
-      header.type = "button";
+      const header = document.createElement("div");
       header.className = "skill-path-header";
+      header.tabIndex = 0;
+      header.setAttribute("role", "button");
       header.setAttribute("aria-expanded", String(expanded));
       const heading = document.createElement("span");
       heading.className = "skill-path-heading";
@@ -1055,11 +1023,19 @@ function mount() {
       circles.className = "path-node-row";
       for (const node of pathNodes) {
         const nodeState = skillState(node);
-        const circle = document.createElement("span");
+        const circle = document.createElement("button");
+        circle.type = "button";
         circle.className = `path-progress-node ${nodeState}`;
         circle.dataset.skillId = node.id;
-        circle.textContent = nodeState === "purchased" ? "✓" : node.level || "•";
+        circle.dataset.cost = nodeState === "purchased" ? "OWNED" : `${node.cost}`;
+        circle.textContent = nodeState === "purchased" ? "✓" : ["I", "II", "III", "IV"][node.level - 1];
         circle.title = `${node.name} · ${nodeState.replace("-", " ")}${node.cost === null ? "" : ` · Cost ${node.cost}`}`;
+        circle.addEventListener("click", event => {
+          event.stopPropagation();
+          selectedPathId = pathId;
+          selectedNodeId = node.id;
+          renderSkillPathCards();
+        });
         circles.append(circle);
       }
       const nextCost = document.createElement("span");
@@ -1071,7 +1047,13 @@ function mount() {
       header.append(progress);
       header.addEventListener("click", () => {
         selectedPathId = pathId;
+        selectedNodeId = null;
         renderSkillPathCards();
+      });
+      header.addEventListener("keydown", event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        header.click();
       });
       article.append(header);
       if (expanded) {
@@ -1079,14 +1061,15 @@ function mount() {
         details.className = "skill-path-details";
         const description = document.createElement("p");
         description.className = "skill-path-description";
-        description.textContent = view.next?.description || view.lastPurchased?.description || pathNodes[0].description;
+        description.textContent = selectedNode.description;
         const grid = document.createElement("div");
         grid.className = "path-detail-grid";
         grid.append(
           detailBlock("CURRENT", currentPathEffect(pathNodes, view)),
-          detailBlock("NEXT", view.next?.effect || "Path complete"),
-          detailBlock("COST", view.next?.cost === null ? "—" : view.next ? view.next.cost.toLocaleString() : "—"),
-          detailBlock("PREREQUISITES", view.prerequisites || "None")
+          detailBlock("NEXT EFFECT", selectedNode.effect),
+          detailBlock("COST", skillState(selectedNode) === "purchased" ? "Purchased" : selectedNode.cost.toLocaleString()),
+          detailBlock("PREREQUISITES", selectedNode.prerequisites
+            .map(id => nodes.find(node => node.id === id)?.name || id).join(", ") || "None")
         );
         const purchaseRow = document.createElement("div");
         purchaseRow.className = "path-purchase-row";
@@ -1101,9 +1084,13 @@ function mount() {
         const purchase = document.createElement("button");
         purchase.type = "button";
         purchase.className = "path-purchase";
-        purchase.textContent = view.state === "available" ? "PURCHASE" : view.state === "insufficient" ? "INSUFFICIENT" : view.state === "maxed" ? "MAXED" : view.state === "coming-soon" ? "COMING SOON" : "LOCKED";
-        purchase.disabled = view.state !== "available";
-        purchase.addEventListener("click", () => purchaseSkillNode(view.next));
+        const canPurchase = selectedNode.id === view.next?.id && view.state === "available";
+        purchase.textContent = skillState(selectedNode) === "purchased" ? "PURCHASED"
+          : canPurchase ? "PURCHASE"
+            : view.state === "insufficient" && selectedNode.id === view.next?.id ? "INSUFFICIENT"
+              : skillState(selectedNode) === "locked" ? "LOCKED" : "SELECT NEXT";
+        purchase.disabled = !canPurchase;
+        purchase.addEventListener("click", () => purchaseSkillNode(selectedNode));
         purchaseRow.append(copy, purchase);
         details.append(description, grid, purchaseRow);
         article.append(details);
@@ -1151,6 +1138,7 @@ function mount() {
       button.addEventListener("click", () => {
         selectedBranchId = branch.id;
         selectedPathId = null;
+        selectedNodeId = null;
         renderSkillTree();
       });
       return button;
@@ -1169,15 +1157,7 @@ function mount() {
   }
 
   function refreshSkillDiagnostics() {
-    const expectedIds = [
-      ...purchasedNodeIdsForLevels(game.progress.levels),
-      ...game.progress.purchasedNodeIds.filter(id =>
-        /^(abundance-starting|power-ricochet|fortune-combo-fortune)-[1-3]$/.test(id) ||
-        /^power-critical-(chance|damage)-[1-5]$/.test(id) ||
-        /^fortune-score-multiplier-[1-5]$/.test(id) ||
-        /^power-(lightning|flame|explosion|molten)(-[1-3])?$/.test(id) ||
-        /^(abundance-expanded-arena|abundance-brick-surge|abundance-replacement|abundance-multiplication|fortune-power-up-amplifier|endurance-power-up-duration|endurance-paddle-width|endurance-ball-speed|endurance-multiball)-[1-3]$/.test(id))
-    ];
+    const expectedIds = purchasedNodeIdsForLevels(game.progress.levels);
     const ownershipMatches = expectedIds.length === game.progress.purchasedNodeIds.length &&
       expectedIds.every(id => game.progress.purchasedNodeIds.includes(id));
     const migration = `Migration: ${ownershipMatches ? "VALID" : "RECONCILIATION REQUIRED"}`;
@@ -1186,17 +1166,22 @@ function mount() {
       const owned = nodes.filter(node => game.progress.purchasedNodeIds.includes(node.id));
       const available = nodes.filter(node => skillState(node) === "available");
       return [
-        `${branch.name} level: ${game.progress.levels[branch.id]}`,
+        `${branch.name} levels: ${JSON.stringify(game.progress.levels[branch.id])}`,
         `  Purchased: ${owned.map(node => node.id).join(", ") || "none"}`,
         `  Available: ${available.map(node => node.id).join(", ") || "none"}`,
         ...nodes.map(node => `  ${node.id} <- [${node.prerequisites.join(", ") || "root"}] => ${node.effect}`)
       ].join("\n");
-    }), `Elemental balancing:
+    }), `Migration report:
+${game.progress.migrationReport.map((item, index) =>
+  `  ${index + 1}. ${item.previous}\n     Previous: ${item.previousEffect}\n     New: ${item.next} — ${item.nextEffect}\n     Difference: ${item.difference}`
+).join("\n") || "  No legacy migration required."}
+
+Elemental balancing:
   Drop chance: ${POWER_UP_BALANCE.dropChance * 100}%
-  Lightning: ${POWER_UP_BALANCE.lightning.damagePercent.map(value => value * 100).join("/")}% damage, targets ${POWER_UP_BALANCE.lightning.targetCount.join("/")}, ${POWER_UP_BALANCE.lightning.duration}s
-  Flame: ${POWER_UP_BALANCE.flame.damagePerSecond.join("/")} HP/s for ${POWER_UP_BALANCE.flame.burnDuration}s, spread ${POWER_UP_BALANCE.flame.spreadChance.map(value => value * 100).join("/")}% to ${POWER_UP_BALANCE.flame.spreadTargets.join("/")} targets within ${POWER_UP_BALANCE.flame.spreadRadius}, ability ${POWER_UP_BALANCE.flame.duration}s
-  Explosion: ${POWER_UP_BALANCE.explosion.damagePercent.map(value => value * 100).join("/")}% damage, radius ${POWER_UP_BALANCE.explosion.radius.join("/")}
-  Molten Lead: +${POWER_UP_BALANCE.molten.damageBonus.map(value => value * 100).join("/")}% damage, ${POWER_UP_BALANCE.molten.duration}s`].join("\n\n");
+  Lightning: ${POWER_UP_BALANCE.lightning.damageMultiplier * 100}% direct damage to ${POWER_UP_BALANCE.lightning.targetCount} targets, ${POWER_UP_BALANCE.lightning.duration}s
+  Flame: ${POWER_UP_BALANCE.flame.damageMultiplier}x base damage per second for ${POWER_UP_BALANCE.flame.duration}s
+  Explosive: ${POWER_UP_BALANCE.explosive.damageMultiplier * 100}% direct damage within ${POWER_UP_BALANCE.explosive.radius}px
+  Molten Lead: penetrates bricks for ${POWER_UP_BALANCE.molten.duration}s`].join("\n\n");
   }
 
   function openUpgrades() {
@@ -1206,6 +1191,7 @@ function mount() {
     upgradeScreen.hidden = false;
     selectedBranchId = "power";
     selectedPathId = null;
+    selectedNodeId = null;
     refreshSkillTree();
     document.querySelector("#close-upgrades").focus();
   }
@@ -1238,7 +1224,7 @@ function mount() {
       `  Permanent multiplier: x${game.scoreMultiplier}`,
       `  Final run score: ${game.runScore}`,
       `  Saved total score: ${game.progress.totalScore}`,
-      `  Active ability: ${game.activeAbility?.name || "none"}`
+      `  Active abilities: ${Array.from(game.activeAbilities.keys()).map(id => abilityDefinition(id).name).join(", ") || "none"}`
     ].join("\n");
   }
 
@@ -1314,20 +1300,22 @@ function mount() {
   }
 
   function refreshAbilityStatus() {
-    const ability = game.activeAbility;
-    if (!ability) {
+    if (game.activeAbilities.size === 0) {
       abilityStatus.hidden = true;
       shownAbility = "";
       return;
     }
-    const seconds = Math.ceil(game.abilityRemaining);
-    const key = `${ability.id}:${seconds}`;
+    const active = Array.from(game.activeAbilities.entries())
+      .map(([id, remaining]) => ({ ...abilityDefinition(id), remaining }));
+    const ability = active.at(-1);
+    const seconds = active.map(item => `${item.id}:${Math.ceil(item.remaining)}`).join("|");
+    const key = seconds;
     if (shownAbility === key) return;
     shownAbility = key;
     abilityStatus.hidden = false;
     abilityStatus.style.setProperty("--ability-color", ability.color);
-    document.querySelector("#ability-name").textContent = ability.shortName;
-    document.querySelector("#ability-time").textContent = `${seconds}s`;
+    document.querySelector("#ability-name").textContent = active.map(item => item.shortName).join(" + ");
+    document.querySelector("#ability-time").textContent = active.map(item => `${Math.ceil(item.remaining)}s`).join(" / ");
   }
 
   function showAbilityActivation() {
@@ -1359,7 +1347,14 @@ function mount() {
   document.querySelector("#reset-run").addEventListener("click", resetGame);
   document.querySelector("#reset-upgrades").addEventListener("click", () => {
     if (!window.confirm("Reset all upgrade purchases? Currency will be kept.")) return;
-    const updated = { ...game.progress, levels: newProgress().levels, purchasedNodeIds: [] };
+    const fresh = newProgress();
+    const updated = {
+      ...game.progress,
+      levels: fresh.levels,
+      purchasedNodeIds: [],
+      legacyEffects: fresh.legacyEffects,
+      migrationReport: fresh.migrationReport
+    };
     if (!persistProgress(updated)) return;
     game.progress = updated;
     if (!game.runStarted && game.state === "ready") game.reset();
