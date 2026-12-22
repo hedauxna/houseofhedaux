@@ -203,6 +203,25 @@
         assert(pathGrid.scrollWidth <= pathGrid.clientWidth &&
           upgradeScreen.scrollWidth <= upgradeScreen.clientWidth,
           "The four-path upgrade layout has no horizontal overflow.");
+        const headers = [...document.querySelectorAll(".skill-path-heading")];
+        assert(headers.length === 4 && new Set(headers.map(header =>
+          Math.round(header.getBoundingClientRect().height))).size === 1,
+          "All path headers use the same fixed height.");
+        const alignedTiers = [0, 1, 2, 3].every(tier => {
+          const tops = [...document.querySelectorAll(".skill-path")].map(path =>
+            Math.round(path.querySelectorAll(".path-progress-node")[tier].getBoundingClientRect().top));
+          return Math.max(...tops) - Math.min(...tops) <= 1;
+        });
+        assert(alignedTiers, "Matching node tiers align horizontally across all four paths.");
+        assert([...document.querySelectorAll(".path-progress-node")].every(node =>
+          node.querySelector(".path-node-tier") &&
+          (node.classList.contains("purchased") || node.querySelector(".path-node-cost")) &&
+          node.querySelectorAll(".path-node-cost").length <= 1),
+          "Tier and cost content renders inside each node, except purchased-node costs.");
+        assert(gameModule.compactUpgradeCost(1000) === "1K" &&
+          gameModule.compactUpgradeCost(10000) === "10K" &&
+          gameModule.compactUpgradeCost(100000) === "100K",
+          "Large prices use readable compact formatting.");
         assert(frame.contentWindow.getComputedStyle(document.querySelector(".game-header")).display === "none" &&
           document.querySelector(".game-shell").classList.contains("upgrades-active"),
           "Gameplay statistics hide while the expanded upgrade screen is active.");

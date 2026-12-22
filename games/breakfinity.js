@@ -39,6 +39,20 @@ export function scoreTransferValue(before, after, progress) {
   return Math.round(before + (after - before) * eased);
 }
 
+export function compactUpgradeCost(cost) {
+  if (cost < 1000) return formatWholeNumber(cost);
+  const units = [
+    [1_000_000, "M"],
+    [1000, "K"]
+  ];
+  for (const [amount, suffix] of units) {
+    if (cost < amount) continue;
+    const compact = cost / amount;
+    return `${Number.isInteger(compact) ? compact : compact.toFixed(1)}${suffix}`;
+  }
+  return formatWholeNumber(cost);
+}
+
 export class BreakfinityGame {
   constructor(progress = newProgress(), persist = () => true) {
     this.progress = progress;
@@ -1024,8 +1038,16 @@ function mount() {
         circle.type = "button";
         circle.className = `path-progress-node ${nodeState}`;
         circle.dataset.skillId = node.id;
-        circle.dataset.cost = nodeState === "purchased" ? "" : `${node.cost}`;
-        circle.textContent = ["I", "II", "III", "IV"][node.level - 1];
+        const tier = document.createElement("span");
+        tier.className = "path-node-tier";
+        tier.textContent = ["I", "II", "III", "IV"][node.level - 1];
+        circle.append(tier);
+        if (nodeState !== "purchased") {
+          const cost = document.createElement("span");
+          cost.className = "path-node-cost";
+          cost.textContent = compactUpgradeCost(node.cost);
+          circle.append(cost);
+        }
         circle.title = `${node.name} · ${nodeState.replace("-", " ")}${node.cost === null ? "" : ` · Cost ${node.cost}`}`;
         circle.addEventListener("click", () => openUpgradeModal(node, nodes, view, branch, circle));
         circles.append(circle);

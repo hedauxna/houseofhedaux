@@ -151,16 +151,17 @@ canvas { display: block; width: 100%; height: 100%; }
 .skill-tree-scroll { min-width: 0; min-height: 0; display: flex; flex: 1 1 auto; margin-top: 10px; overflow: hidden; }
 .skill-paths { width: 100%; min-width: 0; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(3px, 1.2vw, 7px); }
 .skill-path { min-width: 0; display: flex; flex-direction: column; align-items: stretch; border: 1px solid #29445c; border-radius: 9px; background: #0d2135; overflow: hidden; }
-.skill-path-heading { min-width: 0; min-height: 40px; display: grid; place-items: center; padding: 6px 3px; border-bottom: 1px solid #29445c; text-align: center; }
-.skill-path-name { max-width: 100%; color: #f1d38c; font-size: clamp(7px, 1.35vh, 11px); font-weight: 800; letter-spacing: .02em; line-height: 1.1; overflow-wrap: anywhere; }
-.path-node-row { min-width: 0; display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: space-evenly; gap: 8px; padding: 8px 2px 12px; }
-#upgrades-screen .path-progress-node { position: relative; flex: 0 0 auto; width: clamp(38px, 11vw, 48px); height: clamp(38px, 11vw, 48px); padding: 0; display: inline-grid; place-items: center; border: 2px solid #41596d; border-radius: 50%; background: #0a192a; color: #839bad; cursor: pointer; font-size: clamp(9px, 1.5vh, 12px); font-weight: 800; box-shadow: inset 0 0 0 3px #081522; }
-#upgrades-screen .path-progress-node:not(:last-child)::before { position: absolute; z-index: 0; width: 2px; height: 28px; left: 50%; top: 100%; content: ""; transform: translateX(-50%); background: #344b5f; }
-#upgrades-screen .path-progress-node::after { position: absolute; left: 50%; top: calc(100% + 3px); color: #9bacc0; content: attr(data-cost); font-size: 7px; font-weight: 700; transform: translateX(-50%); white-space: nowrap; }
+.skill-path-heading { min-width: 0; height: 48px; display: grid; place-items: center; padding: 5px 3px; border-bottom: 1px solid #29445c; text-align: center; }
+.skill-path-name { max-width: 100%; color: #f1d38c; font-size: clamp(7px, 1.25vh, 10px); font-weight: 800; letter-spacing: .015em; line-height: 1.15; overflow-wrap: anywhere; }
+.path-node-row { min-width: 0; flex: 1; display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); align-items: center; justify-items: center; gap: 0; padding: 8px 2px; }
+#upgrades-screen .path-progress-node { position: relative; width: clamp(38px, 11vw, 48px); height: clamp(38px, 11vw, 48px); padding: 4px 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 2px solid #41596d; border-radius: 50%; background: #0a192a; color: #839bad; cursor: pointer; font: inherit; font-weight: 800; box-shadow: inset 0 0 0 3px #081522; }
+#upgrades-screen .path-progress-node:not(:last-child)::before { position: absolute; z-index: 0; width: 2px; height: calc(50% + 5px); left: 50%; top: calc(100% + 2px); content: ""; transform: translateX(-50%); background: #344b5f; }
+.path-node-tier { position: relative; z-index: 1; color: inherit; font-size: clamp(10px, 1.6vh, 13px); line-height: 1; }
+.path-node-cost { position: relative; z-index: 1; color: #f1d38c; font-size: clamp(7px, 1.25vh, 10px); line-height: 1; letter-spacing: 0; white-space: nowrap; }
 #upgrades-screen .path-progress-node.purchased { border-color: var(--branch-color); background: var(--branch-color); color: #071426; box-shadow: 0 0 12px color-mix(in srgb, var(--branch-color), transparent 42%); }
 #upgrades-screen .path-progress-node.available { border-color: var(--branch-color); background: #0a192a; color: #f4f8fb; box-shadow: 0 0 10px color-mix(in srgb, var(--branch-color), transparent 38%); animation: upgrade-pulse 2.2s ease-in-out infinite; }
 #upgrades-screen .path-progress-node.locked { opacity: .48; }
-#upgrades-screen .path-progress-node.purchased::after { content: ""; }
+#upgrades-screen .path-progress-node.locked .path-node-cost { color: #c7b67f; }
 @keyframes upgrade-pulse { 50% { box-shadow: 0 0 17px color-mix(in srgb, var(--branch-color), transparent 20%); } }
 #upgrades-screen button:disabled { opacity: .48; cursor: not-allowed; }
 .upgrade-modal { position: absolute; z-index: 6; inset: 0; display: grid; place-items: center; padding: 12px; background: #030a14bf; backdrop-filter: blur(2px); }
