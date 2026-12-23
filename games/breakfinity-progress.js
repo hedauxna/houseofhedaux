@@ -1,6 +1,6 @@
 import { BRICK_TIERS } from "./breakfinity-bricks.js";
 import { buildSkillBranch, nodeId, purchasedPathLevel, purchasedPathLevels } from "./breakfinity-skills.js";
-import { LEGACY_MAX_LEVELS, newCampaignProgress } from "./breakfinity-campaign.js";
+import { LEGACY_MAX_LEVELS, legacyChoices, newCampaignProgress, stageTarget } from "./breakfinity-campaign.js";
 
 export const PROGRESS_KEY = "breakfinity.progress.v1";
 export const CURRENCY_SCALE = 4;
@@ -98,6 +98,13 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     const backupKey = `${key}.phase5a-backup`;
     if (storage.getItem(backupKey) === null) storage.setItem(backupKey, raw);
   }
+  if (parsed?.version === 3 && typeof storage.setItem === "function" &&
+      (!Array.isArray(parsed.stageRunScores) ||
+       !Array.isArray(parsed.campaignRunScores) ||
+       typeof parsed.legacyRewardEligible !== "boolean" ||
+       parsed.stage === 1 && parsed.stageTarget !== progress.stageTarget)) {
+    storage.setItem(key, JSON.stringify(progress));
+  }
   return progress;
 }
 
@@ -156,6 +163,26 @@ export function validateProgressV3(progress) {
   const base = validateProgressV2({ ...progress, version: 2 });
   const campaign = progress.campaignNumber ?? 1;
   const legacyUpgrades = progress.legacyUpgrades ?? newLegacyUpgrades();
+  const normalizedStageRunScores = Array.isArray(progress.stageRunScores)
+    ? [...progress.stageRunScores]
+    : [
+        ...Array.from({ length: Math.max(0, progress.stageRunsCompleted - 1) }, () => 0),
+        ...(progress.stageRunsCompleted > 0 ? [progress.stageScore] : [])
+      ];
+  const campaignRunScores = Array.isArray(progress.campaignRunScores)
+    ? [...progress.campaignRunScores] : [...normalizedStageRunScores];
+  const legacyRewardEligible = typeof progress.legacyRewardEligible === "boolean"
+    ? progress.legacyRewardEligible : progress.campaignComplete;
+  const legacyRewardClaimed = typeof progress.legacyRewardClaimed === "boolean"
+    ? progress.legacyRewardClaimed : false;
+  const legacyRewardsClaimed = Number.isSafeInteger(progress.legacyRewardsClaimed)
+    ? progress.legacyRewardsClaimed : 0;
+  const suppliedChoices = Array.isArray(progress.pendingLegacyChoices)
+    ? progress.pendingLegacyChoices : [];
+  const pendingLegacyChoices = progress.campaignComplete && legacyRewardEligible &&
+      !legacyRewardClaimed && suppliedChoices.length === 0
+    ? legacyChoices(legacyUpgrades, campaign, progress.stage)
+    : suppliedChoices;
   if (!Number.isSafeInteger(campaign) || campaign < 1 ||
       !Number.isSafeInteger(progress.stage) || progress.stage < 1 ||
       !Number.isSafeInteger(progress.campaignRunsCompleted) || progress.campaignRunsCompleted < 0 ||
@@ -165,8 +192,10 @@ export function validateProgressV3(progress) {
       !Number.isFinite(progress.stageTarget) || progress.stageTarget <= 0 ||
       typeof progress.stageTargetAchieved !== "boolean" ||
       typeof progress.campaignComplete !== "boolean" ||
-      !Array.isArray(progress.pendingLegacyChoices) ||
-      progress.pendingLegacyChoices.some(id => !Object.hasOwn(LEGACY_MAX_LEVELS, id))) {
+      normalizedStageRunScores.length > 5 ||
+      normalizedStageRunScores.some(score => !Number.isFinite(score) || score < 0) ||
+      campaignRunScores.some(score => !Number.isFinite(score) || score < 0) ||
+      pendingLegacyChoices.some(id => !Object.hasOwn(LEGACY_MAX_LEVELS, id))) {
     throw new Error("Breakfinity save data contains invalid campaign progression.");
   }
   if (!Object.keys(LEGACY_MAX_LEVELS).every(id =>
@@ -179,8 +208,14 @@ export function validateProgressV3(progress) {
     ...progress,
     version: 3,
     currencyUnits: base.currencyUnits,
+    stageTarget: progress.stage === 1 ? stageTarget(1) : progress.stageTarget,
     legacyUpgrades: { ...legacyUpgrades },
-    pendingLegacyChoices: [...progress.pendingLegacyChoices]
+    stageRunScores: normalizedStageRunScores,
+    campaignRunScores,
+    legacyRewardEligible,
+    legacyRewardClaimed,
+    legacyRewardsClaimed,
+    pendingLegacyChoices: [...pendingLegacyChoices]
   };
 }
 
@@ -196,12 +231,16 @@ export function migrateProgressV2(progress) {
 export function startNewCampaign(progress, legacyUpgradeId = null) {
   const legacyUpgrades = { ...(progress.legacyUpgrades ?? newLegacyUpgrades()) };
   if (legacyUpgradeId !== null) {
-    if (!Object.hasOwn(LEGACY_MAX_LEVELS, legacyUpgradeId) ||
+    if (progress.legacyRewardClaimed ||
+        !progress.legacyRewardEligible ||
+        !Object.hasOwn(LEGACY_MAX_LEVELS, legacyUpgradeId) ||
         legacyUpgrades[legacyUpgradeId] >= LEGACY_MAX_LEVELS[legacyUpgradeId] ||
         !progress.pendingLegacyChoices.includes(legacyUpgradeId)) {
       throw new Error(`Legacy upgrade cannot be selected: ${legacyUpgradeId}`);
     }
     legacyUpgrades[legacyUpgradeId]++;
+  } else if (progress.legacyRewardEligible && progress.pendingLegacyChoices.length) {
+    throw new Error("The eligible Legacy reward cannot be skipped.");
   } else if (progress.pendingLegacyChoices.length) {
     throw new Error("A Legacy upgrade must be selected before starting a new campaign.");
   }
@@ -213,6 +252,22 @@ export function startNewCampaign(progress, legacyUpgradeId = null) {
     levels: emptyLevels(),
     legacyEffects: emptyLegacyEffects(),
     legacyUpgrades,
+    legacyRewardsClaimed: progress.legacyRewardsClaimed + (legacyUpgradeId === null ? 0 : 1),
+    legacyRewardClaimed: legacyUpgradeId !== null,
+    checkpointOutcome: null
+  };
+}
+
+export function abandonCampaign(progress) {
+  return {
+    ...progress,
+    ...newCampaignProgress(progress.campaignNumber + 1),
+    currencyUnits: 0,
+    purchasedNodeIds: [],
+    levels: emptyLevels(),
+    legacyEffects: emptyLegacyEffects(),
+    legacyUpgrades: { ...(progress.legacyUpgrades ?? newLegacyUpgrades()) },
+    legacyRewardsClaimed: progress.legacyRewardsClaimed || 0,
     checkpointOutcome: null
   };
 }

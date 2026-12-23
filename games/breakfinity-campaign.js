@@ -1,7 +1,7 @@
 export const RUNS_PER_STAGE = 5;
 
 export const STAGE_TARGETS = Object.freeze([
-  100_000,
+  2_500,
   1_000_000,
   25_000_000,
   250_000_000,
@@ -50,7 +50,12 @@ export function newCampaignProgress(campaignNumber = 1) {
     stageScore: 0,
     stageTarget: stageTarget(1),
     stageTargetAchieved: false,
+    stageRunScores: [],
+    campaignRunScores: [],
     campaignComplete: false,
+    legacyRewardEligible: false,
+    legacyRewardClaimed: false,
+    legacyRewardsClaimed: 0,
     pendingLegacyChoices: []
   };
 }
@@ -58,17 +63,27 @@ export function newCampaignProgress(campaignNumber = 1) {
 export function legacyChoices(legacyUpgrades, campaignNumber, currentStage) {
   const ids = Object.keys(LEGACY_UPGRADES)
     .filter(id => legacyUpgrades[id] < LEGACY_MAX_LEVELS[id]);
-  if (ids.length <= 3 || currentStage < 2) {
+  if (ids.length <= 3) {
     return Object.freeze(ids.slice(0, 3));
   }
-  const offset = Math.max(0, campaignNumber - 1) % ids.length;
-  return Object.freeze(Array.from({ length: 3 }, (_, index) => ids[(offset + index) % ids.length]));
+  const shuffled = [...ids];
+  for (let index = shuffled.length - 1; index > 0; index--) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+  }
+  return Object.freeze(shuffled.slice(0, 3));
 }
 
 export function recordCampaignRun(progress, runScore) {
+  if (progress.campaignComplete) return progress;
+  if (!Number.isFinite(runScore) || runScore < 0) {
+    throw new Error("Breakfinity stage run score must be non-negative.");
+  }
   const stageScore = progress.stageScore + runScore;
   const stageRunsCompleted = progress.stageRunsCompleted + 1;
   const campaignRunsCompleted = progress.campaignRunsCompleted + 1;
+  const stageRunScores = [...(progress.stageRunScores || []), runScore];
+  const campaignRunScores = [...(progress.campaignRunScores || []), runScore];
   const stageTargetAchieved = stageScore >= progress.stageTarget;
   if (stageRunsCompleted < RUNS_PER_STAGE) {
     return {
@@ -76,6 +91,8 @@ export function recordCampaignRun(progress, runScore) {
       campaignRunsCompleted,
       stageRunsCompleted,
       stageScore,
+      stageRunScores,
+      campaignRunScores,
       stageTargetAchieved,
       campaignComplete: false,
       checkpointOutcome: null
@@ -89,6 +106,8 @@ export function recordCampaignRun(progress, runScore) {
       stage: nextStage,
       stageRunsCompleted: 0,
       stageScore: 0,
+      stageRunScores: [],
+      campaignRunScores,
       stageTarget: stageTarget(nextStage),
       stageTargetAchieved: false,
       campaignComplete: false,
@@ -100,11 +119,13 @@ export function recordCampaignRun(progress, runScore) {
     campaignRunsCompleted,
     stageRunsCompleted,
     stageScore,
+    stageRunScores,
+    campaignRunScores,
     stageTargetAchieved: false,
     campaignComplete: true,
-    pendingLegacyChoices: progress.stage >= 2
-      ? legacyChoices(progress.legacyUpgrades, progress.campaignNumber, progress.stage)
-      : [],
+    legacyRewardEligible: true,
+    legacyRewardClaimed: false,
+    pendingLegacyChoices: legacyChoices(progress.legacyUpgrades, progress.campaignNumber, progress.stage),
     checkpointOutcome: "campaign-complete"
   };
 }

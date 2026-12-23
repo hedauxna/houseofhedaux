@@ -41,6 +41,50 @@ export function chooseBrickTier(unlockedTierIds, random = Math.random) {
   return brickTier(spawnDistribution(unlockedTierIds)[0].id);
 }
 
+export const CAMPAIGN_SPAWN_BALANCE = Object.freeze({
+  redBaseWeight: 100,
+  damageWeight: 2,
+  stageWeight: 2,
+  healthDivisor: 0.15,
+  maximumUnlockedTierWeight: 50
+});
+
+export function campaignSpawnDistribution(unlockedTierIds, stage = 1, ballDamage = 2) {
+  return Object.freeze(unlockedTierIds.map((id, index) => {
+    if (index === 0) return Object.freeze({ id, weight: CAMPAIGN_SPAWN_BALANCE.redBaseWeight });
+    const tier = brickTier(id);
+    const weight = Math.max(
+      0,
+      Math.min(
+        CAMPAIGN_SPAWN_BALANCE.maximumUnlockedTierWeight,
+        ballDamage * CAMPAIGN_SPAWN_BALANCE.damageWeight +
+          Math.max(0, stage - 1) * CAMPAIGN_SPAWN_BALANCE.stageWeight -
+          tier.health * CAMPAIGN_SPAWN_BALANCE.healthDivisor
+      )
+    );
+    return Object.freeze({ id, weight });
+  }));
+}
+
+export function campaignSpawnProbabilities(unlockedTierIds, stage = 1, ballDamage = 2) {
+  const distribution = campaignSpawnDistribution(unlockedTierIds, stage, ballDamage);
+  const total = distribution.reduce((sum, entry) => sum + entry.weight, 0);
+  return Object.freeze(distribution.map(entry =>
+    Object.freeze({ id: entry.id, weight: total ? entry.weight / total * 100 : 0 })
+  ));
+}
+
+export function chooseCampaignBrickTier(unlockedTierIds, stage = 1, ballDamage = 2, random = Math.random) {
+  const probabilities = campaignSpawnProbabilities(unlockedTierIds, stage, ballDamage);
+  const roll = random() * 100;
+  let cursor = 0;
+  for (const entry of probabilities) {
+    cursor += entry.weight;
+    if (roll < cursor) return brickTier(entry.id);
+  }
+  return brickTier(unlockedTierIds[0]);
+}
+
 export function newlyUnlockedTiers(runScore, unlockedTierIds) {
   const unlocked = new Set(unlockedTierIds);
   return BRICK_TIERS.filter(tier => !unlocked.has(tier.id) && runScore >= tier.unlockScore);

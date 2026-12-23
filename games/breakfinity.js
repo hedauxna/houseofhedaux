@@ -1,8 +1,8 @@
-import { CURRENCY_SCALE, PROGRESS_KEY, cashRewardUnits, cashUnits, displayCash, formatWholeNumber, loadProgress, newProgress, startNewCampaign, wholeCash } from "./breakfinity-progress.js";
-import { BRICK_TIERS, brickEvolutionProgress, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
+import { CURRENCY_SCALE, PROGRESS_KEY, abandonCampaign, cashRewardUnits, cashUnits, displayCash, formatWholeNumber, loadProgress, newProgress, startNewCampaign, wholeCash } from "./breakfinity-progress.js";
+import { BRICK_TIERS, brickEvolutionProgress, brickTier, campaignSpawnProbabilities, chooseCampaignBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier } from "./breakfinity-bricks.js";
 import { PHASE_47_PRICE_ADJUSTMENTS, PREVIOUS_UPGRADE_COSTS, SKILL_BRANCHES, UPGRADE_COSTS, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, POWER_UP_VISUALS, abilityDefinition } from "./breakfinity-powers.js";
-import { LEGACY_MAX_LEVELS, LEGACY_UPGRADES, newCampaignProgress, recordCampaignRun } from "./breakfinity-campaign.js";
+import { LEGACY_MAX_LEVELS, LEGACY_UPGRADES, recordCampaignRun } from "./breakfinity-campaign.js";
 
 const WIDTH = 360;
 const HEIGHT = 620;
@@ -46,6 +46,19 @@ export function scoreTransferValue(before, after, progress) {
   const normalized = clamp(progress, 0, 1);
   const eased = 1 - (1 - normalized) ** 3;
   return Math.round(before + (after - before) * eased);
+}
+
+function abandonCurrentCampaign() {
+  const updated = abandonCampaign(game.progress);
+  if (!persistProgress(updated)) return false;
+  game.progress = updated;
+  game.reset();
+  shownState = "";
+  previousTime = null;
+  keys.clear();
+  legacyReward.hidden = true;
+  refreshStageProgress();
+  return true;
 }
 
 export function compactUpgradeCost(cost) {
@@ -170,7 +183,11 @@ export class BreakfinityGame {
     return candidates;
   }
 
-  addBrick(index = null, animate = true, tierId = chooseBrickTier(this.progress.unlockedBrickTiers).id) {
+  addBrick(index = null, animate = true, tierId = chooseCampaignBrickTier(
+    this.progress.unlockedBrickTiers,
+    this.progress.stage,
+    this.ballDamage
+  ).id) {
     const candidates = this.availableBrickPositions();
     const ballSafe = candidates.filter(position =>
       !this.ball || !(this.ball.x + BALL_RADIUS >= position.x - 2 &&
@@ -1405,8 +1422,6 @@ Brick health report:
       `Unlocked: ${unlocked.join(", ")}`,
       `Highest: ${highestUnlockedTier(unlocked).name}`,
       `Next threshold: ${next ? `${next.name} at ${next.unlockScore}` : "All unlocked"}`,
-      "Spawn probabilities:",
-      ...spawnDistribution(unlocked).map(entry => `  ${brickTier(entry.id).name}: ${entry.weight}%`),
       `Total score: ${game.progress.totalScore}`,
       `Personal best: ${formatWholeNumber(game.progress.bestRunScore)}`,
       `Lifetime best combo: ${game.progress.lifetimeBestCombo}`,
@@ -1419,6 +1434,22 @@ Brick health report:
       `  Final run score: ${game.runScore}`,
       `  Saved total score: ${game.progress.totalScore}`,
       `  Active abilities: ${Array.from(game.activeAbilities.keys()).map(id => abilityDefinition(id).name).join(", ") || "none"}`
+      ,
+      "Campaign validation:",
+      `  Campaign: ${game.progress.campaignNumber}`,
+      `  Stage: ${game.progress.stage}`,
+      `  Runs completed in stage: ${game.progress.stageRunsCompleted}`,
+      `  Completed run scores: ${game.progress.stageRunScores.map(formatWholeNumber).join(", ") || "none"}`,
+      `  Stage score: ${formatWholeNumber(game.progress.stageScore)}`,
+      `  Stage target: ${formatWholeNumber(game.progress.stageTarget)}`,
+      `  Legacy reward eligible: ${game.progress.legacyRewardEligible}`,
+      `  Legacy rewards claimed: ${game.progress.legacyRewardsClaimed}`,
+      "  Current spawn probabilities:",
+      ...campaignSpawnProbabilities(
+        game.progress.unlockedBrickTiers,
+        game.progress.stage,
+        game.ballDamage
+      ).map(entry => `    ${brickTier(entry.id).name}: ${entry.weight.toFixed(1)}%`)
     ].join("\n");
   }
 
@@ -1674,10 +1705,8 @@ Brick health report:
     resetGame();
   });
   document.querySelector("#new-game").addEventListener("click", () => {
-    if (!window.confirm("Are you sure you want to end your current game? This resets all skills, cash, score, damage, brick evolution and run progress to Run 1.")) return;
-    const updated = newProgress();
-    if (!persistProgress(updated)) return;
-    game.progress = updated;
+    if (!window.confirm("Abandon this campaign and start a fresh one? Cash upgrades and campaign progress reset; Legacy, lifetime score and brick unlocks are kept.")) return;
+    if (!abandonCurrentCampaign()) return;
     resetGame();
   });
   nextRun.addEventListener("click", () => {
