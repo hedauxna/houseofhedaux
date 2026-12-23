@@ -3,7 +3,7 @@ import { buildSkillBranch } from "./breakfinity-skills.js";
 export const RUNS_PER_STAGE = 5;
 
 export const STAGE_TARGETS = Object.freeze([
-  2_500,
+  1_000,
   1_000_000,
   25_000_000,
   250_000_000,

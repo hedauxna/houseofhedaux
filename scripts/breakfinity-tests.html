@@ -70,8 +70,8 @@
           wholeCash(35.9) === 8 &&
           displayCash(35.9) === "$8",
           "Cash rewards and saved balances floor to whole dollars without display mismatch.");
-        assert(campaign.stageTarget(1) === 2500,
-          "Stage 1 uses a 2,500 cumulative score target.");
+        assert(campaign.stageTarget(1) === 1000,
+          "Stage 1 uses a 1,000 cumulative score target.");
         assert(wholeCash(cashUnits(31.9)) < 8 &&
           wholeCash(cashUnits(32)) >= 8,
           "A $7 balance cannot afford $8, while an $8 balance can.");
@@ -374,7 +374,7 @@
         const migratedPhase5a = loadProgress({
           getItem: () => JSON.stringify(phase5aLegacySave)
         });
-        assert(migratedPhase5a.stageTarget === 2500 &&
+        assert(migratedPhase5a.stageTarget === 1000 &&
           migratedPhase5a.stageRunScores.length === 2 &&
           migratedPhase5a.stageRunScores.reduce((sum, score) => sum + score, 0) === 550,
           "Phase 5A saves migrate to the lower target and recover Stage Score history shape.");
@@ -399,6 +399,28 @@
           migratedCustomLegacy.stageScore === 550 &&
           migratedCustomLegacy.campaignScore === 550,
           "Obsolete custom Legacy stats are removed while stage scores reconcile from run history.");
+        const existingStageOneSave = {
+          ...newProgress(),
+          currencyUnits: 40,
+          runCount: 3,
+          totalScore: 1234,
+          stageTarget: 2500,
+          stageScore: 550,
+          stageRunScores: [200, 350],
+          campaignScore: 550,
+          campaignRunScores: [200, 350]
+        };
+        const existingStageOneStorage = new Map();
+        const rebalancedStageOneSave = loadProgress({
+          getItem: key => existingStageOneStorage.get(key) || JSON.stringify(existingStageOneSave),
+          setItem: (key, value) => existingStageOneStorage.set(key, value)
+        });
+        assert(rebalancedStageOneSave.stageTarget === 1000 &&
+          rebalancedStageOneSave.currencyUnits === 40 &&
+          rebalancedStageOneSave.totalScore === 1234 &&
+          rebalancedStageOneSave.stageScore === 550 &&
+          JSON.parse(existingStageOneStorage.get("breakfinity.progress.v1")).stageTarget === 1000,
+          "Existing Stage 1 saves adopt 1,000 without resetting campaign progress.");
         const tierFiveSave = newProgress();
         tierFiveSave.purchasedNodeIds.push(...[1, 2, 3, 4, 5].map(level => `power-damage-${level}`));
         tierFiveSave.levels = skills.purchasedPathLevels(tierFiveSave.purchasedNodeIds);
@@ -433,6 +455,30 @@
           completedStage.checkpointOutcome === "stage-complete" &&
           completedStage.campaignRunScores.join(",") === "200,350,500,650,800",
           "The fifth cumulative run score triggers stage completion once.");
+        const exactStageTarget = campaign.recordCampaignRun({
+          ...newProgress(),
+          stageRunsCompleted: 4,
+          stageScore: 999,
+          stageRunScores: [250, 250, 250, 249],
+          campaignRunsCompleted: 4,
+          campaignScore: 999,
+          campaignRunScores: [250, 250, 250, 249]
+        }, 1);
+        assert(exactStageTarget.stage === 2 &&
+          exactStageTarget.checkpointOutcome === "stage-complete",
+          "A cumulative Stage 1 score equal to 1,000 advances after Run 5.");
+        const belowStageTarget = campaign.recordCampaignRun({
+          ...newProgress(),
+          stageRunsCompleted: 4,
+          stageScore: 998,
+          stageRunScores: [250, 250, 250, 248],
+          campaignRunsCompleted: 4,
+          campaignScore: 998,
+          campaignRunScores: [250, 250, 250, 248]
+        }, 1);
+        assert(belowStageTarget.campaignComplete &&
+          belowStageTarget.checkpointOutcome === "campaign-complete",
+          "A cumulative Stage 1 score below 1,000 ends the campaign after Run 5.");
         const stageTargetGame = new BreakfinityGame({
           ...newProgress(),
           stageTarget: 100

@@ -87,6 +87,7 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
     storage.setItem(key, JSON.stringify(progress));
   } else if (parsed?.version === progress.version && typeof storage.setItem === "function" &&
       (parsed.currencyUnits !== progress.currencyUnits ||
+       parsed.stageTarget !== progress.stageTarget ||
        JSON.stringify(parsed.permanentNodeIds || []) !== JSON.stringify(progress.permanentNodeIds || []) ||
       JSON.stringify(parsed.legacyClaimedNodeIds || []) !== JSON.stringify(progress.legacyClaimedNodeIds || []) ||
        parsed.legacyEffects?.runDuration !== progress.legacyEffects?.runDuration)) {
