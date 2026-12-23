@@ -1609,6 +1609,10 @@ Brick health report:
   function showLegacyChoices() {
     const choices = game.progress.pendingLegacyChoices;
     legacyReward.hidden = choices.length === 0;
+    if (choices.length) {
+      nextRun.hidden = true;
+      nextRun.disabled = true;
+    }
     const nodes = new Map(["power", "endurance", "fortune", "abundance"]
       .flatMap(branch => buildSkillBranch(branch))
       .map(node => [node.id, node]));
@@ -1839,6 +1843,10 @@ Brick health report:
       message.hidden = upgradesOpen || game.state === "playing";
       const complete = game.state === "complete";
       gameShell.classList.toggle("run-complete", complete);
+      if (!complete) {
+        nextRun.hidden = false;
+        nextRun.disabled = false;
+      }
       title.textContent = complete
         ? game.campaignCheckpoint === "stage-complete" ? "STAGE COMPLETE"
           : game.campaignCheckpoint === "campaign-complete" ? "TARGET MISSED"
@@ -1865,6 +1873,9 @@ Brick health report:
           `Stage ${displayStage} · Run ${game.campaignCheckpoint ? 5 : game.progress.stageRunsCompleted}/5`;
         document.querySelector("#summary-stage-score").textContent =
           `${formatWholeNumber(displayStageScore)} / ${formatWholeNumber(displayTarget)}`;
+        document.querySelector("#run-complete-kicker").textContent =
+          game.campaignCheckpoint === "stage-complete" ? "STAGE COMPLETE" :
+            game.progress.campaignComplete ? "CAMPAIGN COMPLETE" : "RUN RESULTS";
         document.querySelector("#total-score-run").textContent = formatWholeNumber(game.runScore);
         document.querySelector("#summary-damage").textContent = formatWholeNumber(game.damage);
         document.querySelector("#summary-bricks").textContent = formatWholeNumber(game.bricksDestroyed);
@@ -1874,7 +1885,9 @@ Brick health report:
         document.querySelector("#summary-combo-bonus").textContent = `+${formatWholeNumber(game.comboScoreBonus)}`;
         document.querySelector("#summary-power-up-bonus").textContent = `+${formatWholeNumber(game.powerUpScoreBonus)}`;
         document.querySelector("#summary-score-multiplier").textContent = `x${game.scoreMultiplier}`;
-        document.querySelector("#summary-final-score").textContent = formatWholeNumber(game.runScore);
+        const formattedRunScore = formatWholeNumber(game.runScore);
+        document.querySelector("#summary-final-score").textContent = formattedRunScore;
+        document.querySelector("#summary-final-score-secondary").textContent = formattedRunScore;
         if (game.isPersonalBest) {
           const badge = document.createElement("small");
           badge.textContent = "NEW PERSONAL BEST";
@@ -1885,12 +1898,11 @@ Brick health report:
         openUpgradesButton.hidden = game.progress.campaignComplete;
         legacyReward.hidden = true;
         if (game.progress.campaignComplete) {
-          nextRun.textContent = game.progress.pendingLegacyChoices.length
-            ? "CHOOSE LEGACY"
-            : "START NEW CAMPAIGN";
-          nextRun.disabled = game.progress.pendingLegacyChoices.length > 0;
+          nextRun.textContent = "START NEW CAMPAIGN";
+          nextRun.hidden = game.progress.pendingLegacyChoices.length > 0;
           showLegacyChoices();
         } else {
+          nextRun.hidden = false;
           nextRun.textContent = game.campaignCheckpoint === "stage-complete"
             ? `START STAGE ${game.progress.stage}` : "START NEXT RUN";
         }

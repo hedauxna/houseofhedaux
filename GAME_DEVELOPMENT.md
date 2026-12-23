@@ -106,6 +106,10 @@ The observed extra ten seconds was a persisted migration artifact: initial v4 sa
 
 The version-5 validator also performs this cleanup on every load, covering stale mobile saves that had already been stored as v5. If no Legacy reward has been claimed, invalid permanent Endurance nodes are removed and the cleaned save is written back immediately. Valid claimed Endurance nodes remain active.
 
+### Run Complete presentation
+
+Campaign brick spawns now use equal integer weighting across every permanently eligible brick colour. Run Complete switches the game shell into a dedicated full-height view, hiding the gameplay header, canvas and paddle-control bar while preserving all score, stage, campaign, duration, cash and Brick Evolution details. Normal completion offers Skill Tree and Start Next Run; failed campaigns replace the redundant action with three selectable Legacy cards that fit side-by-side on portrait mobile screens.
+
 ## Pit Wall
 
 Open `pit-wall.html` directly, or follow the Pit Wall link on the website. Pit Wall by House Of Hedaux can be installed on HTTPS (or localhost). On desktop, use the browser's install icon or menu; on Android, use **Install app** or **Add to Home screen**. On iPhone or iPad, open Pit Wall in Safari, then choose **Share → Add to Home Screen**. The installed shortcut opens Pit Wall in standalone mode; browser and operating-system controls determine the exact window appearance. Opening Pit Wall online first caches the game, circuit images and routes for later offline play. Updates are picked up when online; the browser may discard cached data under storage pressure. Existing installed shortcuts using the old app URL redirect to the standalone entry point.

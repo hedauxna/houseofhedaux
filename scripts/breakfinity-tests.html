@@ -704,15 +704,17 @@
         const freshAllUnlocks = bricks.campaignSpawnProbabilities(
           bricks.BRICK_TIERS.map(tier => tier.id), 1, 2
         );
-        assert(freshAllUnlocks[0].weight > 95 &&
-          freshAllUnlocks.filter(entry => entry.weight > 0).length <= 3,
-          "Fresh low-damage campaigns primarily spawn Red bricks despite permanent unlocks.");
+        assert(freshAllUnlocks.every(entry => Math.abs(entry.weight - 100 / 7) < 0.001),
+          "Fresh campaigns distribute all eligible brick colours evenly.");
         const evolvedSpawns = bricks.campaignSpawnProbabilities(
           bricks.BRICK_TIERS.map(tier => tier.id), 6, 64
         );
-        assert(evolvedSpawns.slice(1).filter(entry => entry.weight > 0).length >= 4 &&
-          evolvedSpawns[0].weight < freshAllUnlocks[0].weight,
-          "Higher-stage, higher-damage campaigns gradually introduce stronger unlocked bricks.");
+        assert(evolvedSpawns.every(entry => Math.abs(entry.weight - 100 / 7) < 0.001),
+          "Stage and damage do not bias eligible brick colour probabilities.");
+        assert(bricks.campaignSpawnProbabilities(["red", "orange"]).map(entry => entry.weight).join(",") === "50,50" &&
+          bricks.campaignSpawnProbabilities(["red", "orange", "yellow"]).every(entry =>
+            Math.abs(entry.weight - 100 / 3) < 0.001),
+          "Campaign spawning uses exact equal probabilities for two and three eligible colours.");
         let rejectedUnknownMigration = false;
         try {
           loadProgress({ getItem: () => JSON.stringify({
@@ -857,7 +859,8 @@
         visibleGame.completeRun();
         frame.contentWindow.breakfinityTestShowLegacyChoices();
         assert(document.querySelectorAll(".legacy-choice").length === 3 &&
-          document.querySelector("#legacy-reward").hidden === false,
+          document.querySelector("#legacy-reward").hidden === false &&
+          document.querySelector("#next-run").hidden,
           "A failed Stage 2 checkpoint presents three Legacy choices.");
         const selectedLegacy = document.querySelector(".legacy-choice").dataset.legacyId;
         document.querySelector(`[data-legacy-id="${selectedLegacy}"]`).click();
@@ -867,6 +870,28 @@
           !savedLegacy.legacyRewardClaimed &&
           savedLegacy.legacyRewardsClaimed === 1,
           "Choosing a Legacy persists its node and starts a fresh cash-upgrade campaign.");
+        const completionShell = document.querySelector(".game-shell");
+        const completionMessage = document.querySelector("#message");
+        const completionSummary = document.querySelector("#run-summary");
+        completionShell.classList.add("run-complete");
+        completionMessage.classList.add("message-complete");
+        completionMessage.hidden = false;
+        completionSummary.hidden = false;
+        assert(frame.contentWindow.getComputedStyle(document.querySelector(".game-header")).display === "none" &&
+          frame.contentWindow.getComputedStyle(document.querySelector("#controls")).display === "none" &&
+          frame.contentWindow.getComputedStyle(document.querySelector("#arena")).display === "none" &&
+          completionSummary.getBoundingClientRect().height > 0,
+          "Run Complete uses the full shell and hides gameplay header and controls.");
+        assert(completionSummary.querySelector(".run-complete-hero") &&
+          document.querySelector("#summary-final-score") &&
+          document.querySelector("#summary-final-score-secondary"),
+          "Run Complete prioritizes Final Run Score in a dedicated hero.");
+        assert(document.querySelector("#open-upgrades").textContent === "SKILL TREE",
+          "Normal Run Complete navigation labels the Skill Tree action clearly.");
+        completionShell.classList.remove("run-complete");
+        completionMessage.classList.remove("message-complete");
+        completionMessage.hidden = true;
+        completionSummary.hidden = true;
         document.querySelector("#open-upgrades").click();
         const selectedLegacyBranch = selectedLegacy.split("-")[0].toUpperCase();
         [...document.querySelectorAll(".skill-tab")]

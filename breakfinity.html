@@ -50,8 +50,12 @@
       <div class="message" id="message" aria-live="polite">
         <strong id="message-title">TAP TO START</strong>
         <span id="message-hint">CLICK OR PRESS SPACE</span>
-        <div id="run-summary" hidden>
-          <dl>
+        <div id="run-summary" class="run-complete-screen" hidden>
+          <div class="run-complete-hero">
+            <small id="run-complete-kicker">RUN RESULTS</small>
+            <div><span>FINAL RUN SCORE</span><strong id="summary-final-score">0</strong></div>
+          </div>
+          <dl class="run-complete-stats">
             <div><dt>Run Score</dt><dd id="summary-score">0</dd></div>
             <div class="stage-checkpoint-row"><dt id="summary-stage-label">Stage 1 · Run 1/5</dt><dd id="summary-stage-score">0 / 1,000</dd></div>
             <div><dt>Campaign Score</dt><dd class="total-score-transfer"><span id="total-score-previous">0</span><span aria-hidden="true">+</span><em id="total-score-run">0</em><span aria-hidden="true">=</span><strong id="total-score-value">0</strong></dd></div>
@@ -63,7 +67,7 @@
             <div class="score-breakdown-label"><dt>Ricochet Bonuses</dt><dd id="summary-combo-bonus">+0</dd></div>
             <div class="score-breakdown-label"><dt>Power-up Bonus</dt><dd id="summary-power-up-bonus">+0</dd></div>
             <div class="score-breakdown-label"><dt>Score Multiplier</dt><dd id="summary-score-multiplier">x1</dd></div>
-            <div class="final-run-score"><dt>FINAL RUN SCORE</dt><dd id="summary-final-score">0</dd></div>
+            <div class="final-run-score" aria-hidden="true"><dt>FINAL RUN SCORE</dt><dd id="summary-final-score-secondary">0</dd></div>
             <div><dt>Cash Earned</dt><dd id="summary-currency">$0</dd></div>
             <div><dt>Run Duration</dt><dd id="summary-duration">1:00</dd></div>
           </dl>
@@ -75,7 +79,7 @@
             <p id="tree-evolution-target">0 / 250 · 0% Progress</p>
           </section>
           <div class="summary-actions">
-            <button id="open-upgrades" type="button">UPGRADES</button>
+            <button id="open-upgrades" type="button">SKILL TREE</button>
             <button id="next-run" type="button">START NEXT RUN</button>
           </div>
           <section id="legacy-reward" class="legacy-reward" aria-labelledby="legacy-reward-title" hidden>

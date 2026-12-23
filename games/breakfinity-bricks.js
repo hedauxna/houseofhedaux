@@ -24,10 +24,9 @@ export function highestUnlockedTier(unlockedTierIds) {
 
 export function spawnDistribution(unlockedTierIds) {
   const count = unlockedTierIds.length;
-  const wholeWeight = Math.floor(100 / count);
-  const remainder = 100 - wholeWeight * count;
-  return Object.freeze(unlockedTierIds.map((id, index) =>
-    Object.freeze({ id, weight: wholeWeight + (index < remainder ? 1 : 0) })
+  const weight = 100 / count;
+  return Object.freeze(unlockedTierIds.map(id =>
+    Object.freeze({ id, weight })
   ));
 }
 
@@ -41,37 +40,12 @@ export function chooseBrickTier(unlockedTierIds, random = Math.random) {
   return brickTier(spawnDistribution(unlockedTierIds)[0].id);
 }
 
-export const CAMPAIGN_SPAWN_BALANCE = Object.freeze({
-  redBaseWeight: 100,
-  damageWeight: 2,
-  stageWeight: 2,
-  healthDivisor: 0.15,
-  maximumUnlockedTierWeight: 50
-});
-
 export function campaignSpawnDistribution(unlockedTierIds, stage = 1, ballDamage = 2) {
-  return Object.freeze(unlockedTierIds.map((id, index) => {
-    if (index === 0) return Object.freeze({ id, weight: CAMPAIGN_SPAWN_BALANCE.redBaseWeight });
-    const tier = brickTier(id);
-    const weight = Math.max(
-      0,
-      Math.min(
-        CAMPAIGN_SPAWN_BALANCE.maximumUnlockedTierWeight,
-        ballDamage * CAMPAIGN_SPAWN_BALANCE.damageWeight +
-          Math.max(0, stage - 1) * CAMPAIGN_SPAWN_BALANCE.stageWeight -
-          tier.health * CAMPAIGN_SPAWN_BALANCE.healthDivisor
-      )
-    );
-    return Object.freeze({ id, weight });
-  }));
+  return spawnDistribution(unlockedTierIds);
 }
 
 export function campaignSpawnProbabilities(unlockedTierIds, stage = 1, ballDamage = 2) {
-  const distribution = campaignSpawnDistribution(unlockedTierIds, stage, ballDamage);
-  const total = distribution.reduce((sum, entry) => sum + entry.weight, 0);
-  return Object.freeze(distribution.map(entry =>
-    Object.freeze({ id: entry.id, weight: total ? entry.weight / total * 100 : 0 })
-  ));
+  return campaignSpawnDistribution(unlockedTierIds, stage, ballDamage);
 }
 
 export function chooseCampaignBrickTier(unlockedTierIds, stage = 1, ballDamage = 2, random = Math.random) {
