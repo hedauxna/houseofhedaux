@@ -1,8 +1,8 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, abandonCampaign, cashRewardUnits, cashUnits, displayCash, formatWholeNumber, loadProgress, newProgress, startNewCampaign, wholeCash } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickEvolutionProgress, brickTier, campaignSpawnProbabilities, chooseCampaignBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier } from "./breakfinity-bricks.js";
-import { PHASE_47_PRICE_ADJUSTMENTS, PREVIOUS_UPGRADE_COSTS, SKILL_BRANCHES, UPGRADE_COSTS, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
+import { PHASE_47_PRICE_ADJUSTMENTS, PREVIOUS_UPGRADE_COSTS, SKILL_BRANCHES, UPGRADE_COSTS, activeNodeIds, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, POWER_UP_VISUALS, abilityDefinition } from "./breakfinity-powers.js";
-import { LEGACY_MAX_LEVELS, LEGACY_UPGRADES, recordCampaignRun } from "./breakfinity-campaign.js";
+import { recordCampaignRun } from "./breakfinity-campaign.js";
 
 const WIDTH = 360;
 const HEIGHT = 620;
@@ -46,19 +46,6 @@ export function scoreTransferValue(before, after, progress) {
   const normalized = clamp(progress, 0, 1);
   const eased = 1 - (1 - normalized) ** 3;
   return Math.round(before + (after - before) * eased);
-}
-
-function abandonCurrentCampaign() {
-  const updated = abandonCampaign(game.progress);
-  if (!persistProgress(updated)) return false;
-  game.progress = updated;
-  game.reset();
-  shownState = "";
-  previousTime = null;
-  keys.clear();
-  legacyReward.hidden = true;
-  refreshStageProgress();
-  return true;
 }
 
 export function compactUpgradeCost(cost) {
@@ -143,7 +130,7 @@ export class BreakfinityGame {
     this.multiballInitialized = false;
     this.state = this.progress.campaignComplete ? "complete" : "ready";
     this.missedBallPenaltyApplied = false;
-    this.currentRunNumber = this.progress.campaignRunsCompleted + 1;
+    this.currentRunNumber = this.progress.stageRunsCompleted + 1;
     this.campaignCheckpoint = null;
     this.campaignCheckpointStage = null;
     this.campaignCheckpointTarget = null;
@@ -548,7 +535,7 @@ export class BreakfinityGame {
       this.missedBallPenaltyApplied = false;
       if (!this.runStarted) {
         this.progress = { ...this.progress, runCount: this.progress.runCount + 1 };
-        this.currentRunNumber = this.progress.campaignRunsCompleted + 1;
+        this.currentRunNumber = this.progress.stageRunsCompleted + 1;
         this.persist(this.progress);
       }
       this.addRunBalls();
@@ -1075,6 +1062,7 @@ function mount() {
   const stageProgressLabel = document.querySelector("#stage-progress-label");
   const stageProgressValue = document.querySelector("#stage-progress-value");
   const targetAchievedNotice = document.querySelector("#target-achieved");
+  const resetCampaignDialog = document.querySelector("#reset-campaign-dialog");
   const legacyReward = document.querySelector("#legacy-reward");
   const legacyChoices = document.querySelector("#legacy-choices");
   const evolutionDiagnostics = document.querySelector("#evolution-diagnostics");
@@ -1106,8 +1094,8 @@ function mount() {
 
   function skillState(node) {
     if (node.comingSoon) return "coming-soon";
-    if (game.progress.purchasedNodeIds.includes(node.id)) return "purchased";
-    const owned = new Set(game.progress.purchasedNodeIds);
+    if (activeNodeIds(game.progress).includes(node.id)) return "purchased";
+    const owned = new Set(activeNodeIds(game.progress));
     return node.prerequisites.every(id => owned.has(id)) ? "available" : "locked";
   }
 
@@ -1342,13 +1330,15 @@ function mount() {
   }
 
   function refreshSkillDiagnostics() {
-    const expectedIds = purchasedNodeIdsForLevels(game.progress.levels);
-    const ownershipMatches = expectedIds.length === game.progress.purchasedNodeIds.length &&
-      expectedIds.every(id => game.progress.purchasedNodeIds.includes(id));
+    const allNodeIds = new Set(SKILL_BRANCHES
+      .flatMap(branch => buildSkillBranch(branch.id))
+      .map(node => node.id));
+    const ownershipMatches = game.progress.purchasedNodeIds.every(id => allNodeIds.has(id)) &&
+      new Set(game.progress.purchasedNodeIds).size === game.progress.purchasedNodeIds.length;
     const migration = `Migration: ${ownershipMatches ? "VALID" : "RECONCILIATION REQUIRED"}`;
     skillDiagnostics.textContent = [migration, ...SKILL_BRANCHES.map(branch => {
       const nodes = branchNodes(branch.id);
-      const owned = nodes.filter(node => game.progress.purchasedNodeIds.includes(node.id));
+      const owned = nodes.filter(node => activeNodeIds(game.progress).includes(node.id));
       const available = nodes.filter(node => skillState(node) === "available");
       return [
         `${branch.name} levels: ${JSON.stringify(game.progress.levels[branch.id])}`,
@@ -1441,9 +1431,13 @@ Brick health report:
       `  Runs completed in stage: ${game.progress.stageRunsCompleted}`,
       `  Completed run scores: ${game.progress.stageRunScores.map(formatWholeNumber).join(", ") || "none"}`,
       `  Stage score: ${formatWholeNumber(game.progress.stageScore)}`,
+      `  Campaign score: ${formatWholeNumber(game.progress.campaignScore)}`,
       `  Stage target: ${formatWholeNumber(game.progress.stageTarget)}`,
       `  Legacy reward eligible: ${game.progress.legacyRewardEligible}`,
       `  Legacy rewards claimed: ${game.progress.legacyRewardsClaimed}`,
+      `  Normal purchased nodes: ${game.progress.purchasedNodeIds.join(", ") || "none"}`,
+      `  Permanent Legacy nodes: ${game.progress.permanentNodeIds.join(", ") || "none"}`,
+      `  Active combined nodes: ${activeNodeIds(game.progress).join(", ") || "none"}`,
       "  Current spawn probabilities:",
       ...campaignSpawnProbabilities(
         game.progress.unlockedBrickTiers,
@@ -1600,13 +1594,19 @@ Brick health report:
   function showLegacyChoices() {
     const choices = game.progress.pendingLegacyChoices;
     legacyReward.hidden = choices.length === 0;
+    const nodes = new Map(["power", "endurance", "fortune", "abundance"]
+      .flatMap(branch => buildSkillBranch(branch))
+      .map(node => [node.id, node]));
     legacyChoices.replaceChildren(...choices.map(id => {
-      const definition = LEGACY_UPGRADES[id];
+      const node = nodes.get(id);
+      if (!node) return document.createElement("span");
+      const branch = skillBranch(node.branch);
       const button = document.createElement("button");
       button.type = "button";
       button.className = "legacy-choice";
       button.dataset.legacyId = id;
-      button.innerHTML = `<strong>${definition.name}</strong><span>${definition.description}</span><small>LEVEL ${game.progress.legacyUpgrades[id]} / ${LEGACY_MAX_LEVELS[id]}</small>`;
+      button.style.setProperty("--branch-color", branch.color);
+      button.innerHTML = `<strong>${node.name}</strong><span>${node.effect}</span><small>PERMANENT ${branch.name}</small>`;
       button.addEventListener("click", () => startCampaignFromReward(id));
       return button;
     }));
@@ -1633,6 +1633,19 @@ Brick health report:
     controls.classList.remove("target-achieved");
     refreshStageProgress();
     nextRun.blur();
+    return true;
+  }
+
+  function abandonCurrentCampaign() {
+    const updated = abandonCampaign(game.progress);
+    if (!persistProgress(updated)) return false;
+    game.progress = updated;
+    game.reset();
+    shownState = "";
+    previousTime = null;
+    keys.clear();
+    legacyReward.hidden = true;
+    refreshStageProgress();
     return true;
   }
 
@@ -1705,7 +1718,15 @@ Brick health report:
     resetGame();
   });
   document.querySelector("#new-game").addEventListener("click", () => {
-    if (!window.confirm("Abandon this campaign and start a fresh one? Cash upgrades and campaign progress reset; Legacy, lifetime score and brick unlocks are kept.")) return;
+    resetCampaignDialog.hidden = false;
+    document.querySelector("#cancel-reset-campaign").focus();
+  });
+  document.querySelector("#cancel-reset-campaign").addEventListener("click", () => {
+    resetCampaignDialog.hidden = true;
+    document.querySelector("#new-game").focus();
+  });
+  document.querySelector("#confirm-reset-campaign").addEventListener("click", () => {
+    resetCampaignDialog.hidden = true;
     if (!abandonCurrentCampaign()) return;
     resetGame();
   });
@@ -1814,7 +1835,7 @@ Brick health report:
       if (complete) {
         if (game.campaignCheckpoint === "campaign-complete") {
           const campaignBadge = document.createElement("small");
-          campaignBadge.textContent = "CAMPAIGN COMPLETE";
+          campaignBadge.textContent = "CAMPAIGN COMPLETE · GAME OVER";
           title.append(campaignBadge);
         }
         renderTreeEvolution();

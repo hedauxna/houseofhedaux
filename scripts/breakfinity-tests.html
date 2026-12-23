@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Breakfinity Phase 5A tests</title></head>
+<head><meta charset="utf-8"><title>Breakfinity Phase 5A.2 tests</title></head>
 <body>
-  <h1>Breakfinity Phase 5A regression tests</h1>
+  <h1>Breakfinity Phase 5A.2 regression tests</h1>
   <pre id="results">Running...</pre>
   <iframe id="game" title="Breakfinity test game" style="width:390px;height:760px;border:0"></iframe>
   <script>
@@ -335,11 +335,11 @@
             key.endsWith(".phase4-backup") ? null : JSON.stringify(legacy),
           setItem: (key, value) => persisted.set(key, value)
         });
-        assert(migrated.version === 3 && migrated.currencyUnits === 40 &&
+        assert(migrated.version === 4 && migrated.currencyUnits === 40 &&
           migrated.runCount === 3 && migrated.totalScore === 1234 &&
           migrated.bestRunScore === 500 && migrated.purchasedNodeIds.includes("power-power-ups-1") &&
           migrated.stage === 1 && migrated.campaignRunsCompleted === 0 &&
-          migrated.legacyUpgrades.power === 0,
+          migrated.permanentNodeIds.length === 0,
           "Migration preserves core progress and purchased abilities.");
         assert(persisted.size === 2 &&
           persisted.has("breakfinity.progress.v1.phase4-backup") &&
@@ -359,6 +359,7 @@
           "Legacy saves floor fractional encoded cash before use.");
         const phase5aLegacySave = {
           ...newProgress(),
+          version: 3,
           stageTarget: 100000,
           campaignRunsCompleted: 2,
           stageRunsCompleted: 2,
@@ -377,6 +378,29 @@
           migratedPhase5a.stageRunScores.length === 2 &&
           migratedPhase5a.stageRunScores.reduce((sum, score) => sum + score, 0) === 550,
           "Phase 5A saves migrate to the lower target and recover Stage Score history shape.");
+        const customLegacyV3 = {
+          ...phase5aLegacySave,
+          legacyUpgrades: { power: 2, endurance: 1, fortune: 1, abundance: 1 },
+          stageRunScores: [200, 350],
+          campaignRunScores: [200, 350],
+          stageScore: 999,
+          campaignScore: 999,
+          legacyRewardEligible: false,
+          legacyRewardClaimed: false,
+          legacyRewardsClaimed: 0,
+          pendingLegacyChoices: []
+        };
+        const migratedCustomLegacy = loadProgress({
+          getItem: () => JSON.stringify(customLegacyV3)
+        });
+        assert(migratedCustomLegacy.permanentNodeIds.includes("power-damage-2") &&
+          migratedCustomLegacy.permanentNodeIds.includes("endurance-duration-1") &&
+          migratedCustomLegacy.permanentNodeIds.includes("fortune-score-1") &&
+          migratedCustomLegacy.permanentNodeIds.includes("abundance-starting-bricks-1") &&
+          migratedCustomLegacy.legacyUpgrades === undefined &&
+          migratedCustomLegacy.stageScore === 550 &&
+          migratedCustomLegacy.campaignScore === 550,
+          "Custom Legacy stats migrate once into permanent nodes and stage scores reconcile from run history.");
         const tierFiveSave = newProgress();
         tierFiveSave.purchasedNodeIds.push(...[1, 2, 3, 4, 5].map(level => `power-damage-${level}`));
         tierFiveSave.levels = skills.purchasedPathLevels(tierFiveSave.purchasedNodeIds);
@@ -441,7 +465,8 @@
         }, 0);
         assert(stageOneFailure.campaignComplete &&
           stageOneFailure.legacyRewardEligible &&
-          stageOneFailure.pendingLegacyChoices.length === 3,
+          stageOneFailure.pendingLegacyChoices.length === 3 &&
+          stageOneFailure.pendingLegacyChoices.every(id => /-1$/.test(id)),
           "Stage 1 failure is eligible for exactly three Legacy choices.");
         const preCampaignReset = {
           ...failedCampaign,
@@ -454,12 +479,22 @@
           legacyReset.purchasedNodeIds.length === 0 &&
           legacyReset.levels.power.damage === 0 &&
           legacyReset.campaignNumber === 2 &&
-          legacyReset.legacyUpgrades[failedCampaign.pendingLegacyChoices[0]] === 1,
+          legacyReset.permanentNodeIds.includes(failedCampaign.pendingLegacyChoices[0]),
           "A new campaign resets cash upgrades while preserving the selected Legacy upgrade.");
-        assert(legacyReset.legacyRewardClaimed &&
+        const stageTwoCandidates = campaign.eligibleLegacyNodes(
+          ["power-damage-1"], 2, () => 0
+        ).map(id => skills.buildSkillBranch(id.split("-")[0]).find(node => node.id === id));
+        assert(stageTwoCandidates.length === 3 &&
+          stageTwoCandidates.every(node =>
+            node.level <= 2 && node.prerequisites.every(id =>
+              ["power-damage-1"].includes(id) || node.level === 1
+            )
+          ),
+          "Stage 2 Legacy choices include eligible Tier II and lower-tier fallback nodes only.");
+        assert(!legacyReset.legacyRewardClaimed &&
           legacyReset.legacyRewardsClaimed === 1 &&
           legacyReset.pendingLegacyChoices.length === 0,
-          "Selecting a Legacy marks the campaign reward as claimed once.");
+          "Selecting a Legacy increments the lifetime claim count and starts an unclaimed campaign.");
         const idempotentProgress = newProgress();
         const idempotentGame = new BreakfinityGame(idempotentProgress);
         idempotentGame.damage = 500;
@@ -476,13 +511,18 @@
           "Abandoning a campaign grants no Legacy reward.");
         const poweredLegacy = {
           ...newProgress(),
-          legacyUpgrades: { ...newProgress().legacyUpgrades, power: 2, endurance: 1, fortune: 2, abundance: 3 }
+          permanentNodeIds: [
+            "power-damage-1", "power-damage-2",
+            "endurance-duration-1",
+            "fortune-score-1", "fortune-score-2",
+            "abundance-starting-bricks-1", "abundance-starting-bricks-2", "abundance-starting-bricks-3"
+          ]
         };
-        assert(skills.ballDamage(poweredLegacy) === 4 &&
-          skills.runDuration(poweredLegacy) === 65 &&
-          skills.permanentScoreMultiplier(poweredLegacy) === 1.1 &&
-          skills.startingBrickCount(poweredLegacy) === 9,
-          "Legacy effects persistently apply to starting damage, duration, score and bricks.");
+        assert(skills.ballDamage(poweredLegacy) === 8 &&
+          skills.runDuration(poweredLegacy) === 70 &&
+          skills.permanentScoreMultiplier(poweredLegacy) === 2 &&
+          skills.startingBrickCount(poweredLegacy) === 12,
+          "Permanent Legacy node ownership applies the existing upgrade effects once.");
         const freshAllUnlocks = bricks.campaignSpawnProbabilities(
           bricks.BRICK_TIERS.map(tier => tier.id), 1, 2
         );
@@ -644,11 +684,55 @@
         const selectedLegacy = document.querySelector(".legacy-choice").dataset.legacyId;
         document.querySelector(`[data-legacy-id="${selectedLegacy}"]`).click();
         const savedLegacy = JSON.parse(localStorage.getItem("breakfinity.test.v1"));
-        assert(savedLegacy.legacyUpgrades[selectedLegacy] === 1 &&
+        assert(savedLegacy.permanentNodeIds.includes(selectedLegacy) &&
           savedLegacy.purchasedNodeIds.length === 0 &&
-          savedLegacy.legacyRewardClaimed &&
+          !savedLegacy.legacyRewardClaimed &&
           savedLegacy.legacyRewardsClaimed === 1,
-          "Choosing a Legacy persists it and starts a fresh cash-upgrade campaign.");
+          "Choosing a Legacy persists its node and starts a fresh cash-upgrade campaign.");
+        document.querySelector("#open-upgrades").click();
+        const selectedLegacyBranch = selectedLegacy.split("-")[0].toUpperCase();
+        [...document.querySelectorAll(".skill-tab")]
+          .find(button => button.textContent === selectedLegacyBranch).click();
+        assert(document.querySelector(`[data-skill-id="${selectedLegacy}"]`).classList.contains("purchased"),
+          "A permanent Legacy node appears purchased in the normal Upgrade screen.");
+        const selectedNodeTier = Number(selectedLegacy.split("-").at(-1));
+        if (selectedNodeTier < 5) {
+          const nextPermanentId = selectedLegacy.replace(/-\d+$/, value => `-${Number(value.slice(1)) + 1}`);
+          assert(document.querySelector(`[data-skill-id="${nextPermanentId}"]`),
+            "The next tier remains available for normal campaign purchase.");
+        }
+        document.querySelector("#close-upgrades").click();
+        document.querySelector("#new-game").click();
+        assert(!document.querySelector("#reset-campaign-dialog").hidden,
+          "RESET CAMPAIGN opens its confirmation dialog.");
+        document.querySelector("#cancel-reset-campaign").click();
+        assert(document.querySelector("#reset-campaign-dialog").hidden,
+          "Cancelling reset leaves the campaign untouched.");
+        const resetNormalNode = ["power-damage-1", "power-critical-1",
+          "fortune-currency-1", "abundance-production-1"]
+          .find(id => !savedLegacy.permanentNodeIds.includes(id));
+        const lifetimeBeforeReset = savedLegacy.totalScore;
+        visibleGame.progress = {
+          ...visibleGame.progress,
+          currencyUnits: 400,
+          stage: 3,
+          stageScore: 999,
+          stageRunsCompleted: 2,
+          purchasedNodeIds: [resetNormalNode],
+          levels: skills.purchasedPathLevels([resetNormalNode])
+        };
+        document.querySelector("#new-game").click();
+        document.querySelector("#confirm-reset-campaign").click();
+        const savedReset = JSON.parse(localStorage.getItem("breakfinity.test.v1"));
+        assert(savedReset.stage === 1 &&
+          savedReset.stageRunsCompleted === 0 &&
+          savedReset.stageScore === 0 &&
+          savedReset.currencyUnits === 0 &&
+          savedReset.purchasedNodeIds.length === 0 &&
+          savedReset.permanentNodeIds.includes(selectedLegacy) &&
+          savedReset.totalScore === lifetimeBeforeReset &&
+          savedReset.legacyRewardsClaimed === savedLegacy.legacyRewardsClaimed,
+          "RESET CAMPAIGN clears campaign state without awarding Legacy or removing lifetime progression.");
         const duplicateClaimProgress = loadProgress({
           getItem: () => JSON.stringify({
             ...savedLegacy,
@@ -707,7 +791,7 @@
           document.querySelector("#tree-current-label").textContent === "BLUE UNLOCKED" &&
           document.querySelector("#tree-next-label").textContent === "NEXT: PURPLE",
           "Run Complete shows the correct current, next and milestone-relative progress.");
-        results.textContent = "PASS: all Breakfinity Phase 5A checks completed.";
+        results.textContent = "PASS: all Breakfinity Phase 5A.2 checks completed.";
       } catch (error) {
         results.textContent = `FAIL: ${error.message}\n${error.stack || ""}`;
         console.error(error);

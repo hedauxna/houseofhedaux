@@ -18,7 +18,7 @@
           <p class="subtitle">An Incremental Brick-Breaking Roguelite</p>
         </div>
         <div class="header-actions">
-          <button class="new-game-button" id="new-game" type="button">NEW<br>GAME</button>
+          <button class="new-game-button" id="new-game" type="button">RESET<br>CAMPAIGN</button>
           <details class="developer-menu" hidden>
             <summary>DEV</summary>
             <div class="developer-actions">
@@ -53,7 +53,7 @@
         <div id="run-summary" hidden>
           <dl>
             <div><dt>Run Score</dt><dd id="summary-score">0</dd></div>
-            <div class="stage-checkpoint-row"><dt id="summary-stage-label">Stage 1 · Run 1/5</dt><dd id="summary-stage-score">0 / 100,000</dd></div>
+            <div class="stage-checkpoint-row"><dt id="summary-stage-label">Stage 1 · Run 1/5</dt><dd id="summary-stage-score">0 / 2,500</dd></div>
             <div><dt>Total Score</dt><dd class="total-score-transfer"><span id="total-score-previous">0</span><span aria-hidden="true">+</span><em id="total-score-run">0</em><span aria-hidden="true">=</span><strong id="total-score-value">0</strong></dd></div>
             <div><dt>Total Damage Dealt</dt><dd id="summary-damage">0</dd></div>
             <div><dt>Bricks Destroyed</dt><dd id="summary-bricks">0</dd></div>
@@ -126,12 +126,22 @@
           </div>
         </div>
       </section>
+      <section id="reset-campaign-dialog" class="reset-campaign-dialog" role="dialog" aria-modal="true" aria-labelledby="reset-campaign-title" hidden>
+        <div class="reset-campaign-card">
+          <h2 id="reset-campaign-title">RESET CURRENT CAMPAIGN?</h2>
+          <p>Your campaign cash, normal purchases, stage and run progress will reset. Permanent Legacy upgrades and lifetime progression will be preserved.</p>
+          <div class="reset-campaign-actions">
+            <button id="confirm-reset-campaign" type="button">RESET CAMPAIGN</button>
+            <button id="cancel-reset-campaign" type="button">CANCEL</button>
+          </div>
+        </div>
+      </section>
     </section>
     <div class="control-zone" id="controls" aria-label="Paddle controls: use arrow keys or A and D on desktop, or swipe and tap on mobile">
       <span id="stage-progress-fill" class="stage-progress-fill" aria-hidden="true"></span>
       <div class="stage-progress-copy">
         <span id="stage-progress-label">STAGE 1 · RUN 1/5</span>
-        <strong id="stage-progress-value">0 / 100,000</strong>
+        <strong id="stage-progress-value">0 / 2,500</strong>
       </div>
       <span class="control-mark" aria-hidden="true">‹ <i></i> ›</span>
       <span class="desktop-control-copy">← / → OR A / D TO MOVE</span>

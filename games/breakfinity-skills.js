@@ -195,50 +195,54 @@ export function purchasedPathLevels(purchasedNodeIds) {
   ]));
 }
 
+export function activeNodeIds(progress) {
+  return [...new Set([
+    ...(progress.permanentNodeIds || []),
+    ...(progress.purchasedNodeIds || [])
+  ])];
+}
+
 export function totalEffect(values, level, fallback) {
   return level ? values[Math.min(level, values.length) - 1] : fallback;
 }
 
 export function ballDamage(progress) {
-  const upgraded = totalEffect(DAMAGE_VALUES, purchasedPathLevel(progress.purchasedNodeIds, "power", "damage"), 2);
-  return Math.max(upgraded, 2 + (progress.legacyEffects?.damageBonus || 0)) +
-    (progress.legacyUpgrades?.power || 0);
+  const upgraded = totalEffect(DAMAGE_VALUES, purchasedPathLevel(activeNodeIds(progress), "power", "damage"), 2);
+  return Math.max(upgraded, 2 + (progress.legacyEffects?.damageBonus || 0));
 }
 
 export function runDuration(progress) {
-  const upgraded = totalEffect(RUN_DURATIONS, purchasedPathLevel(progress.purchasedNodeIds, "endurance", "duration"), 60);
-  return Math.min(120, Math.max(upgraded, progress.legacyEffects?.runDuration || 60) +
-    (progress.legacyUpgrades?.endurance || 0) * 5);
+  const upgraded = totalEffect(RUN_DURATIONS, purchasedPathLevel(activeNodeIds(progress), "endurance", "duration"), 60);
+  return Math.min(120, Math.max(upgraded, progress.legacyEffects?.runDuration || 60));
 }
 
 export function ballSpeedMultiplier(progress) {
-  const upgraded = totalEffect(BALL_SPEED_MULTIPLIERS, purchasedPathLevel(progress.purchasedNodeIds, "endurance", "speed"), 1);
+  const upgraded = totalEffect(BALL_SPEED_MULTIPLIERS, purchasedPathLevel(activeNodeIds(progress), "endurance", "speed"), 1);
   return Math.max(upgraded, progress.legacyEffects?.ballSpeedMultiplier || 1);
 }
 
 export function multiballCount(progress) {
-  const upgraded = totalEffect(MULTIBALL_COUNTS, purchasedPathLevel(progress.purchasedNodeIds, "endurance", "multiball"), 1);
+  const upgraded = totalEffect(MULTIBALL_COUNTS, purchasedPathLevel(activeNodeIds(progress), "endurance", "multiball"), 1);
   return Math.max(upgraded, progress.legacyEffects?.multiballCount || 1);
 }
 
 export function powerUpDurationMultiplier(progress) {
-  const upgraded = totalEffect(POWER_UP_DURATION_MULTIPLIERS, purchasedPathLevel(progress.purchasedNodeIds, "endurance", "power-up-duration"), 1);
+  const upgraded = totalEffect(POWER_UP_DURATION_MULTIPLIERS, purchasedPathLevel(activeNodeIds(progress), "endurance", "power-up-duration"), 1);
   return Math.max(upgraded, progress.legacyEffects?.powerUpDurationMultiplier || 1);
 }
 
 export function currencyMultiplier(progress) {
-  const upgraded = totalEffect(FORTUNE_MULTIPLIERS, purchasedPathLevel(progress.purchasedNodeIds, "fortune", "currency"), 1);
+  const upgraded = totalEffect(FORTUNE_MULTIPLIERS, purchasedPathLevel(activeNodeIds(progress), "fortune", "currency"), 1);
   return Math.max(upgraded, progress.legacyEffects?.currencyMultiplier || 1);
 }
 
 export function permanentScoreMultiplier(progress) {
-  const upgraded = totalEffect(FORTUNE_MULTIPLIERS, purchasedPathLevel(progress.purchasedNodeIds, "fortune", "score"), 1);
-  return Math.max(upgraded, progress.legacyEffects?.scoreMultiplier || 1) *
-    (1 + (progress.legacyUpgrades?.fortune || 0) * 0.05);
+  const upgraded = totalEffect(FORTUNE_MULTIPLIERS, purchasedPathLevel(activeNodeIds(progress), "fortune", "score"), 1);
+  return Math.max(upgraded, progress.legacyEffects?.scoreMultiplier || 1);
 }
 
 export function ricochetScoreMultiplier(progress, combo = 1) {
-  const upgraded = totalEffect(FORTUNE_MULTIPLIERS, purchasedPathLevel(progress.purchasedNodeIds, "fortune", "ricochet-score"), 1);
+  const upgraded = totalEffect(FORTUNE_MULTIPLIERS, purchasedPathLevel(activeNodeIds(progress), "fortune", "ricochet-score"), 1);
   const legacyLevel = progress.legacyEffects?.comboFortuneLevel || 0;
   const legacy = !legacyLevel || combo <= 1 ? 1
     : legacyLevel === 1 ? Math.min(4, 1 + (combo - 1) * 0.5)
@@ -248,53 +252,52 @@ export function ricochetScoreMultiplier(progress, combo = 1) {
 }
 
 export function powerUpScoreMultiplier(progress) {
-  const upgraded = totalEffect(FORTUNE_MULTIPLIERS, purchasedPathLevel(progress.purchasedNodeIds, "fortune", "power-up-score"), 1);
+  const upgraded = totalEffect(FORTUNE_MULTIPLIERS, purchasedPathLevel(activeNodeIds(progress), "fortune", "power-up-score"), 1);
   return Math.max(upgraded, progress.legacyEffects?.powerUpScoreMultiplier || 1);
 }
 
 export function criticalChance(progress) {
-  const level = purchasedPathLevel(progress.purchasedNodeIds, "power", "critical");
+  const level = purchasedPathLevel(activeNodeIds(progress), "power", "critical");
   const upgraded = level >= 5 ? 0.2 : level >= 3 ? 0.15 : level >= 1 ? 0.1 : 0.05;
   return Math.max(upgraded, progress.legacyEffects?.criticalChance ?? 0.05);
 }
 
 export function criticalDamageMultiplier(progress) {
-  const level = purchasedPathLevel(progress.purchasedNodeIds, "power", "critical");
+  const level = purchasedPathLevel(activeNodeIds(progress), "power", "critical");
   const upgraded = level >= 4 ? 3 : level >= 2 ? 2.5 : 2;
   return Math.max(upgraded, progress.legacyEffects?.criticalDamageMultiplier || 2);
 }
 
 export function ricochetFactor(progress) {
-  return totalEffect(RICOCHET_FACTORS, purchasedPathLevel(progress.purchasedNodeIds, "power", "ricochet"), 1);
+  return totalEffect(RICOCHET_FACTORS, purchasedPathLevel(activeNodeIds(progress), "power", "ricochet"), 1);
 }
 
 export function brickProductionInterval(progress) {
-  return totalEffect(PRODUCTION_INTERVALS, purchasedPathLevel(progress.purchasedNodeIds, "abundance", "production"), null);
+  return totalEffect(PRODUCTION_INTERVALS, purchasedPathLevel(activeNodeIds(progress), "abundance", "production"), null);
 }
 
 export function startingBrickCount(progress) {
-  const upgraded = totalEffect(STARTING_BRICK_COUNTS, purchasedPathLevel(progress.purchasedNodeIds, "abundance", "starting-bricks"), 6);
-  return Math.max(upgraded, 6 + (progress.legacyEffects?.additionalStartingBricks || 0)) +
-    (progress.legacyUpgrades?.abundance || 0);
+  const upgraded = totalEffect(STARTING_BRICK_COUNTS, purchasedPathLevel(activeNodeIds(progress), "abundance", "starting-bricks"), 6);
+  return Math.max(upgraded, 6 + (progress.legacyEffects?.additionalStartingBricks || 0));
 }
 
 export function expandedArenaRows(progress) {
-  const upgraded = totalEffect(ARENA_ROWS, purchasedPathLevel(progress.purchasedNodeIds, "abundance", "expanded-arena"), 5);
+  const upgraded = totalEffect(ARENA_ROWS, purchasedPathLevel(activeNodeIds(progress), "abundance", "expanded-arena"), 5);
   return Math.min(10, Math.max(upgraded, progress.legacyEffects?.arenaRows || 5));
 }
 
 export function brickMultiplicationChance(progress) {
-  const upgraded = totalEffect(MULTIPLICATION_CHANCES, purchasedPathLevel(progress.purchasedNodeIds, "abundance", "multiplication"), 0);
+  const upgraded = totalEffect(MULTIPLICATION_CHANCES, purchasedPathLevel(activeNodeIds(progress), "abundance", "multiplication"), 0);
   return Math.max(upgraded, progress.legacyEffects?.multiplicationChance || 0);
 }
 
 export function hasAbility(progress, abilityId) {
   const index = ELEMENTAL_ABILITIES.findIndex(ability => ability.id === abilityId);
-  return index >= 0 && purchasedPathLevel(progress.purchasedNodeIds, "power", "power-ups") > index;
+  return index >= 0 && purchasedPathLevel(activeNodeIds(progress), "power", "power-ups") > index;
 }
 
 export function elementalEffectiveness(progress) {
-  return purchasedPathLevel(progress.purchasedNodeIds, "power", "power-ups") >= 5 ? 1.5 : 1;
+  return purchasedPathLevel(activeNodeIds(progress), "power", "power-ups") >= 5 ? 1.5 : 1;
 }
 
 export function skillBranch(branchId) {

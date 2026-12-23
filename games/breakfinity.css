@@ -84,6 +84,12 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-
 .game-shell.upgrades-active .arena { touch-action: pan-y; }
 .ability-status { position: absolute; z-index: 2; top: 6px; left: 50%; display: flex; align-items: center; gap: 5px; transform: translateX(-50%); padding: 4px 8px; border: 1px solid var(--ability-color); border-radius: 999px; background: #07182de8; color: #dcecf5; font-size: 8px; box-shadow: 0 0 12px color-mix(in srgb, var(--ability-color), transparent 55%); pointer-events: none; }
 .ability-status strong { color: var(--ability-color); letter-spacing: .08em; }
+.reset-campaign-dialog { position: absolute; z-index: 7; inset: 0; display: grid; place-items: center; padding: 14px; background: #030a14bf; }
+.reset-campaign-card { width: min(100%, 310px); padding: 16px; border: 1px solid #a17f3e; border-radius: 11px; background: #0b1d30; box-shadow: 0 12px 35px #000b; text-align: center; }
+.reset-campaign-card h2 { margin: 0 0 8px; color: #f7dd9f; font-size: 14px; letter-spacing: .08em; }
+.reset-campaign-card p { margin: 0; color: #a6bdd1; font-size: 10px; line-height: 1.45; }
+.reset-campaign-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 14px; }
+.reset-campaign-actions button { padding: 8px; border: 1px solid #ad8c4c; border-radius: 6px; background: #342d21; color: #f8df9f; cursor: pointer; font-family: inherit; font-size: 9px; font-weight: 700; letter-spacing: .05em; }
 .ability-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ability-color); box-shadow: 0 0 7px var(--ability-color); }
 .ability-activation-notice { position: absolute; z-index: 3; top: 39%; left: 50%; transform: translate(-50%, -50%); padding: 7px 12px; border: 1px solid var(--ability-color); border-radius: 999px; background: #07182df2; color: var(--ability-color); box-shadow: 0 0 16px color-mix(in srgb, var(--ability-color), transparent 45%); font-size: 9px; font-weight: 800; letter-spacing: .08em; pointer-events: none; animation: ability-activate 1.25s ease both; }
 .missed-ball-notice { position: absolute; z-index: 4; top: 70%; left: 50%; transform: translate(-50%, -50%); min-width: 140px; padding: 8px 12px; border: 1px solid #ff6b68; border-radius: 8px; background: #331417ec; box-shadow: 0 0 18px #d9383866; color: #ffb0a8; pointer-events: none; text-align: center; animation: missed-ball 1.2s ease both; }
@@ -244,7 +250,7 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-
 .legacy-reward > p { margin: 0 0 7px; color: #f7dd9f; font-size: 9px; font-weight: 800; letter-spacing: .08em; }
 .legacy-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
 #run-summary .legacy-choice { min-width: 0; min-height: 58px; padding: 6px 4px; display: flex; flex-direction: column; gap: 3px; border-color: #725e2d; background: #171f2b; }
-.legacy-choice strong { color: #f7dd9f; font-size: 8px; }
+.legacy-choice strong { color: var(--branch-color); font-size: 8px; }
 .legacy-choice span { color: #a6bdd1; font-size: 7px; line-height: 1.2; }
 .legacy-choice small { color: #7fcba3; font-size: 6px; }
 .control-mark { color: #66cafa; font-size: 23px; line-height: .8; }
