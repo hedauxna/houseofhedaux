@@ -226,17 +226,8 @@ export function migrateProgressV2(progress) {
 
 export function migrateProgressV3(progress) {
   const validated = validateProgressV3(progress);
-  const permanentNodeIds = [];
-  const migrationPaths = {
-    power: "power-damage",
-    endurance: "endurance-duration",
-    fortune: "fortune-score",
-    abundance: "abundance-starting-bricks"
-  };
-  for (const [legacyId, path] of Object.entries(migrationPaths)) {
-    const level = Math.min(5, validated.legacyUpgrades?.[legacyId] || 0);
-    for (let index = 1; index <= level; index++) permanentNodeIds.push(`${path}-${index}`);
-  }
+  const permanentNodeIds = Array.isArray(validated.permanentNodeIds)
+    ? [...validated.permanentNodeIds] : [];
   return validateProgressV4({
     ...validated,
     version: 4,
@@ -245,7 +236,11 @@ export function migrateProgressV3(progress) {
       ? eligibleLegacyNodes(permanentNodeIds, validated.stage)
       : [],
     legacyRewardEligible: validated.campaignComplete && !validated.legacyRewardClaimed,
-    legacyRewardClaimed: validated.legacyRewardClaimed
+    legacyRewardClaimed: validated.legacyRewardClaimed,
+    legacyEffects: {
+      ...validated.legacyEffects,
+      runDuration: 60
+    }
   });
 }
 

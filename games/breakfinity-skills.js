@@ -213,7 +213,8 @@ export function ballDamage(progress) {
 
 export function runDuration(progress) {
   const upgraded = totalEffect(RUN_DURATIONS, purchasedPathLevel(activeNodeIds(progress), "endurance", "duration"), 60);
-  return Math.min(120, Math.max(upgraded, progress.legacyEffects?.runDuration || 60));
+  const compatibilityDuration = progress.legacyEffects?.runDuration || 60;
+  return Math.min(120, Math.max(upgraded, compatibilityDuration));
 }
 
 export function ballSpeedMultiplier(progress) {

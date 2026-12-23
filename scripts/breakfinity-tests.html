@@ -393,14 +393,12 @@
         const migratedCustomLegacy = loadProgress({
           getItem: () => JSON.stringify(customLegacyV3)
         });
-        assert(migratedCustomLegacy.permanentNodeIds.includes("power-damage-2") &&
-          migratedCustomLegacy.permanentNodeIds.includes("endurance-duration-1") &&
-          migratedCustomLegacy.permanentNodeIds.includes("fortune-score-1") &&
-          migratedCustomLegacy.permanentNodeIds.includes("abundance-starting-bricks-1") &&
+        assert(migratedCustomLegacy.permanentNodeIds.length === 0 &&
           migratedCustomLegacy.legacyUpgrades === undefined &&
+          migratedCustomLegacy.legacyEffects.runDuration === 60 &&
           migratedCustomLegacy.stageScore === 550 &&
           migratedCustomLegacy.campaignScore === 550,
-          "Custom Legacy stats migrate once into permanent nodes and stage scores reconcile from run history.");
+          "Obsolete custom Legacy stats are removed while stage scores reconcile from run history.");
         const tierFiveSave = newProgress();
         tierFiveSave.purchasedNodeIds.push(...[1, 2, 3, 4, 5].map(level => `power-damage-${level}`));
         tierFiveSave.levels = skills.purchasedPathLevels(tierFiveSave.purchasedNodeIds);
@@ -523,6 +521,30 @@
           skills.permanentScoreMultiplier(poweredLegacy) === 2 &&
           skills.startingBrickCount(poweredLegacy) === 12,
           "Permanent Legacy node ownership applies the existing upgrade effects once.");
+        const freshAfterReset = progressModule.abandonCampaign({
+          ...newProgress(),
+          purchasedNodeIds: ["endurance-duration-2", "endurance-duration-1"],
+          levels: skills.purchasedPathLevels(["endurance-duration-2", "endurance-duration-1"]),
+          legacyEffects: { ...newProgress().legacyEffects, runDuration: 80 }
+        });
+        const freshGame = new BreakfinityGame(freshAfterReset);
+        assert(freshGame.runDuration === 60 && freshGame.timeRemaining === 60 &&
+          freshAfterReset.purchasedNodeIds.length === 0 &&
+          freshAfterReset.legacyEffects.runDuration === 60,
+          "Reset Campaign recalculates a no-upgrade run at exactly 60 seconds.");
+        const permanentEndurance = {
+          ...freshAfterReset,
+          permanentNodeIds: ["endurance-duration-1"]
+        };
+        const permanentEnduranceGame = new BreakfinityGame(permanentEndurance);
+        assert(permanentEnduranceGame.runDuration === 70,
+          "A valid permanent Endurance node applies exactly once after reset.");
+        const normalEnduranceTwo = {
+          ...freshAfterReset,
+          purchasedNodeIds: ["endurance-duration-1", "endurance-duration-2"]
+        };
+        assert(new BreakfinityGame(normalEnduranceTwo).runDuration === 80,
+          "Normal Endurance II totals 80 seconds without duplicate bonuses.");
         const freshAllUnlocks = bricks.campaignSpawnProbabilities(
           bricks.BRICK_TIERS.map(tier => tier.id), 1, 2
         );
