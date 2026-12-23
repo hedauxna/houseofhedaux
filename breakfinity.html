@@ -53,6 +53,7 @@
         <div id="run-summary" hidden>
           <dl>
             <div><dt>Run Score</dt><dd id="summary-score">0</dd></div>
+            <div class="stage-checkpoint-row"><dt id="summary-stage-label">Stage 1 · Run 1/5</dt><dd id="summary-stage-score">0 / 100,000</dd></div>
             <div><dt>Total Score</dt><dd class="total-score-transfer"><span id="total-score-previous">0</span><span aria-hidden="true">+</span><em id="total-score-run">0</em><span aria-hidden="true">=</span><strong id="total-score-value">0</strong></dd></div>
             <div><dt>Total Damage Dealt</dt><dd id="summary-damage">0</dd></div>
             <div><dt>Bricks Destroyed</dt><dd id="summary-bricks">0</dd></div>
@@ -76,6 +77,10 @@
             <button id="open-upgrades" type="button">UPGRADES</button>
             <button id="next-run" type="button">START NEXT RUN</button>
           </div>
+          <section id="legacy-reward" class="legacy-reward" aria-labelledby="legacy-reward-title" hidden>
+            <p id="legacy-reward-title">CHOOSE ONE LEGACY UPGRADE</p>
+            <div id="legacy-choices" class="legacy-choices"></div>
+          </section>
         </div>
         <div class="brick-unlock-notice" id="brick-unlock" role="status" aria-live="polite" hidden>
           <span class="unlock-swatch" id="unlock-swatch"></span>
@@ -123,9 +128,15 @@
       </section>
     </section>
     <div class="control-zone" id="controls" aria-label="Paddle controls: use arrow keys or A and D on desktop, or swipe and tap on mobile">
+      <span id="stage-progress-fill" class="stage-progress-fill" aria-hidden="true"></span>
+      <div class="stage-progress-copy">
+        <span id="stage-progress-label">STAGE 1 · RUN 1/5</span>
+        <strong id="stage-progress-value">0 / 100,000</strong>
+      </div>
       <span class="control-mark" aria-hidden="true">‹ <i></i> ›</span>
       <span class="desktop-control-copy">← / → OR A / D TO MOVE</span>
       <span class="mobile-control-copy">SWIPE TO MOVE</span>
+      <strong id="target-achieved" class="target-achieved-notice" hidden>TARGET ACHIEVED!</strong>
     </div>
     <div id="storage-notice" class="storage-notice" role="alert" hidden>
       <span id="storage-message"></span>

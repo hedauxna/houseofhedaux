@@ -80,6 +80,12 @@ Breakfinity scopes zoom and scroll suppression to the active canvas and paddle c
 
 Losing the final active ball applies the centrally configured 10-second penalty once, clamps time at zero and parks one ball for relaunch. A Multiball loss is ignored while another ball remains. A penalty that reaches zero completes the run immediately; otherwise score, cash and run progression continue unchanged.
 
+### Phase 5A campaign and Legacy foundation
+
+Breakfinity now groups five campaign runs into a stage. Stage score is cumulative, live progress fills the existing control-zone bar, and the target changes to gold with a one-time celebration when reached. Stage targets are centralised in `games/breakfinity-campaign.js`; the initial table is 100,000 / 1,000,000 / 25,000,000 / 250,000,000 / 1,000,000,000 / 5,000,000,000 and later targets escalate 5x each stage. A fifth-run checkpoint advances on success or marks the campaign complete on failure. Stage 1 failure awards no Legacy choice, preventing repeated early farming; later failures offer three deterministic Legacy options.
+
+Version 3 saves persist campaign number, stage, completed runs, stage score and target, target-achieved state, campaign completion and Legacy levels. Existing saves migrate without resetting cash upgrades, score or brick unlocks and begin a fresh Stage 1 campaign. A new campaign resets normal cash and purchased cash upgrades while retaining lifetime score, personal best, brick evolution and Legacy levels. Legacy Power/Endurance/Fortune/Abundance add one base damage, five starting seconds, 5% score or one starting brick per level, with central maximum levels. Run Duration cash upgrades now total 70/80/90/105/120 seconds.
+
 ## Pit Wall
 
 Open `pit-wall.html` directly, or follow the Pit Wall link on the website. Pit Wall by House Of Hedaux can be installed on HTTPS (or localhost). On desktop, use the browser's install icon or menu; on Android, use **Install app** or **Add to Home screen**. On iPhone or iPad, open Pit Wall in Safari, then choose **Share → Add to Home Screen**. The installed shortcut opens Pit Wall in standalone mode; browser and operating-system controls determine the exact window appearance. Opening Pit Wall online first caches the game, circuit images and routes for later offline play. Updates are picked up when online; the browser may discard cached data under storage pressure. Existing installed shortcuts using the old app URL redirect to the standalone entry point.

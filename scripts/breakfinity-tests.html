@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Breakfinity Phase 4 tests</title></head>
+<head><meta charset="utf-8"><title>Breakfinity Phase 5A tests</title></head>
 <body>
-  <h1>Breakfinity Phase 4 regression tests</h1>
+  <h1>Breakfinity Phase 5A regression tests</h1>
   <pre id="results">Running...</pre>
   <iframe id="game" title="Breakfinity test game" style="width:390px;height:760px;border:0"></iframe>
   <script>
@@ -18,6 +18,7 @@
         const skills = await importInFrame(new URL("games/breakfinity-skills.js", base).href);
         const powers = await importInFrame(new URL("games/breakfinity-powers.js", base).href);
         const bricks = await importInFrame(new URL("games/breakfinity-bricks.js", base).href);
+        const campaign = await importInFrame(new URL("games/breakfinity-campaign.js", base).href);
         const { BreakfinityGame } = gameModule;
         const { cashRewardUnits, cashUnits, displayCash, loadProgress, newProgress, wholeCash } = progressModule;
         const branches = skills.SKILL_BRANCHES;
@@ -207,7 +208,7 @@
 
         const enduranceProgress = newProgress();
         enduranceProgress.purchasedNodeIds.push(
-          "endurance-duration-1", "endurance-duration-2", "endurance-duration-3", "endurance-duration-4",
+          "endurance-duration-1", "endurance-duration-2", "endurance-duration-3", "endurance-duration-4", "endurance-duration-5",
           "endurance-speed-1", "endurance-speed-2", "endurance-speed-3", "endurance-speed-4",
           "endurance-multiball-1", "endurance-multiball-2", "endurance-multiball-3", "endurance-multiball-4"
         );
@@ -260,6 +261,8 @@
         assert(skills.orderedSkillPaths("endurance").map(path => path[0].path).join(",") ===
           "duration,speed,power-up-duration,multiball",
           "Endurance visually orders Power-up Duration before Multiball without changing IDs.");
+        assert(skills.RUN_DURATIONS.join(",") === "70,80,90,105,120",
+          "Run Duration upgrade totals use the Phase 5A schedule.");
         const durationProgress = newProgress();
         for (const level of [1, 2, 3, 4]) {
           const progressAtLevel = { ...durationProgress, purchasedNodeIds:
@@ -330,11 +333,15 @@
             key.endsWith(".phase4-backup") ? null : JSON.stringify(legacy),
           setItem: (key, value) => persisted.set(key, value)
         });
-        assert(migrated.version === 2 && migrated.currencyUnits === 40 &&
+        assert(migrated.version === 3 && migrated.currencyUnits === 40 &&
           migrated.runCount === 3 && migrated.totalScore === 1234 &&
-          migrated.bestRunScore === 500 && migrated.purchasedNodeIds.includes("power-power-ups-1"),
+          migrated.bestRunScore === 500 && migrated.purchasedNodeIds.includes("power-power-ups-1") &&
+          migrated.stage === 1 && migrated.campaignRunsCompleted === 0 &&
+          migrated.legacyUpgrades.power === 0,
           "Migration preserves core progress and purchased abilities.");
-        assert(persisted.size === 1 && migrated.migrationReport.length > 0,
+        assert(persisted.size === 2 &&
+          persisted.has("breakfinity.progress.v1.phase4-backup") &&
+          migrated.migrationReport.length > 0,
           "Migration validates and backs up the original save with a developer report.");
         const fractionalVersionTwo = loadProgress({ getItem: () => JSON.stringify({
           ...newProgress(),
@@ -357,6 +364,70 @@
         assert(restoredTierFive.purchasedNodeIds.length === 5 &&
           restoredTierFive.levels.power.damage === 5,
           "Tier V save ownership restores without migration or reset.");
+        const campaignProgress = newProgress();
+        let campaignState = campaignProgress;
+        for (let run = 1; run <= 5; run++) {
+          campaignState = campaign.recordCampaignRun(campaignState, 20_000);
+          assert(run < 5 ? campaignState.stageRunsCompleted === run :
+            campaignState.stage === 2 && campaignState.stageRunsCompleted === 0,
+          "Five successful runs advance the campaign by one stage.");
+        }
+        assert(campaignState.stageTarget === campaign.stageTarget(2) &&
+          campaignState.stageScore === 0 && campaignState.checkpointOutcome === "stage-complete",
+          "Stage advancement stores the next target and resets stage score.");
+        const stageTargetGame = new BreakfinityGame({
+          ...newProgress(),
+          stageTarget: 100
+        });
+        stageTargetGame.damage = 100;
+        assert(stageTargetGame.checkStageTarget() === true &&
+          stageTargetGame.checkStageTarget() === false &&
+          stageTargetGame.pendingStageTargetAchieved,
+          "Target achievement triggers exactly once without stopping play.");
+        const failedCampaign = campaign.recordCampaignRun({
+          ...newProgress(),
+          stage: 2,
+          stageTarget: campaign.stageTarget(2),
+          stageRunsCompleted: 4,
+          stageScore: 10
+        }, 20);
+        assert(failedCampaign.campaignComplete &&
+          failedCampaign.checkpointOutcome === "campaign-complete" &&
+          failedCampaign.pendingLegacyChoices.length === 3,
+          "A missed fifth-run target completes Stage 2+ campaigns with three Legacy choices.");
+        const resumedFailure = new BreakfinityGame(failedCampaign);
+        assert(resumedFailure.state === "complete" &&
+          resumedFailure.campaignCheckpoint === "campaign-complete",
+          "Reloading a failed campaign restores the Legacy checkpoint instead of allowing another run.");
+        const stageOneFailure = campaign.recordCampaignRun({
+          ...newProgress(),
+          stageRunsCompleted: 4
+        }, 0);
+        assert(stageOneFailure.campaignComplete &&
+          stageOneFailure.pendingLegacyChoices.length === 0,
+          "Stage 1 failure cannot repeatedly farm Legacy rewards.");
+        const preCampaignReset = {
+          ...failedCampaign,
+          currencyUnits: 4000,
+          purchasedNodeIds: ["power-damage-1"],
+          levels: skills.purchasedPathLevels(["power-damage-1"])
+        };
+        const legacyReset = progressModule.startNewCampaign(preCampaignReset, failedCampaign.pendingLegacyChoices[0]);
+        assert(legacyReset.currencyUnits === 0 &&
+          legacyReset.purchasedNodeIds.length === 0 &&
+          legacyReset.levels.power.damage === 0 &&
+          legacyReset.campaignNumber === 2 &&
+          legacyReset.legacyUpgrades[failedCampaign.pendingLegacyChoices[0]] === 1,
+          "A new campaign resets cash upgrades while preserving the selected Legacy upgrade.");
+        const poweredLegacy = {
+          ...newProgress(),
+          legacyUpgrades: { ...newProgress().legacyUpgrades, power: 2, endurance: 1, fortune: 2, abundance: 3 }
+        };
+        assert(skills.ballDamage(poweredLegacy) === 4 &&
+          skills.runDuration(poweredLegacy) === 65 &&
+          skills.permanentScoreMultiplier(poweredLegacy) === 1.1 &&
+          skills.startingBrickCount(poweredLegacy) === 9,
+          "Legacy effects persistently apply to starting damage, duration, score and bricks.");
         let rejectedUnknownMigration = false;
         try {
           loadProgress({ getItem: () => JSON.stringify({
@@ -464,6 +535,50 @@
           "Upgrade menus preserve normal vertical touch scrolling.");
         document.querySelector("#close-upgrades").click();
         const visibleGame = frame.contentWindow.breakfinityTestGame;
+        visibleGame.progress = {
+          ...visibleGame.progress,
+          stage: 2,
+          stageTarget: campaign.stageTarget(2),
+          stageRunsCompleted: 1,
+          campaignRunsCompleted: 6,
+          stageScore: 250000
+        };
+        visibleGame.damage = 250000;
+        frame.contentWindow.breakfinityTestRefreshStageProgress();
+        assert(document.querySelector("#stage-progress-label").textContent.includes("STAGE 2") &&
+          document.querySelector("#stage-progress-value").textContent.includes("500,000"),
+          "The control-area progress bar shows live cumulative stage progress.");
+        visibleGame.progress.stageScore = visibleGame.progress.stageTarget;
+        visibleGame.damage = 0;
+        visibleGame.stageTargetReached = false;
+        visibleGame.checkStageTarget();
+        frame.contentWindow.breakfinityTestRefreshStageProgress();
+        assert(document.querySelector("#controls").classList.contains("target-achieved") &&
+          document.querySelector("#stage-progress-fill").style.width === "100%",
+          "Target achievement fills and gold-highlights the stage progress bar.");
+        visibleGame.progress = {
+          ...visibleGame.progress,
+          stageRunsCompleted: 4,
+          campaignRunsCompleted: 9,
+          stageScore: 10,
+          stageTarget: 100,
+          campaignComplete: false,
+          pendingLegacyChoices: []
+        };
+        visibleGame.damage = 0;
+        visibleGame.runStarted = true;
+        visibleGame.state = "playing";
+        visibleGame.timeRemaining = 1;
+        visibleGame.completeRun();
+        frame.contentWindow.breakfinityTestShowLegacyChoices();
+        assert(document.querySelectorAll(".legacy-choice").length === 3 &&
+          document.querySelector("#legacy-reward").hidden === false,
+          "A failed Stage 2 checkpoint presents three Legacy choices.");
+        const selectedLegacy = document.querySelector(".legacy-choice").dataset.legacyId;
+        document.querySelector(`[data-legacy-id="${selectedLegacy}"]`).click();
+        assert(JSON.parse(localStorage.getItem("breakfinity.test.v1")).legacyUpgrades[selectedLegacy] === 1 &&
+          JSON.parse(localStorage.getItem("breakfinity.test.v1")).purchasedNodeIds.length === 0,
+          "Choosing a Legacy persists it and starts a fresh cash-upgrade campaign.");
         visibleGame.pendingMissedBallPenalty = 10;
         frame.contentWindow.breakfinityTestShowMissedBallPenalty();
         assert(!document.querySelector("#missed-ball-notice").hidden &&
@@ -495,7 +610,7 @@
           document.querySelector("#tree-current-label").textContent === "BLUE UNLOCKED" &&
           document.querySelector("#tree-next-label").textContent === "NEXT: PURPLE",
           "Run Complete shows the correct current, next and milestone-relative progress.");
-        results.textContent = "PASS: all Phase 4 Breakfinity checks completed.";
+        results.textContent = "PASS: all Breakfinity Phase 5A checks completed.";
       } catch (error) {
         results.textContent = `FAIL: ${error.message}\n${error.stack || ""}`;
         console.error(error);

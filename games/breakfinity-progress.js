@@ -1,5 +1,6 @@
 import { BRICK_TIERS } from "./breakfinity-bricks.js";
 import { buildSkillBranch, nodeId, purchasedPathLevel, purchasedPathLevels } from "./breakfinity-skills.js";
+import { LEGACY_MAX_LEVELS, newCampaignProgress } from "./breakfinity-campaign.js";
 
 export const PROGRESS_KEY = "breakfinity.progress.v1";
 export const CURRENCY_SCALE = 4;
@@ -18,7 +19,7 @@ export function cashRewardUnits(baseCash, multiplier) {
 
 export function newProgress() {
   return {
-    version: 2,
+    version: 3,
     currencyUnits: 0,
     runCount: 0,
     totalScore: 0,
@@ -28,8 +29,14 @@ export function newProgress() {
     purchasedNodeIds: [],
     levels: emptyLevels(),
     legacyEffects: emptyLegacyEffects(),
+    legacyUpgrades: newLegacyUpgrades(),
+    ...newCampaignProgress(),
     migrationReport: []
   };
+}
+
+export function newLegacyUpgrades() {
+  return Object.fromEntries(Object.keys(LEGACY_MAX_LEVELS).map(id => [id, 0]));
 }
 
 export function emptyLevels() {
@@ -74,13 +81,21 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   const raw = storage.getItem(key);
   if (raw === null) return newProgress();
   const parsed = JSON.parse(raw);
-  const progress = parsed?.version === 1 ? migrateProgressV1(parsed) : validateProgressV2(parsed);
-  if (parsed?.version === 2 && parsed.currencyUnits !== progress.currencyUnits &&
+  const progress = parsed?.version === 1
+    ? migrateProgressV2(migrateProgressV1(parsed))
+    : parsed?.version === 2 ? migrateProgressV2(parsed) : validateProgressV3(parsed);
+  if (parsed?.version !== progress.version && typeof storage.setItem === "function") {
+    storage.setItem(key, JSON.stringify(progress));
+  } else if (parsed?.version === progress.version && parsed.currencyUnits !== progress.currencyUnits &&
       typeof storage.setItem === "function") {
     storage.setItem(key, JSON.stringify(progress));
   }
   if (parsed?.version === 1 && typeof storage.setItem === "function") {
     const backupKey = `${key}.phase4-backup`;
+    if (storage.getItem(backupKey) === null) storage.setItem(backupKey, raw);
+  }
+  if (parsed?.version === 2 && typeof storage.setItem === "function") {
+    const backupKey = `${key}.phase5a-backup`;
     if (storage.getItem(backupKey) === null) storage.setItem(backupKey, raw);
   }
   return progress;
@@ -90,6 +105,7 @@ export function validateProgressV2(progress) {
   if (!progress || progress.version !== 2) {
     throw new Error("Breakfinity save data is from an unsupported version.");
   }
+
   const validNumber = value => Number.isFinite(value) && value >= 0;
   if (!Number.isFinite(progress.currencyUnits) || progress.currencyUnits < 0 ||
       progress.currencyUnits > Number.MAX_SAFE_INTEGER ||
@@ -130,6 +146,74 @@ export function validateProgressV2(progress) {
     levels,
     legacyEffects: normalizeLegacyEffects(progress.legacyEffects),
     migrationReport: Array.isArray(progress.migrationReport) ? progress.migrationReport : []
+  };
+}
+
+export function validateProgressV3(progress) {
+  if (!progress || progress.version !== 3) {
+    throw new Error("Breakfinity save data is from an unsupported version.");
+  }
+  const base = validateProgressV2({ ...progress, version: 2 });
+  const campaign = progress.campaignNumber ?? 1;
+  const legacyUpgrades = progress.legacyUpgrades ?? newLegacyUpgrades();
+  if (!Number.isSafeInteger(campaign) || campaign < 1 ||
+      !Number.isSafeInteger(progress.stage) || progress.stage < 1 ||
+      !Number.isSafeInteger(progress.campaignRunsCompleted) || progress.campaignRunsCompleted < 0 ||
+      !Number.isSafeInteger(progress.stageRunsCompleted) || progress.stageRunsCompleted < 0 ||
+      progress.stageRunsCompleted > 5 ||
+      !Number.isFinite(progress.stageScore) || progress.stageScore < 0 ||
+      !Number.isFinite(progress.stageTarget) || progress.stageTarget <= 0 ||
+      typeof progress.stageTargetAchieved !== "boolean" ||
+      typeof progress.campaignComplete !== "boolean" ||
+      !Array.isArray(progress.pendingLegacyChoices) ||
+      progress.pendingLegacyChoices.some(id => !Object.hasOwn(LEGACY_MAX_LEVELS, id))) {
+    throw new Error("Breakfinity save data contains invalid campaign progression.");
+  }
+  if (!Object.keys(LEGACY_MAX_LEVELS).every(id =>
+    Number.isSafeInteger(legacyUpgrades[id]) && legacyUpgrades[id] >= 0 &&
+    legacyUpgrades[id] <= LEGACY_MAX_LEVELS[id])) {
+    throw new Error("Breakfinity save data contains invalid Legacy upgrades.");
+  }
+  return {
+    ...base,
+    ...progress,
+    version: 3,
+    currencyUnits: base.currencyUnits,
+    legacyUpgrades: { ...legacyUpgrades },
+    pendingLegacyChoices: [...progress.pendingLegacyChoices]
+  };
+}
+
+export function migrateProgressV2(progress) {
+  const normalized = validateProgressV2(progress);
+  return validateProgressV3({
+    ...normalized,
+    version: 3,
+    ...newCampaignProgress()
+  });
+}
+
+export function startNewCampaign(progress, legacyUpgradeId = null) {
+  const legacyUpgrades = { ...(progress.legacyUpgrades ?? newLegacyUpgrades()) };
+  if (legacyUpgradeId !== null) {
+    if (!Object.hasOwn(LEGACY_MAX_LEVELS, legacyUpgradeId) ||
+        legacyUpgrades[legacyUpgradeId] >= LEGACY_MAX_LEVELS[legacyUpgradeId] ||
+        !progress.pendingLegacyChoices.includes(legacyUpgradeId)) {
+      throw new Error(`Legacy upgrade cannot be selected: ${legacyUpgradeId}`);
+    }
+    legacyUpgrades[legacyUpgradeId]++;
+  } else if (progress.pendingLegacyChoices.length) {
+    throw new Error("A Legacy upgrade must be selected before starting a new campaign.");
+  }
+  return {
+    ...progress,
+    ...newCampaignProgress(progress.campaignNumber + 1),
+    currencyUnits: 0,
+    purchasedNodeIds: [],
+    levels: emptyLevels(),
+    legacyEffects: emptyLegacyEffects(),
+    legacyUpgrades,
+    checkpointOutcome: null
   };
 }
 

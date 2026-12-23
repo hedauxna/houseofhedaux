@@ -64,7 +64,7 @@ export const UPGRADE_COSTS = Object.freeze({
 });
 
 export const DAMAGE_VALUES = Object.freeze([4, 8, 16, 32, 64]);
-export const RUN_DURATIONS = Object.freeze([75, 90, 105, 120, 120]);
+export const RUN_DURATIONS = Object.freeze([70, 80, 90, 105, 120]);
 export const BALL_SPEED_MULTIPLIERS = Object.freeze([1.1, 1.2, 1.3, 1.4, 1.5]);
 export const MULTIBALL_COUNTS = Object.freeze([2, 3, 4, 5, 6]);
 export const POWER_UP_DURATION_MULTIPLIERS = Object.freeze([1.25, 1.5, 1.75, 2, 2.25]);
@@ -201,12 +201,14 @@ export function totalEffect(values, level, fallback) {
 
 export function ballDamage(progress) {
   const upgraded = totalEffect(DAMAGE_VALUES, purchasedPathLevel(progress.purchasedNodeIds, "power", "damage"), 2);
-  return Math.max(upgraded, 2 + (progress.legacyEffects?.damageBonus || 0));
+  return Math.max(upgraded, 2 + (progress.legacyEffects?.damageBonus || 0)) +
+    (progress.legacyUpgrades?.power || 0);
 }
 
 export function runDuration(progress) {
   const upgraded = totalEffect(RUN_DURATIONS, purchasedPathLevel(progress.purchasedNodeIds, "endurance", "duration"), 60);
-  return Math.max(upgraded, progress.legacyEffects?.runDuration || 60);
+  return Math.min(120, Math.max(upgraded, progress.legacyEffects?.runDuration || 60) +
+    (progress.legacyUpgrades?.endurance || 0) * 5);
 }
 
 export function ballSpeedMultiplier(progress) {
@@ -231,7 +233,8 @@ export function currencyMultiplier(progress) {
 
 export function permanentScoreMultiplier(progress) {
   const upgraded = totalEffect(FORTUNE_MULTIPLIERS, purchasedPathLevel(progress.purchasedNodeIds, "fortune", "score"), 1);
-  return Math.max(upgraded, progress.legacyEffects?.scoreMultiplier || 1);
+  return Math.max(upgraded, progress.legacyEffects?.scoreMultiplier || 1) *
+    (1 + (progress.legacyUpgrades?.fortune || 0) * 0.05);
 }
 
 export function ricochetScoreMultiplier(progress, combo = 1) {
@@ -271,7 +274,8 @@ export function brickProductionInterval(progress) {
 
 export function startingBrickCount(progress) {
   const upgraded = totalEffect(STARTING_BRICK_COUNTS, purchasedPathLevel(progress.purchasedNodeIds, "abundance", "starting-bricks"), 6);
-  return Math.max(upgraded, 6 + (progress.legacyEffects?.additionalStartingBricks || 0));
+  return Math.max(upgraded, 6 + (progress.legacyEffects?.additionalStartingBricks || 0)) +
+    (progress.legacyUpgrades?.abundance || 0);
 }
 
 export function expandedArenaRows(progress) {

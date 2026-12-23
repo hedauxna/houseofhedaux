@@ -1,7 +1,8 @@
-import { CURRENCY_SCALE, PROGRESS_KEY, cashRewardUnits, cashUnits, displayCash, formatWholeNumber, loadProgress, newProgress, wholeCash } from "./breakfinity-progress.js";
+import { CURRENCY_SCALE, PROGRESS_KEY, cashRewardUnits, cashUnits, displayCash, formatWholeNumber, loadProgress, newProgress, startNewCampaign, wholeCash } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickEvolutionProgress, brickTier, chooseBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier, spawnDistribution } from "./breakfinity-bricks.js";
 import { PHASE_47_PRICE_ADJUSTMENTS, PREVIOUS_UPGRADE_COSTS, SKILL_BRANCHES, UPGRADE_COSTS, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedNodeIdsForLevels, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, POWER_UP_VISUALS, abilityDefinition } from "./breakfinity-powers.js";
+import { LEGACY_MAX_LEVELS, LEGACY_UPGRADES, newCampaignProgress, recordCampaignRun } from "./breakfinity-campaign.js";
 
 const WIDTH = 360;
 const HEIGHT = 620;
@@ -74,6 +75,8 @@ export class BreakfinityGame {
   get scoreSubtotal() { return this.baseScore + this.brickScoreBonus + this.comboScoreBonus + this.powerUpScoreBonus; }
   get scoreMultiplier() { return this.runScoreMultiplier; }
   get runScore() { return Number((this.scoreSubtotal * this.scoreMultiplier).toFixed(4)); }
+  get liveStageScore() { return this.progress.stageScore + this.runScore; }
+  get stageProgressRatio() { return clamp(this.liveStageScore / this.progress.stageTarget, 0, 1); }
 
   reset() {
     this.runLevels = { ...this.progress.levels };
@@ -125,15 +128,28 @@ export class BreakfinityGame {
     this.brickSpawnInterval = brickProductionInterval(this.progress);
     this.runStarted = false;
     this.multiballInitialized = false;
-    this.state = "ready";
+    this.state = this.progress.campaignComplete ? "complete" : "ready";
     this.missedBallPenaltyApplied = false;
-    this.currentRunNumber = this.progress.runCount + 1;
+    this.currentRunNumber = this.progress.campaignRunsCompleted + 1;
+    this.campaignCheckpoint = null;
+    this.campaignCheckpointStage = null;
+    this.campaignCheckpointTarget = null;
+    this.campaignCheckpointScore = 0;
+    this.stageTargetReached = this.progress.stageTargetAchieved;
+    this.pendingStageTargetAchieved = false;
     this.pendingUnlocks = [];
     this.scoreTransferred = false;
     this.previousTotalScore = this.progress.totalScore;
     this.completedRunScore = 0;
     this.isPersonalBest = false;
     this.parkBall();
+    if (this.progress.campaignComplete) {
+      this.scoreTransferred = true;
+      this.campaignCheckpoint = "campaign-complete";
+      this.campaignCheckpointStage = this.progress.stage;
+      this.campaignCheckpointTarget = this.progress.stageTarget;
+      this.campaignCheckpointScore = this.progress.stageScore;
+    }
     const initialBrickCount = Math.min(BREAKFINITY_CONFIG.maxActiveBricks, startingBrickCount(this.progress));
     for (let index = 0; index < initialBrickCount; index++) this.addBrick(null, false);
   }
@@ -450,8 +466,14 @@ export class BreakfinityGame {
     this.isPersonalBest = this.completedRunScore > this.progress.bestRunScore;
     const totalScore = this.previousTotalScore + this.completedRunScore;
     const unlocked = newlyUnlockedTiers(totalScore, this.progress.unlockedBrickTiers);
+    const campaignProgress = recordCampaignRun(this.progress, this.completedRunScore);
+    this.campaignCheckpointStage = this.progress.stage;
+    this.campaignCheckpointTarget = this.progress.stageTarget;
+    this.campaignCheckpointScore = this.progress.stageScore + this.completedRunScore;
+    this.campaignCheckpoint = campaignProgress.checkpointOutcome;
     this.progress = {
       ...this.progress,
+      ...campaignProgress,
       totalScore,
       bestRunScore: Math.max(this.progress.bestRunScore, this.completedRunScore),
       unlockedBrickTiers: [
@@ -509,7 +531,7 @@ export class BreakfinityGame {
       this.missedBallPenaltyApplied = false;
       if (!this.runStarted) {
         this.progress = { ...this.progress, runCount: this.progress.runCount + 1 };
-        this.currentRunNumber = this.progress.runCount;
+        this.currentRunNumber = this.progress.campaignRunsCompleted + 1;
         this.persist(this.progress);
       }
       this.addRunBalls();
@@ -626,7 +648,16 @@ export class BreakfinityGame {
     this.updatePowerUps(activeDt);
     this.updateBrickSurge(activeDt);
     this.flushBrickSpawns();
+    this.checkStageTarget();
     if (this.runStarted && this.timeRemaining === 0) this.completeRun();
+  }
+
+  checkStageTarget() {
+    if (this.pendingStageTargetAchieved || this.stageTargetReached ||
+        this.liveStageScore < this.progress.stageTarget) return false;
+    this.stageTargetReached = true;
+    this.pendingStageTargetAchieved = true;
+    return true;
   }
 
   updateBrickSurge(dt) {
@@ -1023,6 +1054,12 @@ function mount() {
   const abilityStatus = document.querySelector("#ability-status");
   const abilityActivation = document.querySelector("#ability-activation");
   const missedBallNotice = document.querySelector("#missed-ball-notice");
+  const stageProgressFill = document.querySelector("#stage-progress-fill");
+  const stageProgressLabel = document.querySelector("#stage-progress-label");
+  const stageProgressValue = document.querySelector("#stage-progress-value");
+  const targetAchievedNotice = document.querySelector("#target-achieved");
+  const legacyReward = document.querySelector("#legacy-reward");
+  const legacyChoices = document.querySelector("#legacy-choices");
   const evolutionDiagnostics = document.querySelector("#evolution-diagnostics");
   const keys = new Set();
   let pointer = null;
@@ -1044,6 +1081,7 @@ function mount() {
   let modalReturnFocus = null;
   let confirmationTimer = 0;
   let missedBallNoticeTimer = 0;
+  let targetAchievedTimer = 0;
 
   function branchNodes(branchId) {
     return buildSkillBranch(branchId);
@@ -1403,7 +1441,8 @@ Brick health report:
 
   function setSummaryActionsEnabled(enabled) {
     openUpgradesButton.disabled = !enabled;
-    nextRun.disabled = !enabled;
+    nextRun.disabled = !enabled ||
+      (game.progress.campaignComplete && game.progress.pendingLegacyChoices.length > 0);
   }
 
   function animateTotalScoreTransfer() {
@@ -1497,6 +1536,73 @@ Brick health report:
   }
   if (params.has("breakfinityTest")) {
     window.breakfinityTestShowMissedBallPenalty = showMissedBallPenalty;
+    window.breakfinityTestRefreshStageProgress = refreshStageProgress;
+  }
+
+  function showTargetAchievement() {
+    if (!game.pendingStageTargetAchieved) return;
+    game.pendingStageTargetAchieved = false;
+    window.clearTimeout(targetAchievedTimer);
+    controls.classList.add("target-achieved");
+    targetAchievedNotice.hidden = false;
+    targetAchievedTimer = window.setTimeout(() => {
+      targetAchievedNotice.hidden = true;
+    }, 1200);
+  }
+
+  function refreshStageProgress() {
+    const score = game.state === "complete" && game.campaignCheckpointStage
+      ? game.campaignCheckpointScore : game.liveStageScore;
+    const stage = game.campaignCheckpointStage || game.progress.stage;
+    const target = game.campaignCheckpointTarget || game.progress.stageTarget;
+    const ratio = Math.max(0, Math.min(1, score / target));
+    const runInStage = game.state === "complete"
+      ? Math.min(5, (game.progress.stageRunsCompleted || (game.campaignCheckpoint ? 5 : 0)))
+      : game.progress.stageRunsCompleted + 1;
+    stageProgressFill.style.width = `${ratio * 100}%`;
+    stageProgressLabel.textContent = `STAGE ${stage} · RUN ${Math.max(1, runInStage)}/5`;
+    stageProgressValue.textContent =
+      `${formatWholeNumber(score)} / ${formatWholeNumber(target)}`;
+    controls.classList.toggle("target-achieved", game.stageTargetReached || score >= target);
+  }
+
+  function showLegacyChoices() {
+    const choices = game.progress.pendingLegacyChoices;
+    legacyReward.hidden = choices.length === 0;
+    legacyChoices.replaceChildren(...choices.map(id => {
+      const definition = LEGACY_UPGRADES[id];
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "legacy-choice";
+      button.dataset.legacyId = id;
+      button.innerHTML = `<strong>${definition.name}</strong><span>${definition.description}</span><small>LEVEL ${game.progress.legacyUpgrades[id]} / ${LEGACY_MAX_LEVELS[id]}</small>`;
+      button.addEventListener("click", () => startCampaignFromReward(id));
+      return button;
+    }));
+  }
+  if (params.has("breakfinityTest")) {
+    window.breakfinityTestShowLegacyChoices = showLegacyChoices;
+  }
+
+  function startCampaignFromReward(legacyUpgradeId = null) {
+    clearScorePresentation();
+    const updated = startNewCampaign(game.progress, legacyUpgradeId);
+    if (!persistProgress(updated)) return false;
+    game.progress = updated;
+    game.reset();
+    shownState = "";
+    previousTime = null;
+    keys.clear();
+    message.hidden = false;
+    summary.hidden = true;
+    legacyReward.hidden = true;
+    openUpgradesButton.hidden = false;
+    openUpgradesButton.disabled = false;
+    nextRun.disabled = false;
+    controls.classList.remove("target-achieved");
+    refreshStageProgress();
+    nextRun.blur();
+    return true;
   }
 
   function resetGame() {
@@ -1507,7 +1613,10 @@ Brick health report:
     upgradesOpen = false;
     gameShell.classList.remove("upgrades-active");
     window.clearTimeout(missedBallNoticeTimer);
+    window.clearTimeout(targetAchievedTimer);
     missedBallNotice.hidden = true;
+    targetAchievedNotice.hidden = true;
+    controls.classList.remove("target-achieved");
     upgradeScreen.hidden = true;
     shownState = "";
     developerMenu.open = false;
@@ -1573,7 +1682,13 @@ Brick health report:
   });
   nextRun.addEventListener("click", () => {
     clearScorePresentation();
+    if (game.progress.campaignComplete) {
+      if (!startCampaignFromReward()) return;
+      return;
+    }
     game.reset();
+    controls.classList.remove("target-achieved");
+    targetAchievedNotice.hidden = true;
     previousTime = null;
     keys.clear();
     nextRun.blur();
@@ -1652,21 +1767,39 @@ Brick health report:
     refreshAbilityStatus();
     showAbilityActivation();
     showMissedBallPenalty();
+    showTargetAchievement();
+    refreshStageProgress();
     if (shownState !== game.state) {
       shownState = game.state;
       message.hidden = upgradesOpen || game.state === "playing";
       const complete = game.state === "complete";
       gameShell.classList.toggle("run-complete", complete);
-      title.textContent = complete ? "RUN COMPLETE" : "TAP TO START";
+      title.textContent = complete
+        ? game.campaignCheckpoint === "stage-complete" ? "STAGE COMPLETE"
+          : game.campaignCheckpoint === "campaign-complete" ? "TARGET MISSED"
+            : "RUN COMPLETE"
+        : "TAP TO START";
       hint.hidden = complete;
       summary.hidden = !complete;
       message.classList.toggle("message-complete", complete);
       if (complete) {
+        if (game.campaignCheckpoint === "campaign-complete") {
+          const campaignBadge = document.createElement("small");
+          campaignBadge.textContent = "CAMPAIGN COMPLETE";
+          title.append(campaignBadge);
+        }
         renderTreeEvolution();
         unlockQueue.length = 0;
         unlockNotice.hidden = true;
         unlockNotificationActive = false;
         document.querySelector("#summary-score").textContent = formatWholeNumber(game.runScore);
+        const displayStage = game.campaignCheckpointStage || game.progress.stage;
+        const displayTarget = game.campaignCheckpointTarget || game.progress.stageTarget;
+        const displayStageScore = game.campaignCheckpointScore || game.progress.stageScore;
+        document.querySelector("#summary-stage-label").textContent =
+          `Stage ${displayStage} · Run ${game.campaignCheckpoint ? 5 : game.progress.stageRunsCompleted}/5`;
+        document.querySelector("#summary-stage-score").textContent =
+          `${formatWholeNumber(displayStageScore)} / ${formatWholeNumber(displayTarget)}`;
         document.querySelector("#total-score-run").textContent = formatWholeNumber(game.runScore);
         document.querySelector("#summary-damage").textContent = formatWholeNumber(game.damage);
         document.querySelector("#summary-bricks").textContent = formatWholeNumber(game.bricksDestroyed);
@@ -1684,6 +1817,18 @@ Brick health report:
         }
         document.querySelector("#summary-currency").textContent = displayCash(game.runCurrencyUnits);
         document.querySelector("#summary-duration").textContent = formatTime(game.runDuration);
+        openUpgradesButton.hidden = game.progress.campaignComplete;
+        legacyReward.hidden = true;
+        if (game.progress.campaignComplete) {
+          nextRun.textContent = game.progress.pendingLegacyChoices.length
+            ? "CHOOSE LEGACY"
+            : "START NEW CAMPAIGN";
+          nextRun.disabled = game.progress.pendingLegacyChoices.length > 0;
+          showLegacyChoices();
+        } else {
+          nextRun.textContent = game.campaignCheckpoint === "stage-complete"
+            ? `START STAGE ${game.progress.stage}` : "START NEXT RUN";
+        }
         animateTotalScoreTransfer();
         keys.clear();
       }
