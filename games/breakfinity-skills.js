@@ -213,8 +213,29 @@ export function ballDamage(progress) {
 
 export function runDuration(progress) {
   const upgraded = totalEffect(RUN_DURATIONS, purchasedPathLevel(activeNodeIds(progress), "endurance", "duration"), 60);
-  const compatibilityDuration = progress.legacyEffects?.runDuration || 60;
-  return Math.min(120, Math.max(upgraded, compatibilityDuration));
+  return Math.min(120, upgraded);
+}
+
+export function durationCalculation(progress) {
+  const ids = activeNodeIds(progress);
+  const campaignIds = [...new Set(progress.purchasedNodeIds || [])];
+  const permanentIds = [...new Set(progress.permanentNodeIds || [])];
+  const campaignLevel = purchasedPathLevel(campaignIds, "endurance", "duration");
+  const permanentLevel = purchasedPathLevel(permanentIds, "endurance", "duration");
+  const activeLevel = purchasedPathLevel(ids, "endurance", "duration");
+  const calculatedDuration = Math.min(120, totalEffect(
+    RUN_DURATIONS,
+    activeLevel,
+    60
+  ));
+  return Object.freeze({
+    baseDuration: 60,
+    campaignEnduranceLevel: campaignLevel,
+    permanentEnduranceLevel: permanentLevel,
+    activeEnduranceLevel: activeLevel,
+    otherDurationModifiers: 0,
+    calculatedDuration
+  });
 }
 
 export function ballSpeedMultiplier(progress) {

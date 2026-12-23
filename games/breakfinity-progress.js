@@ -287,8 +287,8 @@ export function validateProgressV4(progress) {
 
 export function migrateProgressV4(progress) {
   const validated = validateProgressV4(progress);
-  const initialMigrationArtifact = validated.campaignNumber === 1;
-  const permanentNodeIds = initialMigrationArtifact
+  const artifactBeforeAnyLegacyClaim = validated.legacyRewardsClaimed === 0;
+  const permanentNodeIds = artifactBeforeAnyLegacyClaim
     ? validated.permanentNodeIds.filter(id => !id.startsWith("endurance-duration-"))
     : [...validated.permanentNodeIds];
   return validateProgressV5({
@@ -363,6 +363,7 @@ export function abandonCampaign(progress) {
     levels: emptyLevels(),
     legacyEffects: emptyLegacyEffects(),
     permanentNodeIds: [...(progress.permanentNodeIds || [])],
+    unlockedBrickTiers: ["red"],
     legacyRewardsClaimed: progress.legacyRewardsClaimed || 0,
     checkpointOutcome: null
   };
@@ -419,9 +420,9 @@ export function migrateProgressV1(progress) {
   }
   if (oldEndurance) {
     ownPath("endurance", "duration", Math.min(4, Math.ceil(oldEndurance / 3)));
-    legacy.runDuration = 60 + oldEndurance * 5;
-    record("Endurance branch levels", `${legacy.runDuration}s`, "Run Duration", "75/90/105/120s",
-      "The stronger legacy duration is retained.");
+    legacy.runDuration = 60;
+    record("Endurance branch levels", `Legacy level ${oldEndurance}`, "Run Duration", "70/80/90/105/120s",
+      "Duration is now derived once from purchased nodes.");
   }
   if (oldFortune) {
     ownPath("fortune", "currency", Math.min(4, Math.ceil(oldFortune / 4)));

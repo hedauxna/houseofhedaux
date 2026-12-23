@@ -1,6 +1,6 @@
 import { CURRENCY_SCALE, PROGRESS_KEY, abandonCampaign, cashRewardUnits, cashUnits, displayCash, formatWholeNumber, loadProgress, newProgress, startNewCampaign, wholeCash } from "./breakfinity-progress.js";
 import { BRICK_TIERS, brickEvolutionProgress, brickTier, campaignSpawnProbabilities, chooseCampaignBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier } from "./breakfinity-bricks.js";
-import { PHASE_47_PRICE_ADJUSTMENTS, PREVIOUS_UPGRADE_COSTS, SKILL_BRANCHES, UPGRADE_COSTS, activeNodeIds, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, runDuration, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
+import { PHASE_47_PRICE_ADJUSTMENTS, PREVIOUS_UPGRADE_COSTS, SKILL_BRANCHES, UPGRADE_COSTS, activeNodeIds, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, durationCalculation, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, POWER_UP_VISUALS, abilityDefinition } from "./breakfinity-powers.js";
 import { recordCampaignRun } from "./breakfinity-campaign.js";
 
@@ -80,9 +80,16 @@ export class BreakfinityGame {
   get stageProgressRatio() { return clamp(this.liveStageScore / this.progress.stageTarget, 0, 1); }
 
   reset() {
+    this.durationInputs = durationCalculation(this.progress);
+    if (new URLSearchParams(location.search).has("breakfinityDebug")) {
+      console.info("RUN DURATION DEBUG", {
+        ...this.durationInputs,
+        actualTimerInitialised: this.durationInputs.calculatedDuration
+      });
+    }
     this.runLevels = { ...this.progress.levels };
     this.ballDamage = ballDamage(this.progress);
-    this.runDuration = Math.min(BREAKFINITY_CONFIG.maxRunDuration, runDuration(this.progress));
+    this.runDuration = this.durationInputs.calculatedDuration;
     this.runScoreMultiplier = permanentScoreMultiplier(this.progress);
     this.runRicochetFactor = ricochetFactor(this.progress);
     this.runRicochetScoreMultiplier = ricochetScoreMultiplier(this.progress);
@@ -472,7 +479,7 @@ export class BreakfinityGame {
     this.completedRunScore = this.runScore;
     this.isPersonalBest = this.completedRunScore > this.progress.bestRunScore;
     const totalScore = this.previousTotalScore + this.completedRunScore;
-    const unlocked = newlyUnlockedTiers(totalScore, this.progress.unlockedBrickTiers);
+    const unlocked = newlyUnlockedTiers(this.progress.campaignScore + this.completedRunScore, this.progress.unlockedBrickTiers);
     const campaignProgress = recordCampaignRun(this.progress, this.completedRunScore);
     this.campaignCheckpointStage = this.progress.stage;
     this.campaignCheckpointTarget = this.progress.stageTarget;

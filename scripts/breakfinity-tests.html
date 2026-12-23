@@ -532,6 +532,8 @@
           freshAfterReset.purchasedNodeIds.length === 0 &&
           freshAfterReset.legacyEffects.runDuration === 60,
           "Reset Campaign recalculates a no-upgrade run at exactly 60 seconds.");
+        assert(freshAfterReset.unlockedBrickTiers.join(",") === "red",
+          "Reset Campaign relocks campaign brick colours to Red.");
         const v4DurationArtifact = {
           ...freshAfterReset,
           version: 4,
@@ -548,7 +550,8 @@
           "Initial v4 legacy-Endurance migration artifacts are removed before timer calculation.");
         const v4LegitimateEndurance = {
           ...v4DurationArtifact,
-          campaignNumber: 2
+          campaignNumber: 2,
+          legacyRewardsClaimed: 1
         };
         const preservedV4Endurance = loadProgress({
           getItem: () => JSON.stringify(v4LegitimateEndurance)
@@ -556,6 +559,15 @@
         assert(preservedV4Endurance.permanentNodeIds.includes("endurance-duration-1") &&
           new BreakfinityGame(preservedV4Endurance).runDuration === 70,
           "A later legitimately selected permanent Endurance node remains active.");
+        const migratedClaimedV4 = loadProgress({
+          getItem: () => JSON.stringify({
+            ...v4DurationArtifact,
+            campaignNumber: 2,
+            legacyRewardsClaimed: 1
+          })
+        });
+        assert(migratedClaimedV4.permanentNodeIds.includes("endurance-duration-1"),
+          "A v4 Endurance node backed by a completed Legacy claim is retained.");
         const permanentEndurance = {
           ...freshAfterReset,
           permanentNodeIds: ["endurance-duration-1"]
@@ -581,6 +593,16 @@
           scoreSeparation.progress.totalScore === 4507 &&
           scoreSeparation.previousTotalScore === 4437,
           "Campaign score and lifetime score advance independently.");
+        const durationDiag = skills.durationCalculation({
+          ...newProgress(),
+          purchasedNodeIds: ["endurance-duration-1"]
+        });
+        assert(durationDiag.baseDuration === 60 &&
+          durationDiag.campaignEnduranceLevel === 1 &&
+          durationDiag.permanentEnduranceLevel === 0 &&
+          durationDiag.otherDurationModifiers === 0 &&
+          durationDiag.calculatedDuration === 70,
+          "Temporary duration diagnostics expose the complete single-source calculation.");
         frame.contentWindow.breakfinityTestRenderTreeEvolution();
         assert(frame.contentDocument.querySelector("#tree-lifetime-score").textContent.includes("LIFETIME TOTAL"),
           "Run Complete keeps Lifetime Total separate from Campaign Score.");
