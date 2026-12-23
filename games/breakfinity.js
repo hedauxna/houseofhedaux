@@ -76,6 +76,7 @@ export class BreakfinityGame {
   get scoreMultiplier() { return this.runScoreMultiplier; }
   get runScore() { return Number((this.scoreSubtotal * this.scoreMultiplier).toFixed(4)); }
   get liveStageScore() { return this.progress.stageScore + this.runScore; }
+  get liveCampaignScore() { return this.progress.campaignScore + this.runScore; }
   get stageProgressRatio() { return clamp(this.liveStageScore / this.progress.stageTarget, 0, 1); }
 
   reset() {
@@ -140,6 +141,7 @@ export class BreakfinityGame {
     this.pendingUnlocks = [];
     this.scoreTransferred = false;
     this.previousTotalScore = this.progress.totalScore;
+    this.previousCampaignScore = this.progress.campaignScore;
     this.completedRunScore = 0;
     this.isPersonalBest = false;
     this.parkBall();
@@ -466,6 +468,7 @@ export class BreakfinityGame {
     if (this.scoreTransferred) return;
     this.scoreTransferred = true;
     this.previousTotalScore = this.progress.totalScore;
+    this.previousCampaignScore = this.progress.campaignScore;
     this.completedRunScore = this.runScore;
     this.isPersonalBest = this.completedRunScore > this.progress.bestRunScore;
     const totalScore = this.previousTotalScore + this.completedRunScore;
@@ -1276,6 +1279,8 @@ function mount() {
       game.progress.unlockedBrickTiers
     );
     const unlocked = new Set(game.progress.unlockedBrickTiers);
+    document.querySelector("#tree-lifetime-score").textContent =
+      `LIFETIME TOTAL: ${formatWholeNumber(game.progress.totalScore)}`;
     document.querySelector("#tree-current-label").textContent = `${journey.current.name.toUpperCase()} UNLOCKED`;
     document.querySelector("#tree-next-label").textContent = journey.next
       ? `NEXT: ${journey.next.name.toUpperCase()}` : "ALL BRICKS UNLOCKED";
@@ -1428,6 +1433,8 @@ Brick health report:
       "Campaign validation:",
       `  Campaign: ${game.progress.campaignNumber}`,
       `  Stage: ${game.progress.stage}`,
+      `  Campaign score: ${formatWholeNumber(game.progress.campaignScore)}`,
+      `  Lifetime total score: ${formatWholeNumber(game.progress.totalScore)}`,
       `  Runs completed in stage: ${game.progress.stageRunsCompleted}`,
       `  Completed run scores: ${game.progress.stageRunScores.map(formatWholeNumber).join(", ") || "none"}`,
       `  Stage score: ${formatWholeNumber(game.progress.stageScore)}`,
@@ -1472,8 +1479,8 @@ Brick health report:
 
   function animateTotalScoreTransfer() {
     const token = ++scoreAnimationToken;
-    const before = game.previousTotalScore;
-    const after = game.progress.totalScore;
+    const before = game.previousCampaignScore;
+    const after = game.progress.campaignScore;
     const previousElement = document.querySelector("#total-score-previous");
     const valueElement = document.querySelector("#total-score-value");
     previousElement.textContent = formatWholeNumber(before);

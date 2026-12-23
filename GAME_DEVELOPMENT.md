@@ -100,6 +100,10 @@ Version 4 saves replace custom Legacy stat levels with `permanentNodeIds`. Legac
 
 Reset Campaign clears normal Endurance ownership and reinitializes the compatibility duration state to 60 seconds before rebuilding the run. Obsolete Phase 5A custom Legacy Endurance modifiers are discarded during v3 migration and are never converted into a permanent Endurance node. A permanent duration node is recognized only through `permanentNodeIds`; it applies once through the same total-duration table as a normal purchase. Fresh, Endurance I and Endurance II resets therefore calculate 60, 70 and 80 seconds respectively.
 
+### Campaign state audit
+
+The observed extra ten seconds was a persisted migration artifact: some initial v4 saves inherited an `endurance-duration-1` permanent node synthesized from the removed Phase 5A custom Endurance bonus. Version 5 removes that initial campaign-1 artifact, resets compatibility duration to 60 seconds and preserves later valid permanent Endurance selections. The apparent retained score was a separate display/state-clarity problem: Run Complete animated the lifetime `totalScore` in a field labelled “Total Score.” It now displays and animates `previousCampaignScore + completedRunScore` as Campaign Score. Lifetime `totalScore` remains separately persisted and continues to drive Brick Evolution.
+
 ## Pit Wall
 
 Open `pit-wall.html` directly, or follow the Pit Wall link on the website. Pit Wall by House Of Hedaux can be installed on HTTPS (or localhost). On desktop, use the browser's install icon or menu; on Android, use **Install app** or **Add to Home screen**. On iPhone or iPad, open Pit Wall in Safari, then choose **Share → Add to Home Screen**. The installed shortcut opens Pit Wall in standalone mode; browser and operating-system controls determine the exact window appearance. Opening Pit Wall online first caches the game, circuit images and routes for later offline play. Updates are picked up when online; the browser may discard cached data under storage pressure. Existing installed shortcuts using the old app URL redirect to the standalone entry point.

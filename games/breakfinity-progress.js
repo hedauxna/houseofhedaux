@@ -19,7 +19,7 @@ export function cashRewardUnits(baseCash, multiplier) {
 
 export function newProgress() {
   return {
-    version: 4,
+    version: 5,
     currencyUnits: 0,
     runCount: 0,
     totalScore: 0,
@@ -78,9 +78,10 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   if (raw === null) return newProgress();
   const parsed = JSON.parse(raw);
   const progress = parsed?.version === 1
-    ? migrateProgressV3(migrateProgressV2(migrateProgressV1(parsed)))
-    : parsed?.version === 2 ? migrateProgressV3(migrateProgressV2(parsed))
-      : parsed?.version === 3 ? migrateProgressV3(parsed) : validateProgressV4(parsed);
+    ? migrateProgressV4(migrateProgressV3(migrateProgressV2(migrateProgressV1(parsed))))
+    : parsed?.version === 2 ? migrateProgressV4(migrateProgressV3(migrateProgressV2(parsed)))
+      : parsed?.version === 3 ? migrateProgressV4(migrateProgressV3(parsed))
+        : parsed?.version === 4 ? migrateProgressV4(parsed) : validateProgressV5(parsed);
   if (parsed?.version !== progress.version && typeof storage.setItem === "function") {
     storage.setItem(key, JSON.stringify(progress));
   } else if (parsed?.version === progress.version && parsed.currencyUnits !== progress.currencyUnits &&
@@ -105,6 +106,10 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
        typeof parsed.legacyRewardEligible !== "boolean" ||
        parsed.stage === 1 && parsed.stageTarget !== progress.stageTarget)) {
     storage.setItem(key, JSON.stringify(progress));
+  }
+  if (parsed?.version === 4 && typeof storage.setItem === "function") {
+    const backupKey = `${key}.campaign-state-audit-backup`;
+    if (storage.getItem(backupKey) === null) storage.setItem(backupKey, raw);
   }
   return progress;
 }
@@ -249,6 +254,7 @@ export function validateProgressV4(progress) {
   if (!Array.isArray(permanentNodeIds) || permanentNodeIds.some(id => typeof id !== "string")) {
     throw new Error("Breakfinity save data contains invalid permanent Legacy nodes.");
   }
+
   const allIds = new Map(["power", "endurance", "fortune", "abundance"]
     .flatMap(branch => buildSkillBranch(branch))
     .map(node => [node.id, node]));
@@ -276,6 +282,37 @@ export function validateProgressV4(progress) {
         validated.legacyRewardEligible &&
         !validated.legacyRewardClaimed
       ? [...validated.pendingLegacyChoices] : []
+  };
+}
+
+export function migrateProgressV4(progress) {
+  const validated = validateProgressV4(progress);
+  const initialMigrationArtifact = validated.campaignNumber === 1;
+  const permanentNodeIds = initialMigrationArtifact
+    ? validated.permanentNodeIds.filter(id => !id.startsWith("endurance-duration-"))
+    : [...validated.permanentNodeIds];
+  return validateProgressV5({
+    ...validated,
+    version: 5,
+    permanentNodeIds,
+    legacyEffects: {
+      ...validated.legacyEffects,
+      runDuration: 60
+    }
+  });
+}
+
+export function validateProgressV5(progress) {
+  if (!progress || progress.version !== 5) {
+    throw new Error("Breakfinity save data is from an unsupported version.");
+  }
+  return {
+    ...validateProgressV4({ ...progress, version: 4 }),
+    version: 5,
+    legacyEffects: {
+      ...progress.legacyEffects,
+      runDuration: 60
+    }
   };
 }
 

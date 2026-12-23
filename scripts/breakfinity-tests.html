@@ -335,7 +335,7 @@
             key.endsWith(".phase4-backup") ? null : JSON.stringify(legacy),
           setItem: (key, value) => persisted.set(key, value)
         });
-        assert(migrated.version === 4 && migrated.currencyUnits === 40 &&
+        assert(migrated.version === 5 && migrated.currencyUnits === 40 &&
           migrated.runCount === 3 && migrated.totalScore === 1234 &&
           migrated.bestRunScore === 500 && migrated.purchasedNodeIds.includes("power-power-ups-1") &&
           migrated.stage === 1 && migrated.campaignRunsCompleted === 0 &&
@@ -532,6 +532,30 @@
           freshAfterReset.purchasedNodeIds.length === 0 &&
           freshAfterReset.legacyEffects.runDuration === 60,
           "Reset Campaign recalculates a no-upgrade run at exactly 60 seconds.");
+        const v4DurationArtifact = {
+          ...freshAfterReset,
+          version: 4,
+          campaignNumber: 1,
+          permanentNodeIds: ["endurance-duration-1"],
+          legacyEffects: { ...freshAfterReset.legacyEffects, runDuration: 60 }
+        };
+        const cleanedV4 = loadProgress({
+          getItem: () => JSON.stringify(v4DurationArtifact)
+        });
+        assert(cleanedV4.version === 5 &&
+          !cleanedV4.permanentNodeIds.includes("endurance-duration-1") &&
+          new BreakfinityGame(cleanedV4).runDuration === 60,
+          "Initial v4 legacy-Endurance migration artifacts are removed before timer calculation.");
+        const v4LegitimateEndurance = {
+          ...v4DurationArtifact,
+          campaignNumber: 2
+        };
+        const preservedV4Endurance = loadProgress({
+          getItem: () => JSON.stringify(v4LegitimateEndurance)
+        });
+        assert(preservedV4Endurance.permanentNodeIds.includes("endurance-duration-1") &&
+          new BreakfinityGame(preservedV4Endurance).runDuration === 70,
+          "A later legitimately selected permanent Endurance node remains active.");
         const permanentEndurance = {
           ...freshAfterReset,
           permanentNodeIds: ["endurance-duration-1"]
@@ -545,6 +569,31 @@
         };
         assert(new BreakfinityGame(normalEnduranceTwo).runDuration === 80,
           "Normal Endurance II totals 80 seconds without duplicate bonuses.");
+        const scoreSeparation = new BreakfinityGame({
+          ...newProgress(),
+          totalScore: 4437,
+          campaignScore: 0
+        });
+        scoreSeparation.damage = 70;
+        scoreSeparation.completeRun();
+        assert(scoreSeparation.progress.campaignScore === 70 &&
+          scoreSeparation.previousCampaignScore === 0 &&
+          scoreSeparation.progress.totalScore === 4507 &&
+          scoreSeparation.previousTotalScore === 4437,
+          "Campaign score and lifetime score advance independently.");
+        frame.contentWindow.breakfinityTestRenderTreeEvolution();
+        assert(frame.contentDocument.querySelector("#tree-lifetime-score").textContent.includes("LIFETIME TOTAL"),
+          "Run Complete keeps Lifetime Total separate from Campaign Score.");
+        const displayCampaignProgress = {
+          ...newProgress(),
+          totalScore: 4437,
+          campaignScore: 0,
+          stageScore: 0
+        };
+        const displayCampaignGame = new BreakfinityGame(displayCampaignProgress);
+        assert(displayCampaignGame.previousCampaignScore === 0 &&
+          displayCampaignGame.previousTotalScore === 4437,
+          "Run Complete animation inputs use Campaign Score, not Lifetime Total Score.");
         const freshAllUnlocks = bricks.campaignSpawnProbabilities(
           bricks.BRICK_TIERS.map(tier => tier.id), 1, 2
         );
@@ -755,6 +804,17 @@
           savedReset.totalScore === lifetimeBeforeReset &&
           savedReset.legacyRewardsClaimed === savedLegacy.legacyRewardsClaimed,
           "RESET CAMPAIGN clears campaign state without awarding Legacy or removing lifetime progression.");
+        const reloadedReset = loadProgress({
+          getItem: () => JSON.stringify(savedReset)
+        });
+        assert(reloadedReset.stage === 1 &&
+          reloadedReset.stageScore === 0 &&
+          reloadedReset.campaignScore === 0 &&
+          reloadedReset.currencyUnits === 0 &&
+          new BreakfinityGame(reloadedReset).timeRemaining ===
+            (reloadedReset.permanentNodeIds.some(id => id.startsWith("endurance-duration-"))
+              ? 70 : 60),
+          "Reloading a reset save preserves zero campaign state and the correctly recalculated timer.");
         const duplicateClaimProgress = loadProgress({
           getItem: () => JSON.stringify({
             ...savedLegacy,
