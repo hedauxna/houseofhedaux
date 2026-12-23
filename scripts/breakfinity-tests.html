@@ -551,7 +551,8 @@
         const v4LegitimateEndurance = {
           ...v4DurationArtifact,
           campaignNumber: 2,
-          legacyRewardsClaimed: 1
+          legacyRewardsClaimed: 1,
+          legacyClaimedNodeIds: ["endurance-duration-1"]
         };
         const preservedV4Endurance = loadProgress({
           getItem: () => JSON.stringify(v4LegitimateEndurance)
@@ -566,13 +567,35 @@
             legacyRewardsClaimed: 1
           })
         });
-        assert(migratedClaimedV4.permanentNodeIds.includes("endurance-duration-1"),
-          "A v4 Endurance node backed by a completed Legacy claim is retained.");
+        assert(!migratedClaimedV4.permanentNodeIds.includes("endurance-duration-1"),
+          "A legacy claim count without node provenance cannot preserve Endurance.");
+        const ambiguousClaimedV4 = {
+          ...v4LegitimateEndurance,
+          legacyRewardsClaimed: 1
+        };
+        delete ambiguousClaimedV4.legacyClaimedNodeIds;
+        const cleanedAmbiguousClaimedV4 = loadProgress({
+          getItem: () => JSON.stringify(ambiguousClaimedV4)
+        });
+        assert(!cleanedAmbiguousClaimedV4.permanentNodeIds.includes("endurance-duration-1") &&
+          new BreakfinityGame(cleanedAmbiguousClaimedV4).runDuration === 60,
+          "A v4 Endurance node without explicit claim provenance is removed.");
+        const claimedV5WithHistory = loadProgress({
+          getItem: () => JSON.stringify({
+            ...v4DurationArtifact,
+            version: 5,
+            legacyRewardsClaimed: 1,
+            legacyClaimedNodeIds: ["endurance-duration-1"]
+          })
+        });
+        assert(claimedV5WithHistory.permanentNodeIds.includes("endurance-duration-1") &&
+          new BreakfinityGame(claimedV5WithHistory).runDuration === 70,
+          "A v5 Endurance node with explicit Legacy claim history is retained.");
         const staleV5Storage = new Map();
         staleV5Storage.set("stale", JSON.stringify({
           ...v4DurationArtifact,
           version: 5,
-          legacyRewardsClaimed: 0
+          legacyRewardsClaimed: 1
         }));
         const cleanedV5 = loadProgress({
           getItem: key => staleV5Storage.get(key),

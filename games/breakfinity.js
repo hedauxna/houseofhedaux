@@ -1451,6 +1451,7 @@ Brick health report:
       `  Legacy rewards claimed: ${game.progress.legacyRewardsClaimed}`,
       `  Normal purchased nodes: ${game.progress.purchasedNodeIds.join(", ") || "none"}`,
       `  Permanent Legacy nodes: ${game.progress.permanentNodeIds.join(", ") || "none"}`,
+      `  Claimed Legacy node history: ${game.progress.legacyClaimedNodeIds.join(", ") || "none"}`,
       `  Active combined nodes: ${activeNodeIds(game.progress).join(", ") || "none"}`,
       "  Current spawn probabilities:",
       ...campaignSpawnProbabilities(

@@ -30,6 +30,7 @@ export function newProgress() {
     levels: emptyLevels(),
     legacyEffects: emptyLegacyEffects(),
     permanentNodeIds: [],
+    legacyClaimedNodeIds: [],
     ...newCampaignProgress(),
     migrationReport: []
   };
@@ -87,6 +88,7 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   } else if (parsed?.version === progress.version && typeof storage.setItem === "function" &&
       (parsed.currencyUnits !== progress.currencyUnits ||
        JSON.stringify(parsed.permanentNodeIds || []) !== JSON.stringify(progress.permanentNodeIds || []) ||
+      JSON.stringify(parsed.legacyClaimedNodeIds || []) !== JSON.stringify(progress.legacyClaimedNodeIds || []) ||
        parsed.legacyEffects?.runDuration !== progress.legacyEffects?.runDuration)) {
     storage.setItem(key, JSON.stringify(progress));
   }
@@ -289,14 +291,16 @@ export function validateProgressV4(progress) {
 
 export function migrateProgressV4(progress) {
   const validated = validateProgressV4(progress);
-  const artifactBeforeAnyLegacyClaim = validated.legacyRewardsClaimed === 0;
-  const permanentNodeIds = artifactBeforeAnyLegacyClaim
-    ? validated.permanentNodeIds.filter(id => !id.startsWith("endurance-duration-"))
-    : [...validated.permanentNodeIds];
+  const claimedNodeIds = Array.isArray(validated.legacyClaimedNodeIds)
+    ? [...validated.legacyClaimedNodeIds] : [];
+  const permanentNodeIds = validated.permanentNodeIds.filter(id =>
+    !id.startsWith("endurance-duration-") || claimedNodeIds.includes(id)
+  );
   return validateProgressV5({
     ...validated,
     version: 5,
     permanentNodeIds,
+    legacyClaimedNodeIds: claimedNodeIds,
     legacyEffects: {
       ...validated.legacyEffects,
       runDuration: 60
@@ -309,13 +313,18 @@ export function validateProgressV5(progress) {
     throw new Error("Breakfinity save data is from an unsupported version.");
   }
   const validated = validateProgressV4({ ...progress, version: 4 });
-  const permanentNodeIds = validated.legacyRewardsClaimed > 0
-    ? validated.permanentNodeIds
-    : validated.permanentNodeIds.filter(id => !id.startsWith("endurance-duration-"));
+  const legacyClaimedNodeIds = Array.isArray(progress.legacyClaimedNodeIds)
+    ? [...new Set(progress.legacyClaimedNodeIds.filter(id => typeof id === "string"))]
+    : [];
+  const claimed = new Set(legacyClaimedNodeIds);
+  const permanentNodeIds = validated.permanentNodeIds.filter(id =>
+    !id.startsWith("endurance-duration-") || claimed.has(id)
+  );
   return {
     ...validated,
     version: 5,
     permanentNodeIds,
+    legacyClaimedNodeIds,
     legacyEffects: {
       ...validated.legacyEffects,
       runDuration: 60
@@ -329,6 +338,7 @@ export function activeNodeIds(progress) {
 
 export function startNewCampaign(progress, legacyNodeId = null) {
   const permanentNodeIds = [...(progress.permanentNodeIds || [])];
+  const legacyClaimedNodeIds = [...(progress.legacyClaimedNodeIds || [])];
   if (legacyNodeId !== null) {
     const legacyNode = ["power", "endurance", "fortune", "abundance"]
       .flatMap(branch => buildSkillBranch(branch))
@@ -342,6 +352,7 @@ export function startNewCampaign(progress, legacyNodeId = null) {
       throw new Error(`Legacy upgrade cannot be selected: ${legacyNodeId}`);
     }
     permanentNodeIds.push(legacyNodeId);
+    legacyClaimedNodeIds.push(legacyNodeId);
   } else if (progress.legacyRewardEligible && progress.pendingLegacyChoices.length) {
     throw new Error("The eligible Legacy reward cannot be skipped.");
   } else if (progress.pendingLegacyChoices.length) {
@@ -355,6 +366,7 @@ export function startNewCampaign(progress, legacyNodeId = null) {
     levels: emptyLevels(),
     legacyEffects: emptyLegacyEffects(),
     permanentNodeIds,
+    legacyClaimedNodeIds: [...new Set(legacyClaimedNodeIds)],
     legacyRewardsClaimed: progress.legacyRewardsClaimed + (legacyNodeId === null ? 0 : 1),
     legacyRewardClaimed: false,
     checkpointOutcome: null
@@ -370,6 +382,7 @@ export function abandonCampaign(progress) {
     levels: emptyLevels(),
     legacyEffects: emptyLegacyEffects(),
     permanentNodeIds: [...(progress.permanentNodeIds || [])],
+    legacyClaimedNodeIds: [...(progress.legacyClaimedNodeIds || [])],
     unlockedBrickTiers: ["red"],
     legacyRewardsClaimed: progress.legacyRewardsClaimed || 0,
     checkpointOutcome: null
