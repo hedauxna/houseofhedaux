@@ -98,7 +98,7 @@ Version 4 saves replace custom Legacy stat levels with `permanentNodeIds`. Legac
 
 ### Campaign reset duration fix
 
-Reset Campaign clears normal Endurance ownership and reinitializes the compatibility duration state to 60 seconds before rebuilding the run. Obsolete Phase 5A custom Legacy Endurance modifiers are discarded during v3 migration and are never converted into a permanent Endurance node. A permanent duration node is recognized only through `permanentNodeIds`; it applies once through the same total-duration table as a normal purchase. Fresh, Endurance I and Endurance II resets therefore calculate 60, 70 and 80 seconds respectively.
+Reset Campaign clears normal and permanent upgrade ownership, Legacy claim history and the compatibility duration state before rebuilding the run. Obsolete Phase 5A custom Legacy Endurance modifiers are discarded during v3 migration. A fresh reset therefore calculates 60 seconds and starts with no upgrades. Endurance I and II remain 70 and 80 seconds when legitimately purchased during a campaign or claimed through a completed campaign flow before the next manual reset.
 
 ### Campaign state audit
 

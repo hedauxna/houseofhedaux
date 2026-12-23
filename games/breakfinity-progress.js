@@ -382,10 +382,10 @@ export function abandonCampaign(progress) {
     purchasedNodeIds: [],
     levels: emptyLevels(),
     legacyEffects: emptyLegacyEffects(),
-    permanentNodeIds: [...(progress.permanentNodeIds || [])],
-    legacyClaimedNodeIds: [...(progress.legacyClaimedNodeIds || [])],
+    permanentNodeIds: [],
+    legacyClaimedNodeIds: [],
     unlockedBrickTiers: ["red"],
-    legacyRewardsClaimed: progress.legacyRewardsClaimed || 0,
+    legacyRewardsClaimed: 0,
     checkpointOutcome: null
   };
 }

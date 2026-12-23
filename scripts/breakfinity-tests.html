@@ -551,8 +551,10 @@
         const abandoned = progressModule.abandonCampaign(preCampaignReset);
         assert(abandoned.pendingLegacyChoices.length === 0 &&
           abandoned.legacyRewardEligible === false &&
-          abandoned.legacyRewardsClaimed === preCampaignReset.legacyRewardsClaimed,
-          "Abandoning a campaign grants no Legacy reward.");
+          abandoned.permanentNodeIds.length === 0 &&
+          abandoned.legacyClaimedNodeIds.length === 0 &&
+          abandoned.legacyRewardsClaimed === 0,
+          "Reset Campaign clears every upgrade and grants no Legacy reward.");
         const poweredLegacy = {
           ...newProgress(),
           permanentNodeIds: [
@@ -905,10 +907,11 @@
           savedReset.stageScore === 0 &&
           savedReset.currencyUnits === 0 &&
           savedReset.purchasedNodeIds.length === 0 &&
-          savedReset.permanentNodeIds.includes(selectedLegacy) &&
+          savedReset.permanentNodeIds.length === 0 &&
+          savedReset.legacyClaimedNodeIds.length === 0 &&
           savedReset.totalScore === lifetimeBeforeReset &&
-          savedReset.legacyRewardsClaimed === savedLegacy.legacyRewardsClaimed,
-          "RESET CAMPAIGN clears campaign state without awarding Legacy or removing lifetime progression.");
+          savedReset.legacyRewardsClaimed === 0,
+          "RESET CAMPAIGN clears campaign and permanent upgrades without removing lifetime progression.");
         const reloadedReset = loadProgress({
           getItem: () => JSON.stringify(savedReset)
         });
@@ -916,9 +919,7 @@
           reloadedReset.stageScore === 0 &&
           reloadedReset.campaignScore === 0 &&
           reloadedReset.currencyUnits === 0 &&
-          new BreakfinityGame(reloadedReset).timeRemaining ===
-            (reloadedReset.permanentNodeIds.some(id => id.startsWith("endurance-duration-"))
-              ? 70 : 60),
+          new BreakfinityGame(reloadedReset).timeRemaining === 60,
           "Reloading a reset save preserves zero campaign state and the correctly recalculated timer.");
         const duplicateClaimProgress = loadProgress({
           getItem: () => JSON.stringify({
