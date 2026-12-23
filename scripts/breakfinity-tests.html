@@ -568,6 +568,20 @@
         });
         assert(migratedClaimedV4.permanentNodeIds.includes("endurance-duration-1"),
           "A v4 Endurance node backed by a completed Legacy claim is retained.");
+        const staleV5Storage = new Map();
+        staleV5Storage.set("stale", JSON.stringify({
+          ...v4DurationArtifact,
+          version: 5,
+          legacyRewardsClaimed: 0
+        }));
+        const cleanedV5 = loadProgress({
+          getItem: key => staleV5Storage.get(key),
+          setItem: (key, value) => staleV5Storage.set(key, value)
+        }, "stale");
+        assert(cleanedV5.permanentNodeIds.every(id => !id.startsWith("endurance-duration-")) &&
+          new BreakfinityGame(cleanedV5).runDuration === 60 &&
+          !JSON.parse(staleV5Storage.get("stale")).permanentNodeIds.includes("endurance-duration-1"),
+          "An already-v5 mobile save is cleaned and persisted to 60 seconds on load.");
         const permanentEndurance = {
           ...freshAfterReset,
           permanentNodeIds: ["endurance-duration-1"]

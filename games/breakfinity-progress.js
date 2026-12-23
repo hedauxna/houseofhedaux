@@ -84,8 +84,10 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
         : parsed?.version === 4 ? migrateProgressV4(parsed) : validateProgressV5(parsed);
   if (parsed?.version !== progress.version && typeof storage.setItem === "function") {
     storage.setItem(key, JSON.stringify(progress));
-  } else if (parsed?.version === progress.version && parsed.currencyUnits !== progress.currencyUnits &&
-      typeof storage.setItem === "function") {
+  } else if (parsed?.version === progress.version && typeof storage.setItem === "function" &&
+      (parsed.currencyUnits !== progress.currencyUnits ||
+       JSON.stringify(parsed.permanentNodeIds || []) !== JSON.stringify(progress.permanentNodeIds || []) ||
+       parsed.legacyEffects?.runDuration !== progress.legacyEffects?.runDuration)) {
     storage.setItem(key, JSON.stringify(progress));
   }
   if (parsed?.version === 1 && typeof storage.setItem === "function") {
@@ -306,11 +308,16 @@ export function validateProgressV5(progress) {
   if (!progress || progress.version !== 5) {
     throw new Error("Breakfinity save data is from an unsupported version.");
   }
+  const validated = validateProgressV4({ ...progress, version: 4 });
+  const permanentNodeIds = validated.legacyRewardsClaimed > 0
+    ? validated.permanentNodeIds
+    : validated.permanentNodeIds.filter(id => !id.startsWith("endurance-duration-"));
   return {
-    ...validateProgressV4({ ...progress, version: 4 }),
+    ...validated,
     version: 5,
+    permanentNodeIds,
     legacyEffects: {
-      ...progress.legacyEffects,
+      ...validated.legacyEffects,
       runDuration: 60
     }
   };
