@@ -1077,6 +1077,8 @@ function mount() {
   const resetCampaignDialog = document.querySelector("#reset-campaign-dialog");
   const legacyReward = document.querySelector("#legacy-reward");
   const legacyChoices = document.querySelector("#legacy-choices");
+  const legacyOverview = document.querySelector("#legacy-overview");
+  const legacyOverviewContent = document.querySelector("#legacy-overview-content");
   const evolutionDiagnostics = document.querySelector("#evolution-diagnostics");
   const keys = new Set();
   let pointer = null;
@@ -1632,6 +1634,10 @@ Brick health report:
       const grantedNodes = [...nodes.values()]
         .filter(item => item.branch === node.branch && item.path === node.path && item.level <= node.level)
         .sort((left, right) => left.level - right.level);
+      const permanentIds = new Set(game.progress.permanentNodeIds || []);
+      const ownedNodes = grantedNodes.filter(item => permanentIds.has(item.id));
+      const newNodes = grantedNodes.filter(item => !permanentIds.has(item.id));
+      const tierLabel = item => ["I", "II", "III", "IV", "V"][item.level - 1];
       const button = document.createElement("button");
       button.type = "button";
       button.className = "legacy-choice";
@@ -1644,13 +1650,93 @@ Brick health report:
       const unlockLabel = document.createElement("span");
       unlockLabel.className = "legacy-unlocks";
       unlockLabel.textContent = `Unlocks: ${grantedNodes.map(item => item.name).join(" + ")}`;
-      button.append(title, permanence, unlockLabel);
+      const ownedLabel = document.createElement("span");
+      ownedLabel.className = "legacy-owned";
+      ownedLabel.textContent = `Already owned: ${ownedNodes.length
+        ? ownedNodes.map(tierLabel).join(" + ") : "None"}`;
+      const newLabel = document.createElement("span");
+      newLabel.className = "legacy-new";
+      newLabel.textContent = `New permanent unlock: ${newNodes.map(tierLabel).join(" + ")}`;
+      button.append(title, permanence, unlockLabel, ownedLabel, newLabel);
       button.addEventListener("click", () => startCampaignFromReward(id));
       return button;
     }));
   }
   if (params.has("breakfinityTest")) {
     window.breakfinityTestShowLegacyChoices = showLegacyChoices;
+  }
+
+  function refreshRunSummaryProgress() {
+    const displayStage = game.campaignCheckpointStage || game.progress.stage;
+    const displayTarget = game.campaignCheckpointTarget || game.progress.stageTarget;
+    const displayStageScore = game.campaignCheckpointScore || game.progress.stageScore;
+    const displayRun = game.campaignCheckpoint ? 5 : game.progress.stageRunsCompleted;
+    document.querySelector("#summary-stage-label").textContent =
+      `STAGE ${displayStage} - RUN ${Math.max(1, displayRun)}/5`;
+    document.querySelector("#summary-stage-score").textContent =
+      `${formatWholeNumber(displayStageScore)} / ${formatWholeNumber(displayTarget)}`;
+  }
+  if (params.has("breakfinityTest")) {
+    window.breakfinityTestRefreshRunSummaryProgress = refreshRunSummaryProgress;
+  }
+
+  function renderLegacyOverview() {
+    const permanentIds = new Set(game.progress.permanentNodeIds || []);
+    legacyOverviewContent.replaceChildren(...SKILL_BRANCHES.map(branch => {
+      const section = document.createElement("section");
+      section.className = "legacy-overview-branch";
+      section.style.setProperty("--branch-color", branch.color);
+      const heading = document.createElement("h3");
+      heading.textContent = branch.name;
+      section.append(heading);
+      const ownedPaths = orderedSkillPaths(branch.id)
+        .map(path => path.filter(node => permanentIds.has(node.id)))
+        .filter(path => path.length > 0);
+      if (!ownedPaths.length) {
+        const empty = document.createElement("p");
+        empty.className = "legacy-overview-empty";
+        empty.textContent = "No permanent nodes owned";
+        section.append(empty);
+        return section;
+      }
+      for (const ownedNodes of ownedPaths) {
+        const path = document.createElement("div");
+        path.className = "legacy-owned-path";
+        const highest = ownedNodes.at(-1);
+        const title = document.createElement("strong");
+        title.textContent = pathName(ownedNodes);
+        const tiers = document.createElement("span");
+        tiers.textContent = `Owned tiers: ${ownedNodes.map(node =>
+          ["I", "II", "III", "IV", "V"][node.level - 1]).join(" + ")}`;
+        const highestLabel = document.createElement("span");
+        highestLabel.className = "legacy-highest";
+        highestLabel.textContent = `Highest: ${highest.name}`;
+        const effect = document.createElement("span");
+        effect.className = "legacy-effect";
+        effect.textContent = `Granted effects: ${ownedNodes.map(node => node.effect).join("; ")}`;
+        path.append(title, tiers, highestLabel, effect);
+        section.append(path);
+      }
+      return section;
+    }));
+  }
+
+  function openLegacyOverview() {
+    renderLegacyOverview();
+    legacyOverview.hidden = false;
+    document.querySelector("#close-legacy-overview").focus({ preventScroll: true });
+  }
+
+  function closeLegacyOverview() {
+    legacyOverview.hidden = true;
+    document.querySelector("#view-owned-legacy").focus({ preventScroll: true });
+  }
+
+  document.querySelector("#view-owned-legacy").addEventListener("click", openLegacyOverview);
+  document.querySelector("#close-legacy-overview").addEventListener("click", closeLegacyOverview);
+  if (params.has("breakfinityTest")) {
+    window.breakfinityTestOpenLegacyOverview = openLegacyOverview;
+    window.breakfinityTestCloseLegacyOverview = closeLegacyOverview;
   }
 
   function startCampaignFromReward(legacyUpgradeId = null) {
@@ -1884,14 +1970,7 @@ Brick health report:
         unlockQueue.length = 0;
         unlockNotice.hidden = true;
         unlockNotificationActive = false;
-        document.querySelector("#summary-score").textContent = formatWholeNumber(game.runScore);
-        const displayStage = game.campaignCheckpointStage || game.progress.stage;
-        const displayTarget = game.campaignCheckpointTarget || game.progress.stageTarget;
-        const displayStageScore = game.campaignCheckpointScore || game.progress.stageScore;
-        document.querySelector("#summary-stage-label").textContent =
-          `Stage ${displayStage} · Run ${game.campaignCheckpoint ? 5 : game.progress.stageRunsCompleted}/5`;
-        document.querySelector("#summary-stage-score").textContent =
-          `${formatWholeNumber(displayStageScore)} / ${formatWholeNumber(displayTarget)}`;
+        refreshRunSummaryProgress();
         document.querySelector("#run-complete-kicker").textContent =
           game.campaignCheckpoint === "stage-complete" ? "STAGE COMPLETE" :
             game.progress.campaignComplete ? "CAMPAIGN COMPLETE" : "RUN RESULTS";

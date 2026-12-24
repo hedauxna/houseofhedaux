@@ -70,8 +70,12 @@
           wholeCash(35.9) === 8 &&
           displayCash(35.9) === "$8",
           "Cash rewards and saved balances floor to whole dollars without display mismatch.");
-        assert(campaign.stageTarget(1) === 1000,
-          "Stage 1 uses a 1,000 cumulative score target.");
+        assert(
+          [1, 2, 3, 4, 5].map(stage => campaign.stageTarget(stage)).join(",") ===
+            "1000,10000,100000,1000000,10000000" &&
+          campaign.stageTarget(6) === 5_000_000_000,
+          "Stages 1-5 use the temporary cumulative targets while Stage 6 remains unchanged."
+        );
         assert(wholeCash(cashUnits(31.9)) < 8 &&
           wholeCash(cashUnits(32)) >= 8,
           "A $7 balance cannot afford $8, while an $8 balance can.");
@@ -900,13 +904,54 @@
         visibleGame.state = "playing";
         visibleGame.timeRemaining = 1;
         visibleGame.completeRun();
+        frame.contentWindow.breakfinityTestRefreshRunSummaryProgress();
+        assert(document.querySelector("#summary-stage-label").textContent === "STAGE 2 - RUN 5/5" &&
+          document.querySelector("#summary-stage-score").textContent.includes("/ 100"),
+          "Run Complete displays the completed stage and Run 5 position with separate stage progress.");
         frame.contentWindow.breakfinityTestShowLegacyChoices();
         assert(document.querySelectorAll(".legacy-choice").length === 3 &&
           document.querySelector("#legacy-reward").hidden === false &&
           document.querySelector("#next-run").hidden,
           "A failed Stage 2 checkpoint presents three Legacy choices.");
+        const comparisonChoiceId = document.querySelector(".legacy-choice").dataset.legacyId;
+        const comparisonBranch = comparisonChoiceId.split("-")[0];
+        const comparisonPath = comparisonChoiceId.split("-").slice(1, -1).join("-");
+        const comparisonTierOne = skills.nodeId(comparisonBranch, comparisonPath, 1);
+        const temporaryOnlyNode = skills.SKILL_BRANCHES
+          .flatMap(branch => skills.buildSkillBranch(branch.id))
+          .find(node => node.level === 1 &&
+            !(node.branch === comparisonBranch && node.path === comparisonPath));
+        visibleGame.progress.permanentNodeIds = [comparisonTierOne];
+        visibleGame.progress.purchasedNodeIds = [temporaryOnlyNode.id];
+        frame.contentWindow.breakfinityTestShowLegacyChoices();
+        const comparisonCard = document.querySelector(
+          `[data-legacy-id="${comparisonChoiceId}"]`
+        );
+        assert(comparisonCard.textContent.includes("Already owned: I") &&
+          comparisonCard.textContent.includes("New permanent unlock: II"),
+          "Legacy cards distinguish already permanent and newly granted tiers.");
+        const offeredBeforeOverview = [...document.querySelectorAll(".legacy-choice")]
+          .map(card => card.dataset.legacyId);
+        frame.contentWindow.breakfinityTestOpenLegacyOverview();
+        assert(!document.querySelector("#legacy-overview").hidden &&
+          document.querySelector("#legacy-overview").textContent.includes("PERMANENT PROGRESSION") &&
+          document.querySelector("#legacy-overview").textContent.includes("Owned tiers: I") &&
+          !document.querySelector("#legacy-overview").textContent.includes(temporaryOnlyNode.name),
+          "Legacy overview displays permanent ownership only and excludes temporary campaign purchases.");
+        frame.contentWindow.breakfinityTestCloseLegacyOverview();
+        assert(document.querySelector("#legacy-overview").hidden &&
+          offeredBeforeOverview.join(",") === [...document.querySelectorAll(".legacy-choice")]
+            .map(card => card.dataset.legacyId).join(",") &&
+          visibleGame.progress.campaignComplete &&
+          visibleGame.progress.permanentNodeIds.join(",") === comparisonTierOne,
+          "Legacy overview returns to the same offered cards and preserves Game Over state.");
         frame.style.width = "360px";
         frame.style.height = "640px";
+        frame.contentWindow.breakfinityTestOpenLegacyOverview();
+        assert(document.querySelector("#close-legacy-overview").getBoundingClientRect().bottom <=
+          frame.contentWindow.innerHeight,
+          "Legacy overview Back navigation is accessible in a mobile portrait viewport.");
+        frame.contentWindow.breakfinityTestCloseLegacyOverview();
         const legacyCards = [...document.querySelectorAll(".legacy-choice")];
         assert(legacyCards.every(card => {
           const rect = card.getBoundingClientRect();
@@ -914,10 +959,15 @@
             rect.bottom <= frame.contentWindow.innerHeight &&
             rect.right <= frame.contentWindow.innerWidth;
         }), "All three Legacy cards fit within a 360x640 mobile portrait viewport.");
+        assert(!document.querySelector("#summary-score") &&
+          document.querySelector("#summary-stage-label").textContent.includes("STAGE") &&
+          document.querySelector("#summary-stage-label").textContent.includes("RUN"),
+          "Run results replace the duplicate score row with the stage and run position.");
         const selectedLegacy = document.querySelector(".legacy-choice").dataset.legacyId;
         document.querySelector(`[data-legacy-id="${selectedLegacy}"]`).click();
         const savedLegacy = JSON.parse(localStorage.getItem("breakfinity.test.v1"));
         assert(savedLegacy.permanentNodeIds.includes(selectedLegacy) &&
+          new Set(savedLegacy.permanentNodeIds).size === savedLegacy.permanentNodeIds.length &&
           savedLegacy.purchasedNodeIds.length === 0 &&
           !savedLegacy.legacyRewardClaimed &&
           savedLegacy.legacyRewardsClaimed === 1,

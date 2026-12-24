@@ -56,8 +56,8 @@
             <div><span>FINAL RUN SCORE</span><strong id="summary-final-score">0</strong></div>
           </div>
           <dl class="run-complete-stats">
-            <div><dt>Run Score</dt><dd id="summary-score">0</dd></div>
-            <div class="stage-checkpoint-row"><dt id="summary-stage-label">Stage 1 · Run 1/5</dt><dd id="summary-stage-score">0 / 1,000</dd></div>
+            <div class="summary-run-position"><dt id="summary-stage-label">STAGE 1 - RUN 1/5</dt><dd>COMPLETED</dd></div>
+            <div class="stage-checkpoint-row"><dt>Stage Progress</dt><dd id="summary-stage-score">0 / 1,000</dd></div>
             <div><dt>Campaign Score</dt><dd class="total-score-transfer"><span id="total-score-previous">0</span><span aria-hidden="true">+</span><em id="total-score-run">0</em><span aria-hidden="true">=</span><strong id="total-score-value">0</strong></dd></div>
             <div><dt>Total Damage Dealt</dt><dd id="summary-damage">0</dd></div>
             <div><dt>Bricks Destroyed</dt><dd id="summary-bricks">0</dd></div>
@@ -79,7 +79,10 @@
             <p id="tree-evolution-target">NEXT UNLOCK: 250 · PROGRESS: 0%</p>
           </section>
           <section id="legacy-reward" class="legacy-reward" aria-labelledby="legacy-reward-title" hidden>
-            <p id="legacy-reward-title">CHOOSE YOUR LEGACY</p>
+            <div class="legacy-reward-heading">
+              <p id="legacy-reward-title">CHOOSE YOUR LEGACY</p>
+              <button id="view-owned-legacy" type="button">VIEW OWNED LEGACY</button>
+            </div>
             <div id="legacy-choices" class="legacy-choices"></div>
           </section>
           <div class="summary-actions">
@@ -130,6 +133,16 @@
             </div>
           </div>
         </div>
+      </section>
+      <section id="legacy-overview" class="legacy-overview" aria-labelledby="legacy-overview-title" hidden>
+        <header class="legacy-overview-header">
+          <div>
+            <p>PERMANENT PROGRESSION</p>
+            <h2 id="legacy-overview-title">OWNED LEGACY</h2>
+          </div>
+          <button id="close-legacy-overview" type="button">BACK</button>
+        </header>
+        <div id="legacy-overview-content" class="legacy-overview-content"></div>
       </section>
       <section id="reset-campaign-dialog" class="reset-campaign-dialog" role="dialog" aria-modal="true" aria-labelledby="reset-campaign-title" hidden>
         <div class="reset-campaign-card">

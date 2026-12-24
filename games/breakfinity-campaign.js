@@ -4,10 +4,10 @@ export const RUNS_PER_STAGE = 5;
 
 export const STAGE_TARGETS = Object.freeze([
   1_000,
+  10_000,
+  100_000,
   1_000_000,
-  25_000_000,
-  250_000_000,
-  1_000_000_000,
+  10_000_000,
   5_000_000_000
 ]);
 
