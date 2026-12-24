@@ -375,7 +375,7 @@ export function startNewCampaign(progress, legacyNodeId = null) {
   return {
     ...progress,
     ...newCampaignProgress(progress.campaignNumber + 1),
-    currencyUnits: 0,
+    currencyUnits: legacyNodeId === null ? 0 : progress.currencyUnits,
     purchasedNodeIds: [],
     levels: emptyLevels(),
     legacyEffects: emptyLegacyEffects(),

@@ -531,13 +531,13 @@
           .filter(node =>
             node.path === failedCampaign.pendingLegacyChoices[0].split("-").slice(1, -1).join("-") &&
             node.level <= 2);
-        assert(legacyReset.currencyUnits === 0 &&
+        assert(legacyReset.currencyUnits === preCampaignReset.currencyUnits &&
           legacyReset.purchasedNodeIds.length === 0 &&
           legacyReset.levels.power.damage === 0 &&
           legacyReset.campaignNumber === 2 &&
           selectedLegacyNodes.every(node => legacyReset.permanentNodeIds.includes(node.id)) &&
           legacyReset.unlockedBrickTiers.join(",") === "red",
-          "A Stage 2 Legacy grants the complete I-II path while the new campaign resets to Red.");
+          "A Stage 2 Legacy grants the complete I-II path, carries cash forward and resets to Red.");
         const stageTwoCandidates = campaign.eligibleLegacyNodes(
           ["power-damage-1"], 2, () => 0
         ).map(id => skills.buildSkillBranch(id.split("-")[0]).find(node => node.id === id));
@@ -972,9 +972,10 @@
         assert(savedLegacy.permanentNodeIds.includes(selectedLegacy) &&
           new Set(savedLegacy.permanentNodeIds).size === savedLegacy.permanentNodeIds.length &&
           savedLegacy.purchasedNodeIds.length === 0 &&
+          savedLegacy.currencyUnits > 0 &&
           !savedLegacy.legacyRewardClaimed &&
           savedLegacy.legacyRewardsClaimed === 1,
-          "Choosing a Legacy persists its node and starts a fresh cash-upgrade campaign.");
+          "Choosing a Legacy persists its node and starts a fresh upgrade campaign with carried cash.");
         const completionShell = document.querySelector(".game-shell");
         const completionMessage = document.querySelector("#message");
         const completionSummary = document.querySelector("#run-summary");
