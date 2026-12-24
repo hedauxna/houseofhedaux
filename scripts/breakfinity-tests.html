@@ -577,6 +577,7 @@
           "Stage 2 Legacy choices offer only eligible Tier II paths.");
         assert(!legacyReset.legacyRewardClaimed &&
           legacyReset.legacyRewardsClaimed === preCampaignReset.legacyRewardsClaimed + 1 &&
+          legacyReset.preRunShopPending &&
           legacyReset.pendingLegacyChoices.length === 0,
           "Selecting a Legacy increments the lifetime claim count and starts an unclaimed campaign.");
         for (const stage of [3, 4, 5]) {
@@ -1053,16 +1054,94 @@
           document.querySelector("#summary-stage-label").textContent.includes("STAGE") &&
           document.querySelector("#summary-stage-label").textContent.includes("RUN"),
           "Run results replace the duplicate score row with the stage and run position.");
+        assert(!document.querySelector("#game-over-explanation").hidden &&
+          document.querySelector("#game-over-explanation").textContent.includes("CAMPAIGN COMPLETE") &&
+          document.querySelector("#game-over-explanation").textContent.includes("TARGET NOT REACHED") &&
+          document.querySelector("#game-over-explanation").textContent.includes("saved cash"),
+          "Game Over explains target failure, Legacy choice and carried-over cash.");
+        visibleGame.progress.currencyUnits = 2000;
         const selectedLegacy = document.querySelector(".legacy-choice").dataset.legacyId;
-        document.querySelector(`[data-legacy-id="${selectedLegacy}"]`).click();
+        const selectedLegacyButton = document.querySelector(
+          `[data-legacy-id="${selectedLegacy}"]`
+        );
+        selectedLegacyButton.click();
+        selectedLegacyButton.click();
         const savedLegacy = JSON.parse(localStorage.getItem("breakfinity.test.v1"));
         assert(savedLegacy.permanentNodeIds.includes(selectedLegacy) &&
           new Set(savedLegacy.permanentNodeIds).size === savedLegacy.permanentNodeIds.length &&
           savedLegacy.purchasedNodeIds.length === 0 &&
-          savedLegacy.currencyUnits > 0 &&
+          savedLegacy.currencyUnits === 2000 &&
+          savedLegacy.preRunShopPending &&
           !savedLegacy.legacyRewardClaimed &&
           savedLegacy.legacyRewardsClaimed === 1,
-          "Choosing a Legacy persists its node and starts a fresh upgrade campaign with carried cash.");
+          "Choosing a Legacy persists it once, carries exact cash and saves the pre-run shop state.");
+        assert(document.querySelector(".game-shell").classList.contains("upgrades-active") &&
+          !document.querySelector("#upgrades-screen").hidden &&
+          document.querySelector("#close-upgrades").hidden &&
+          document.querySelector("#start-next-run").textContent === "START RUN 1" &&
+          document.querySelector("#upgrade-balance").textContent === "$500" &&
+          visibleGame.progress.stage === 1 &&
+          visibleGame.progress.stageRunsCompleted === 0,
+          "Legacy selection opens the Skill Tree before Run 1 with carried cash.");
+        const branchExpectations = [
+          ["POWER", "rgb(239, 89, 103)"],
+          ["ENDURANCE", "rgb(85, 191, 242)"],
+          ["FORTUNE", "rgb(232, 189, 77)"],
+          ["ABUNDANCE", "rgb(82, 201, 133)"]
+        ];
+        for (const [name, color] of branchExpectations) {
+          const tab = [...document.querySelectorAll(".skill-tab")]
+            .find(button => button.textContent === name);
+          tab.click();
+          const activeTab = [...document.querySelectorAll(".skill-tab")]
+            .find(button => button.textContent === name);
+          const tabStyle = frame.contentWindow.getComputedStyle(activeTab);
+          assert(activeTab.classList.contains("active") &&
+            tabStyle.backgroundColor === color &&
+            tabStyle.borderColor === color,
+            `${name} uses its branch colour as the selected tab fill and border.`);
+          for (const inactive of document.querySelectorAll(".skill-tab:not(.active)")) {
+            assert(inactive.style.getPropertyValue("--branch-color") &&
+              frame.contentWindow.getComputedStyle(inactive).borderColor !==
+                "rgb(53, 84, 110)",
+              "Inactive Skill Tree tabs retain their branch-coloured borders.");
+          }
+        }
+        const affordablePurchase = document.querySelector(".path-progress-node.available");
+        affordablePurchase.click();
+        const purchaseCostUnits = Number(document.querySelector("#upgrade-modal-cost")
+          .textContent.replace(/\D/g, "")) * 4;
+        document.querySelector("#upgrade-modal-purchase").click();
+        assert(visibleGame.progress.purchasedNodeIds.length === 1 &&
+          visibleGame.progress.currencyUnits === 2000 - purchaseCostUnits &&
+          visibleGame.progress.permanentNodeIds.includes(selectedLegacy),
+          "Carried cash buys temporary upgrades in the post-Legacy shop without removing permanent ownership.");
+        document.querySelector("#start-next-run").click();
+        document.querySelector("#start-next-run").click();
+        const startedSavedCampaign = JSON.parse(
+          localStorage.getItem("breakfinity.test.v1")
+        );
+        assert(!visibleGame.progress.preRunShopPending &&
+          !startedSavedCampaign.preRunShopPending &&
+          visibleGame.state === "ready" &&
+          !visibleGame.runStarted &&
+          visibleGame.currentRunNumber === 1 &&
+          visibleGame.progress.purchasedNodeIds.length === 1 &&
+          skills.activeNodeIds(visibleGame.progress).includes(
+            visibleGame.progress.purchasedNodeIds[0]
+          ),
+          "Start Run 1 clears the pending flag once and applies purchased plus permanent upgrades.");
+        const restoredPreRunShop = loadProgress({
+          getItem: () => JSON.stringify({
+            ...newProgress(),
+            currencyUnits: 80,
+            preRunShopPending: true
+          })
+        });
+        assert(restoredPreRunShop.preRunShopPending &&
+          restoredPreRunShop.currencyUnits === 80 &&
+          restoredPreRunShop.stage === 1,
+          "Reloading a pending new campaign preserves its cash and pre-run shop state.");
         const completionShell = document.querySelector(".game-shell");
         const completionMessage = document.querySelector("#message");
         const completionSummary = document.querySelector("#run-summary");

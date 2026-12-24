@@ -33,7 +33,8 @@ export function newCampaignProgress(campaignNumber = 1) {
     legacyRewardEligible: false,
     legacyRewardClaimed: false,
     legacyRewardsClaimed: 0,
-    pendingLegacyChoices: []
+    pendingLegacyChoices: [],
+    preRunShopPending: false
   };
 }
 

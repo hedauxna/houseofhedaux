@@ -222,6 +222,7 @@ export function validateProgressV3(progress) {
     legacyUpgrades: { ...legacyUpgrades },
     stageRunScores: normalizedStageRunScores,
     campaignRunScores,
+    preRunShopPending: progress.preRunShopPending === true,
     legacyRewardEligible,
     legacyRewardClaimed,
     legacyRewardsClaimed,
@@ -387,6 +388,7 @@ export function startNewCampaign(progress, legacyNodeId = null) {
     unlockedBrickTiers: ["red"],
     legacyRewardsClaimed: progress.legacyRewardsClaimed + (legacyNodeId === null ? 0 : 1),
     legacyRewardClaimed: false,
+    preRunShopPending: legacyNodeId !== null,
     checkpointOutcome: null
   };
 }

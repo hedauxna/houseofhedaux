@@ -1059,6 +1059,7 @@ function mount() {
   const title = document.querySelector("#message-title");
   const hint = document.querySelector("#message-hint");
   const summary = document.querySelector("#run-summary");
+  const gameOverExplanation = document.querySelector("#game-over-explanation");
   const startNextRun = document.querySelector("#start-next-run");
   const openUpgradesButton = document.querySelector("#open-upgrades");
   const upgradeScreen = document.querySelector("#upgrades-screen");
@@ -1107,6 +1108,7 @@ function mount() {
   let scoreAnimationToken = 0;
   const unlockQueue = [];
   let selectedBranchId = "power";
+  let legacyRewardSelecting = false;
   let modalReturnFocus = null;
   let confirmationTimer = 0;
   let missedBallNoticeTimer = 0;
@@ -1409,11 +1411,15 @@ Brick health report:
     message.hidden = true;
     upgradeScreen.hidden = false;
     selectedBranchId = "power";
+    document.querySelector("#close-upgrades").hidden = game.progress.preRunShopPending;
     refreshSkillTree();
     refreshUpgradeProgressButton();
-    document.querySelector("#close-upgrades").focus();
+    const initialFocus = game.progress.preRunShopPending
+      ? startNextRun : document.querySelector("#close-upgrades");
+    initialFocus.focus();
   }
   function closeUpgrades() {
+    if (game.progress.preRunShopPending) return;
     closeUpgradeModal(false);
     upgradesOpen = false;
     gameShell.classList.remove("upgrades-active");
@@ -1440,11 +1446,14 @@ Brick health report:
   document.querySelector("#close-upgrades").addEventListener("click", closeUpgrades);
 
   function refreshUpgradeProgressButton() {
-    const canContinue = game.state === "complete" && !game.progress.campaignComplete;
+    const startingCampaign = game.progress.preRunShopPending === true;
+    const canContinue = startingCampaign ||
+      game.state === "complete" && !game.progress.campaignComplete;
     startNextRun.hidden = !canContinue;
     startNextRun.disabled = !canContinue;
-    startNextRun.textContent = game.campaignCheckpoint === "stage-complete"
-      ? `START STAGE ${game.progress.stage + 1}` : "START NEXT RUN";
+    startNextRun.textContent = startingCampaign ? "START RUN 1"
+      : game.campaignCheckpoint === "stage-complete"
+        ? `START STAGE ${game.progress.stage + 1}` : "START NEXT RUN";
   }
 
   function refreshEvolutionDiagnostics() {
@@ -1638,6 +1647,7 @@ Brick health report:
   function showLegacyChoices() {
     const choices = game.progress.pendingLegacyChoices;
     legacyReward.hidden = choices.length === 0;
+    gameOverExplanation.hidden = choices.length === 0;
     if (choices.length) {
       openUpgradesButton.hidden = true;
       startNextRun.hidden = true;
@@ -1677,7 +1687,19 @@ Brick health report:
       newLabel.className = "legacy-new";
       newLabel.textContent = `New permanent unlock: ${newNodes.map(tierLabel).join(" + ")}`;
       button.append(title, permanence, unlockLabel, ownedLabel, newLabel);
-      button.addEventListener("click", () => startCampaignFromReward(id));
+      button.addEventListener("click", () => {
+        if (legacyRewardSelecting) return;
+        legacyRewardSelecting = true;
+        legacyChoices.querySelectorAll("button").forEach(choice => {
+          choice.disabled = true;
+        });
+        if (!startCampaignFromReward(id)) {
+          legacyRewardSelecting = false;
+          legacyChoices.querySelectorAll("button").forEach(choice => {
+            choice.disabled = false;
+          });
+        }
+      });
       return button;
     }));
   }
@@ -1759,6 +1781,9 @@ Brick health report:
   }
 
   function startCampaignFromReward(legacyUpgradeId = null) {
+    if (!game.progress.campaignComplete ||
+        !game.progress.legacyRewardEligible ||
+        !game.progress.pendingLegacyChoices.length) return false;
     clearScorePresentation();
     const updated = startNewCampaign(game.progress, legacyUpgradeId);
     if (!persistProgress(updated)) return false;
@@ -1772,8 +1797,11 @@ Brick health report:
     legacyReward.hidden = true;
     openUpgradesButton.hidden = false;
     openUpgradesButton.disabled = false;
+    gameOverExplanation.hidden = true;
     controls.classList.remove("target-achieved");
     refreshStageProgress();
+    openUpgrades();
+    legacyRewardSelecting = false;
     return true;
   }
 
@@ -1874,11 +1902,15 @@ Brick health report:
     resetGame();
   });
   function continueFromSkillTree() {
-    if (!upgradesOpen || game.state !== "complete" || game.progress.campaignComplete ||
+    const startingCampaign = game.progress.preRunShopPending === true;
+    if (!upgradesOpen ||
+        !startingCampaign && (game.state !== "complete" || game.progress.campaignComplete) ||
         startNextRun.disabled) return;
     startNextRun.disabled = true;
     clearScorePresentation();
-    const updated = advanceCampaignCheckpoint(game.progress);
+    const updated = startingCampaign
+      ? { ...game.progress, preRunShopPending: false }
+      : advanceCampaignCheckpoint(game.progress);
     if (!persistProgress(updated)) {
       startNextRun.disabled = false;
       return;
@@ -2024,7 +2056,10 @@ Brick health report:
         openUpgradesButton.hidden = game.progress.campaignComplete;
         legacyReward.hidden = true;
         if (game.progress.campaignComplete) {
+          gameOverExplanation.hidden = false;
           showLegacyChoices();
+        } else {
+          gameOverExplanation.hidden = true;
         }
         refreshUpgradeProgressButton();
         animateTotalScoreTransfer();
@@ -2055,6 +2090,7 @@ Brick health report:
     render(ctx, game, game.state === "complete" ? 0 : time);
     requestAnimationFrame(frame);
   }
+  if (game.progress.preRunShopPending) openUpgrades();
   requestAnimationFrame(frame);
 }
 
