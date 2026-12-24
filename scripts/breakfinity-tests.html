@@ -580,11 +580,14 @@
         const abandoned = progressModule.abandonCampaign(preCampaignReset);
         assert(abandoned.pendingLegacyChoices.length === 0 &&
           abandoned.legacyRewardEligible === false &&
-          abandoned.permanentNodeIds.length === 1 &&
-          abandoned.legacyClaimedNodeIds.length === preCampaignReset.legacyClaimedNodeIds.length &&
-          abandoned.legacyRewardsClaimed === preCampaignReset.legacyRewardsClaimed &&
+          abandoned.permanentNodeIds.length === 0 &&
+          abandoned.legacyClaimedNodeIds.length === 0 &&
+          abandoned.legacyRewardsClaimed === 0 &&
+          abandoned.totalScore === 0 &&
+          abandoned.bestRunScore === 0 &&
+          abandoned.runCount === 0 &&
           abandoned.unlockedBrickTiers.join(",") === "red",
-          "Reset Campaign clears campaign progress while preserving permanent Legacy ownership.");
+          "Reset Campaign clears scores, statistics and permanent Legacy ownership.");
         const poweredLegacy = {
           ...newProgress(),
           permanentNodeIds: [
@@ -1027,9 +1030,11 @@
         const resetNormalNode = ["power-damage-1", "power-critical-1",
           "fortune-currency-1", "abundance-production-1"]
           .find(id => !savedLegacy.permanentNodeIds.includes(id));
-        const lifetimeBeforeReset = savedLegacy.totalScore;
         visibleGame.progress = {
           ...visibleGame.progress,
+          totalScore: 9999,
+          bestRunScore: 8888,
+          runCount: 7,
           currencyUnits: 400,
           stage: 3,
           stageScore: 999,
@@ -1045,12 +1050,14 @@
           savedReset.stageScore === 0 &&
           savedReset.currencyUnits === 0 &&
           savedReset.purchasedNodeIds.length === 0 &&
-          savedReset.permanentNodeIds.length === savedLegacy.permanentNodeIds.length &&
-          savedReset.legacyClaimedNodeIds.length === savedLegacy.legacyClaimedNodeIds.length &&
-          savedReset.totalScore === lifetimeBeforeReset &&
-          savedReset.legacyRewardsClaimed === savedLegacy.legacyRewardsClaimed &&
+          savedReset.permanentNodeIds.length === 0 &&
+          savedReset.legacyClaimedNodeIds.length === 0 &&
+          savedReset.totalScore === 0 &&
+          savedReset.bestRunScore === 0 &&
+          savedReset.runCount === 0 &&
+          savedReset.legacyRewardsClaimed === 0 &&
           savedReset.unlockedBrickTiers.join(",") === "red",
-          "RESET CAMPAIGN preserves permanent lifetime progression while resetting campaign state.");
+          "RESET CAMPAIGN clears all scores and progression and restores Red ownership.");
         const reloadedReset = loadProgress({
           getItem: () => JSON.stringify(savedReset)
         });
@@ -1058,8 +1065,15 @@
           reloadedReset.stageScore === 0 &&
           reloadedReset.campaignScore === 0 &&
           reloadedReset.currencyUnits === 0 &&
-          new BreakfinityGame(reloadedReset).timeRemaining === 60,
-          "Reloading a reset save preserves zero campaign state and the correctly recalculated timer.");
+          new BreakfinityGame(reloadedReset).timeRemaining === 60 &&
+          new BreakfinityGame(reloadedReset).bricks.every(brick =>
+            brick.tier === "red"),
+          "Reloading a reset save restores a 60-second run and Red-only starting bricks.");
+        assert(visibleGame.timeRemaining === 60 &&
+          visibleGame.bricks.length === 6 &&
+        visibleGame.bricks.every(brick => brick.tier === "red") &&
+          visibleGame.totalCurrency === 0,
+          "The active game immediately returns to the fresh timer, six bricks, Red colour and zero cash.");
         const duplicateClaimProgress = loadProgress({
           getItem: () => JSON.stringify({
             ...savedLegacy,

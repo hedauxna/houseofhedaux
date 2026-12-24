@@ -388,18 +388,8 @@ export function startNewCampaign(progress, legacyNodeId = null) {
   };
 }
 
-export function abandonCampaign(progress) {
-  return {
-    ...progress,
-    ...newCampaignProgress(progress.campaignNumber + 1),
-    currencyUnits: 0,
-    purchasedNodeIds: [],
-    levels: emptyLevels(),
-    legacyEffects: emptyLegacyEffects(),
-    unlockedBrickTiers: ["red"],
-    legacyRewardsClaimed: progress.legacyRewardsClaimed,
-    checkpointOutcome: null
-  };
+export function abandonCampaign() {
+  return newProgress();
 }
 
 function normalizeLegacyEffects(input = {}) {

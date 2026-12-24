@@ -1769,6 +1769,7 @@ Brick health report:
     previousTime = null;
     keys.clear();
     legacyReward.hidden = true;
+    legacyOverview.hidden = true;
     refreshStageProgress();
     return true;
   }
@@ -1788,6 +1789,7 @@ Brick health report:
     upgradeScreen.hidden = true;
     shownState = "";
     developerMenu.open = false;
+    legacyOverview.hidden = true;
     canvas.focus({ preventScroll: true });
   }
   developerMenu.hidden = !params.has("breakfinityDebug");
