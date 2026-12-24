@@ -4,10 +4,10 @@ export const RUNS_PER_STAGE = 5;
 
 export const STAGE_TARGETS = Object.freeze([
   1_000,
-  10_000,
-  100_000,
-  1_000_000,
+  50_000,
+  500_000,
   10_000_000,
+  100_000_000,
   5_000_000_000
 ]);
 
@@ -83,18 +83,15 @@ export function recordCampaignRun(progress, runScore) {
     };
   }
   if (stageTargetAchieved) {
-    const nextStage = progress.stage + 1;
     return {
       ...progress,
       campaignRunsCompleted,
       campaignScore,
-      stage: nextStage,
-      stageRunsCompleted: 0,
-      stageScore: 0,
-      stageRunScores: [],
+      stageRunsCompleted,
+      stageScore,
+      stageRunScores,
       campaignRunScores,
-      stageTarget: stageTarget(nextStage),
-      stageTargetAchieved: false,
+      stageTargetAchieved: true,
       campaignComplete: false,
       checkpointOutcome: "stage-complete"
     };
@@ -115,4 +112,22 @@ export function recordCampaignRun(progress, runScore) {
     pendingLegacyChoices: eligibleLegacyNodes(progress.permanentNodeIds || [], progress.stage),
     checkpointOutcome: "campaign-complete"
   };
+}
+
+export function advanceCampaignCheckpoint(progress) {
+  if (progress.campaignComplete || !progress.checkpointOutcome) return progress;
+  if (progress.checkpointOutcome === "stage-complete") {
+    const nextStage = progress.stage + 1;
+    return {
+      ...progress,
+      stage: nextStage,
+      stageRunsCompleted: 0,
+      stageScore: 0,
+      stageRunScores: [],
+      stageTarget: stageTarget(nextStage),
+      stageTargetAchieved: false,
+      checkpointOutcome: null
+    };
+  }
+  return { ...progress, checkpointOutcome: null };
 }

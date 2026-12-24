@@ -84,7 +84,7 @@ Losing the final active ball applies the centrally configured 10-second penalty 
 
 ### Phase 5A campaign and Legacy foundation
 
-Breakfinity now groups five campaign runs into a stage. Stage score is cumulative, live progress fills the existing control-zone bar, and the target changes to gold with a one-time celebration when reached. Stage targets are centralised in `games/breakfinity-campaign.js`; the temporary table is 1,000 / 10,000 / 100,000 / 1,000,000 / 10,000,000 / 5,000,000,000, and later targets escalate 5x from Stage 6. A fifth-run checkpoint advances on success or marks the campaign complete on failure. Run Complete replaces the duplicate Run Score row with the completed stage/run position.
+Breakfinity now groups five campaign runs into a stage. Stage score is cumulative, live progress fills the existing control-zone bar, and the target changes to gold with a one-time celebration when reached. Stage targets are centralised in `games/breakfinity-campaign.js`; the temporary table is 1,000 / 50,000 / 500,000 / 10,000,000 / 100,000,000 / 5,000,000,000, and later targets escalate 5x from Stage 6. A fifth-run checkpoint defers stage advancement until the player confirms continuation or marks the campaign complete on failure. Run Complete replaces the duplicate Run Score row with the completed stage/run position.
 
 Version 4 saves persist campaign number, stage, completed-run histories, stage and campaign score, targets, campaign completion and permanent Legacy node IDs. Existing saves migrate without resetting cash upgrades, score or brick unlocks. A new campaign resets normal cash and purchased cash upgrades while retaining lifetime score, personal best, brick evolution and permanent Legacy nodes. Permanent Legacy rewards are existing upgrade nodes, so gameplay reads one combined active set without duplicate effects. Run Duration cash upgrades remain 70/80/90/105/120 seconds.
 
@@ -110,7 +110,7 @@ The version-5 validator also performs this cleanup on every load, covering stale
 
 ### Run Complete presentation
 
-Campaign brick spawns now use equal integer weighting across every permanently eligible brick colour. Run Complete switches the game shell into a dedicated full-height view, hiding the gameplay header, canvas and paddle-control bar while preserving all score, stage, campaign, duration, cash and Brick Evolution details. Normal completion offers Skill Tree and Start Next Run; failed campaigns replace the redundant action with three selectable Legacy cards that fit side-by-side on portrait mobile screens.
+Campaign brick spawns now use equal integer weighting across every permanently eligible brick colour. Run Complete switches the game shell into a dedicated full-height view, hiding the gameplay header, canvas and paddle-control bar while preserving all score, stage, campaign, duration, cash and Brick Evolution details. Normal completion offers one Skill Tree action. The shop provides Start Next Run or Start Stage X, and opening or backing out of the shop does not advance progress; continuation is single-fire and remains available without a purchase. Failed campaigns replace the normal action with three selectable Legacy cards that fit side-by-side on portrait mobile screens. Brick width, gap and outer padding are derived from the six-column arena geometry so bricks use more width without crossing boundaries or changing collision behaviour.
 
 ## Pit Wall
 

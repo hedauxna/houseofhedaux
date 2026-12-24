@@ -41,7 +41,7 @@
       </div>
     </header>
     <section class="arena" aria-label="Brick-breaking arena">
-      <canvas id="arena" width="360" height="620" tabindex="-1" aria-label="Breakfinity arena"></canvas>
+      <canvas id="arena" width="440" height="620" tabindex="-1" aria-label="Breakfinity arena"></canvas>
       <div class="ability-status" id="ability-status" aria-live="polite" hidden>
         <span class="ability-dot" aria-hidden="true"></span>
         <strong id="ability-name">LIGHTNING</strong>
@@ -87,7 +87,6 @@
           </section>
           <div class="summary-actions">
             <button id="open-upgrades" type="button">SKILL TREE</button>
-            <button id="next-run" type="button">START NEXT RUN</button>
           </div>
         </div>
         <div class="brick-unlock-notice" id="brick-unlock" role="status" aria-live="polite" hidden>
@@ -111,6 +110,9 @@
         <nav id="skill-tabs" class="skill-tabs" aria-label="Upgrade branches"></nav>
         <div class="skill-tree-scroll">
           <div id="skill-paths" class="skill-paths"></div>
+        </div>
+        <div class="skill-tree-progression">
+          <button id="start-next-run" type="button" hidden>START NEXT RUN</button>
         </div>
         <div id="upgrade-confirmation" class="upgrade-confirmation" role="status" aria-live="polite" hidden></div>
         <div id="upgrade-modal" class="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-modal-title" hidden>

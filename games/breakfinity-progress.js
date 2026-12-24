@@ -185,6 +185,7 @@ export function validateProgressV3(progress) {
     ? [...progress.campaignRunScores] : [...normalizedStageRunScores];
   const normalizedStageScore = normalizedStageRunScores.reduce((sum, score) => sum + score, 0);
   const campaignScore = campaignRunScores.reduce((sum, score) => sum + score, 0);
+  const currentStageTarget = stageTarget(progress.stage);
   const legacyRewardEligible = typeof progress.legacyRewardEligible === "boolean"
     ? progress.legacyRewardEligible : progress.campaignComplete;
   const legacyRewardClaimed = typeof progress.legacyRewardClaimed === "boolean"
@@ -213,7 +214,9 @@ export function validateProgressV3(progress) {
     ...progress,
     version: 3,
     currencyUnits: base.currencyUnits,
-    stageTarget: progress.stage === 1 ? stageTarget(1) : progress.stageTarget,
+    stageTarget: currentStageTarget,
+    stageTargetAchieved: !progress.campaignComplete &&
+      normalizedStageScore >= currentStageTarget,
     stageScore: normalizedStageScore,
     campaignScore,
     legacyUpgrades: { ...legacyUpgrades },

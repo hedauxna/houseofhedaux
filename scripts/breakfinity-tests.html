@@ -72,10 +72,17 @@
           "Cash rewards and saved balances floor to whole dollars without display mismatch.");
         assert(
           [1, 2, 3, 4, 5].map(stage => campaign.stageTarget(stage)).join(",") ===
-            "1000,10000,100000,1000000,10000000" &&
+            "1000,50000,500000,10000000,100000000" &&
           campaign.stageTarget(6) === 5_000_000_000,
-          "Stages 1-5 use the temporary cumulative targets while Stage 6 remains unchanged."
+          "Stages 1-5 use the balanced cumulative targets while Stage 6 remains unchanged."
         );
+        assert(gameModule.BRICK_GEOMETRY.width > 48 &&
+          gameModule.BRICK_GEOMETRY.gap < 13 &&
+          gameModule.BRICK_GEOMETRY.padding < 31.5 &&
+          gameModule.BRICK_GEOMETRY.width * 6 +
+            gameModule.BRICK_GEOMETRY.gap * 5 +
+            gameModule.BRICK_GEOMETRY.padding * 2 === gameModule.BRICK_GEOMETRY.arenaWidth,
+          "Brick geometry uses the available arena width with larger bricks and reduced spacing.");
         assert(wholeCash(cashUnits(31.9)) < 8 &&
           wholeCash(cashUnits(32)) >= 8,
           "A $7 balance cannot afford $8, while an $8 balance can.");
@@ -425,6 +432,21 @@
           rebalancedStageOneSave.stageScore === 550 &&
           JSON.parse(existingStageOneStorage.get("breakfinity.progress.v1")).stageTarget === 1000,
           "Existing Stage 1 saves adopt 1,000 without resetting campaign progress.");
+        const existingStageFourSave = {
+          ...existingStageOneSave,
+          stage: 4,
+          stageTarget: 1_000_000,
+          stageTargetAchieved: false,
+          stageScore: 0,
+          stageRunScores: []
+        };
+        const rebalancedStageFourSave = loadProgress({
+          getItem: () => JSON.stringify(existingStageFourSave)
+        });
+        assert(rebalancedStageFourSave.stage === 4 &&
+          rebalancedStageFourSave.stageTarget === 10_000_000 &&
+          rebalancedStageFourSave.totalScore === 1234,
+          "Active later-stage saves adopt the new target without resetting progress.");
         const tierFiveSave = newProgress();
         tierFiveSave.purchasedNodeIds.push(...[1, 2, 3, 4, 5].map(level => `power-damage-${level}`));
         tierFiveSave.levels = skills.purchasedPathLevels(tierFiveSave.purchasedNodeIds);
@@ -439,12 +461,18 @@
         for (let run = 1; run <= 5; run++) {
           campaignState = campaign.recordCampaignRun(campaignState, 20_000);
           assert(run < 5 ? campaignState.stageRunsCompleted === run :
-            campaignState.stage === 2 && campaignState.stageRunsCompleted === 0,
-          "Five successful runs advance the campaign by one stage.");
+            campaignState.stage === 1 && campaignState.stageRunsCompleted === 5,
+          "Five successful runs retain the completed stage until continuation.");
         }
-        assert(campaignState.stageTarget === campaign.stageTarget(2) &&
-          campaignState.stageScore === 0 && campaignState.checkpointOutcome === "stage-complete",
-          "Stage advancement stores the next target and resets stage score.");
+        assert(campaignState.stageTarget === campaign.stageTarget(1) &&
+          campaignState.stageScore === 100000 && campaignState.checkpointOutcome === "stage-complete",
+          "Stage completion preserves its summary and defers advancement.");
+        const advancedCampaign = campaign.advanceCampaignCheckpoint(campaignState);
+        assert(advancedCampaign.stage === 2 &&
+          advancedCampaign.stageRunsCompleted === 0 &&
+          advancedCampaign.stageTarget === campaign.stageTarget(2) &&
+          advancedCampaign.stageScore === 0,
+          "Confirmed continuation advances exactly once to the next stage.");
         const stagedRuns = newProgress();
         let scoredCampaign = stagedRuns;
         for (const score of [200, 350, 500, 650]) {
@@ -455,7 +483,8 @@
           scoredCampaign.campaignRunScores.join(",") === "200,350,500,650",
           "Stage and campaign histories contain each completed run score once.");
         const completedStage = campaign.recordCampaignRun(scoredCampaign, 800);
-        assert(completedStage.stage === 2 &&
+        assert(completedStage.stage === 1 &&
+          completedStage.stageRunsCompleted === 5 &&
           completedStage.checkpointOutcome === "stage-complete" &&
           completedStage.campaignRunScores.join(",") === "200,350,500,650,800",
           "The fifth cumulative run score triggers stage completion once.");
@@ -468,9 +497,11 @@
           campaignScore: 999,
           campaignRunScores: [250, 250, 250, 249]
         }, 1);
-        assert(exactStageTarget.stage === 2 &&
-          exactStageTarget.checkpointOutcome === "stage-complete",
-          "A cumulative Stage 1 score equal to 1,000 advances after Run 5.");
+        assert(exactStageTarget.stage === 1 &&
+          exactStageTarget.stageRunsCompleted === 5 &&
+          exactStageTarget.checkpointOutcome === "stage-complete" &&
+          campaign.advanceCampaignCheckpoint(exactStageTarget).stage === 2,
+          "A cumulative Stage 1 score equal to 1,000 completes after Run 5 and advances on confirmation.");
         const belowStageTarget = campaign.recordCampaignRun({
           ...newProgress(),
           stageRunsCompleted: 4,
@@ -577,6 +608,61 @@
         assert(idempotentGame.progress.stageScore === scoreAfterFirstCompletion &&
           idempotentGame.progress.stageRunScores.length === 1,
           "Repeated completion handling cannot add the same run score twice.");
+        assert(idempotentGame.bricks.length === 6 &&
+          idempotentGame.bricks.every(brick =>
+            brick.x >= gameModule.BRICK_GEOMETRY.padding &&
+            brick.x + gameModule.BRICK_GEOMETRY.width <=
+              gameModule.BRICK_GEOMETRY.arenaWidth) &&
+          idempotentGame.bricks.every((brick, index, all) =>
+            all.slice(index + 1).every(other =>
+              brick.index !== other.index &&
+              (brick.y !== other.y ||
+               Math.abs(other.x - brick.x) >= gameModule.BRICK_GEOMETRY.width +
+                 gameModule.BRICK_GEOMETRY.gap))),
+          "Wider bricks remain aligned, separated and inside arena boundaries.");
+        idempotentGame.state = "ready";
+        idempotentGame.movePaddle(-10000);
+        assert(idempotentGame.paddleX === 0,
+          "Paddle movement still clamps at the left arena boundary.");
+        idempotentGame.movePaddle(10000);
+        assert(idempotentGame.paddleX === gameModule.BRICK_GEOMETRY.arenaWidth -
+          idempotentGame.paddleWidth,
+          "Paddle movement still clamps at the right arena boundary.");
+        const geometryCollisionGame = new BreakfinityGame(newProgress());
+        const collisionBrick = geometryCollisionGame.bricks[0];
+        geometryCollisionGame.bricks = [collisionBrick];
+        collisionBrick.health = 1000;
+        collisionBrick.maxHealth = 1000;
+        geometryCollisionGame.state = "playing";
+        geometryCollisionGame.runStarted = true;
+        geometryCollisionGame.ball.x = collisionBrick.x + gameModule.BRICK_GEOMETRY.width / 2;
+        geometryCollisionGame.ball.y = collisionBrick.y + 20 + 7;
+        geometryCollisionGame.ball.vx = 0;
+        geometryCollisionGame.ball.vy = -270;
+        geometryCollisionGame.update(0.03, 0.03);
+        assert(geometryCollisionGame.ball.vy > 0,
+          "Ball-to-brick collision and reflection remain aligned to the resized brick.");
+        const wallGame = new BreakfinityGame(newProgress());
+        wallGame.state = "playing";
+        wallGame.runStarted = true;
+        wallGame.ball.x = 7;
+        wallGame.ball.y = 400;
+        wallGame.ball.vx = -270;
+        wallGame.ball.vy = 0;
+        wallGame.update(0.03, 0.03);
+        assert(wallGame.ball.vx > 0 &&
+          wallGame.ball.x >= 6,
+          "Ball-to-wall collision remains accurate on the widened arena.");
+        const multiballGame = new BreakfinityGame({
+          ...newProgress(),
+          purchasedNodeIds: ["endurance-multiball-1"]
+        });
+        multiballGame.movePaddle(0);
+        multiballGame.addRunBalls();
+        assert(multiballGame.balls.length === 2 &&
+          multiballGame.balls.every(ball => ball.x >= 0 && ball.x <=
+            gameModule.BRICK_GEOMETRY.arenaWidth),
+          "Multiball initializes within the widened arena boundaries.");
         const abandoned = progressModule.abandonCampaign(preCampaignReset);
         assert(abandoned.pendingLegacyChoices.length === 0 &&
           abandoned.legacyRewardEligible === false &&
@@ -914,7 +1000,8 @@
         frame.contentWindow.breakfinityTestShowLegacyChoices();
         assert(document.querySelectorAll(".legacy-choice").length === 3 &&
           document.querySelector("#legacy-reward").hidden === false &&
-          document.querySelector("#next-run").hidden,
+          document.querySelector("#open-upgrades").hidden &&
+          document.querySelector("#start-next-run").hidden,
           "A failed Stage 2 checkpoint presents three Legacy choices.");
         const comparisonChoiceId = document.querySelector(".legacy-choice").dataset.legacyId;
         const comparisonBranch = comparisonChoiceId.split("-")[0];
@@ -998,8 +1085,9 @@
         assert(actionsRect.top - evolutionRect.bottom <= 8 &&
           actionsRect.bottom <= frame.contentWindow.innerHeight,
           "Normal Run Complete actions sit directly below Brick Evolution and remain visible.");
-        assert(document.querySelector("#open-upgrades").textContent === "SKILL TREE",
-          "Normal Run Complete navigation labels the Skill Tree action clearly.");
+        assert(document.querySelector("#open-upgrades").textContent === "SKILL TREE" &&
+          document.querySelectorAll("#run-summary .summary-actions button").length === 1,
+          "Normal Run Complete offers only the Skill Tree progression action.");
         completionShell.classList.remove("run-complete");
         completionMessage.classList.remove("message-complete");
         completionMessage.hidden = true;
@@ -1022,6 +1110,39 @@
           frame.contentWindow.getComputedStyle(document.querySelector("#controls")).display === "none" &&
           !completionSummary.hidden,
           "Returning from the Skill Tree restores the dedicated Run Complete layout.");
+        document.querySelector("#open-upgrades").click();
+        assert(!document.querySelector("#start-next-run").hidden &&
+          document.querySelector("#start-next-run").textContent === "START NEXT RUN",
+          "Skill Tree always offers continuation within the current stage without a purchase.");
+        document.querySelector("#close-upgrades").click();
+        visibleGame.progress = {
+          ...visibleGame.progress,
+          stage: 2,
+          stageRunsCompleted: 5,
+          stageScore: 50_000,
+          checkpointOutcome: "stage-complete",
+          stageTarget: campaign.stageTarget(2),
+          campaignComplete: false
+        };
+        visibleGame.campaignCheckpoint = "stage-complete";
+        document.querySelector("#open-upgrades").click();
+        assert(document.querySelector("#start-next-run").textContent === "START STAGE 3" &&
+          visibleGame.progress.stage === 2 &&
+          visibleGame.progress.stageRunsCompleted === 5,
+          "Opening the Skill Tree does not advance a completed stage.");
+        document.querySelector("#start-next-run").click();
+        document.querySelector("#start-next-run").click();
+        assert(visibleGame.state === "ready" &&
+          visibleGame.progress.stage === 3 &&
+          visibleGame.progress.stageRunsCompleted === 0 &&
+          visibleGame.currentRunNumber === 1,
+          "Skill Tree continuation advances the stage exactly once and begins its first run.");
+        const mobileArenaRect = document.querySelector(".arena").getBoundingClientRect();
+        assert(mobileArenaRect.width >= 300 &&
+          Math.min(mobileArenaRect.left, frame.contentWindow.innerWidth -
+            mobileArenaRect.right) <= 20 &&
+          document.documentElement.scrollWidth <= frame.contentWindow.innerWidth,
+          "Mobile portrait uses most available width without clipping or horizontal scrolling.");
         document.querySelector("#new-game").click();
         assert(!document.querySelector("#reset-campaign-dialog").hidden,
           "RESET CAMPAIGN opens its confirmation dialog.");
