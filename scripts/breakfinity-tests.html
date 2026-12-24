@@ -477,8 +477,9 @@
           campaignRunScores: [250, 250, 250, 248]
         }, 1);
         assert(belowStageTarget.campaignComplete &&
-          belowStageTarget.checkpointOutcome === "campaign-complete",
-          "A cumulative Stage 1 score below 1,000 ends the campaign after Run 5.");
+          belowStageTarget.checkpointOutcome === "campaign-complete" &&
+          belowStageTarget.unlockedBrickTiers.join(",") === "red",
+          "A cumulative Stage 1 score below 1,000 ends the campaign and resets brick colours.");
         const stageTargetGame = new BreakfinityGame({
           ...newProgress(),
           stageTarget: 100
@@ -516,29 +517,53 @@
           ...failedCampaign,
           currencyUnits: 4000,
           purchasedNodeIds: ["power-damage-1"],
-          levels: skills.purchasedPathLevels(["power-damage-1"])
+          levels: skills.purchasedPathLevels(["power-damage-1"]),
+          permanentNodeIds: ["power-damage-1"],
+          legacyClaimedNodeIds: ["power-damage-1"],
+          legacyRewardsClaimed: 1
         };
         const legacyReset = progressModule.startNewCampaign(preCampaignReset, failedCampaign.pendingLegacyChoices[0]);
+        const selectedLegacyNodes = skills.buildSkillBranch(failedCampaign.pendingLegacyChoices[0].split("-")[0])
+          .filter(node =>
+            node.path === failedCampaign.pendingLegacyChoices[0].split("-").slice(1, -1).join("-") &&
+            node.level <= 2);
         assert(legacyReset.currencyUnits === 0 &&
           legacyReset.purchasedNodeIds.length === 0 &&
           legacyReset.levels.power.damage === 0 &&
           legacyReset.campaignNumber === 2 &&
-          legacyReset.permanentNodeIds.includes(failedCampaign.pendingLegacyChoices[0]),
-          "A new campaign resets cash upgrades while preserving the selected Legacy upgrade.");
+          selectedLegacyNodes.every(node => legacyReset.permanentNodeIds.includes(node.id)) &&
+          legacyReset.unlockedBrickTiers.join(",") === "red",
+          "A Stage 2 Legacy grants the complete I-II path while the new campaign resets to Red.");
         const stageTwoCandidates = campaign.eligibleLegacyNodes(
           ["power-damage-1"], 2, () => 0
         ).map(id => skills.buildSkillBranch(id.split("-")[0]).find(node => node.id === id));
         assert(stageTwoCandidates.length === 3 &&
-          stageTwoCandidates.every(node =>
-            node.level <= 2 && node.prerequisites.every(id =>
-              ["power-damage-1"].includes(id) || node.level === 1
-            )
-          ),
-          "Stage 2 Legacy choices include eligible Tier II and lower-tier fallback nodes only.");
+          stageTwoCandidates.every(node => node.level === 2),
+          "Stage 2 Legacy choices offer only eligible Tier II paths.");
         assert(!legacyReset.legacyRewardClaimed &&
-          legacyReset.legacyRewardsClaimed === 1 &&
+          legacyReset.legacyRewardsClaimed === preCampaignReset.legacyRewardsClaimed + 1 &&
           legacyReset.pendingLegacyChoices.length === 0,
           "Selecting a Legacy increments the lifetime claim count and starts an unclaimed campaign.");
+        for (const stage of [3, 4, 5]) {
+          const choice = campaign.eligibleLegacyNodes([], stage, () => 0)[0];
+          const rewardProgress = progressModule.startNewCampaign({
+            ...newProgress(),
+            stage,
+            campaignComplete: true,
+            legacyRewardEligible: true,
+            pendingLegacyChoices: [choice]
+          }, choice);
+          const chosenNode = branches
+            .flatMap(branch => skills.buildSkillBranch(branch.id))
+            .find(node => node.id === choice);
+          assert(rewardProgress.permanentNodeIds.length === stage &&
+            ["power", "endurance", "fortune", "abundance"]
+              .flatMap(branch => skills.buildSkillBranch(branch))
+              .filter(node => node.branch === chosenNode.branch && node.path === chosenNode.path)
+              .filter(node => node.level <= stage)
+              .every(node => rewardProgress.permanentNodeIds.includes(node.id)),
+            `Stage ${stage} Legacy grants every tier through Tier ${stage}.`);
+        }
         const idempotentProgress = newProgress();
         const idempotentGame = new BreakfinityGame(idempotentProgress);
         idempotentGame.damage = 500;
@@ -551,10 +576,11 @@
         const abandoned = progressModule.abandonCampaign(preCampaignReset);
         assert(abandoned.pendingLegacyChoices.length === 0 &&
           abandoned.legacyRewardEligible === false &&
-          abandoned.permanentNodeIds.length === 0 &&
-          abandoned.legacyClaimedNodeIds.length === 0 &&
-          abandoned.legacyRewardsClaimed === 0,
-          "Reset Campaign clears every upgrade and grants no Legacy reward.");
+          abandoned.permanentNodeIds.length === 1 &&
+          abandoned.legacyClaimedNodeIds.length === preCampaignReset.legacyClaimedNodeIds.length &&
+          abandoned.legacyRewardsClaimed === preCampaignReset.legacyRewardsClaimed &&
+          abandoned.unlockedBrickTiers.join(",") === "red",
+          "Reset Campaign clears campaign progress while preserving permanent Legacy ownership.");
         const poweredLegacy = {
           ...newProgress(),
           permanentNodeIds: [
@@ -639,6 +665,19 @@
         assert(claimedV5WithHistory.permanentNodeIds.includes("endurance-duration-1") &&
           new BreakfinityGame(claimedV5WithHistory).runDuration === 70,
           "A v5 Endurance node with explicit Legacy claim history is retained.");
+        const claimedDurationPath = loadProgress({
+          getItem: () => JSON.stringify({
+            ...v4DurationArtifact,
+            version: 5,
+            permanentNodeIds: ["endurance-duration-1", "endurance-duration-2"],
+            legacyRewardsClaimed: 1,
+            legacyClaimedNodeIds: ["endurance-duration-2"]
+          })
+        });
+        assert(claimedDurationPath.permanentNodeIds.includes("endurance-duration-1") &&
+          claimedDurationPath.permanentNodeIds.includes("endurance-duration-2") &&
+          new BreakfinityGame(claimedDurationPath).runDuration === 80,
+          "Older Legacy path saves retain prerequisite tiers recorded below the claimed tier.");
         const staleV5Storage = new Map();
         staleV5Storage.set("stale", JSON.stringify({
           ...v4DurationArtifact,
@@ -689,8 +728,8 @@
           durationDiag.calculatedDuration === 70,
           "Temporary duration diagnostics expose the complete single-source calculation.");
         frame.contentWindow.breakfinityTestRenderTreeEvolution();
-        assert(frame.contentDocument.querySelector("#tree-lifetime-score").textContent.includes("LIFETIME TOTAL"),
-          "Run Complete keeps Lifetime Total separate from Campaign Score.");
+        assert(frame.contentDocument.querySelector("#tree-lifetime-score").textContent.includes("CAMPAIGN SCORE"),
+          "Run Complete Brick Evolution uses Campaign Score, not Lifetime Total.");
         const displayCampaignProgress = {
           ...newProgress(),
           totalScore: 4437,
@@ -701,6 +740,10 @@
         assert(displayCampaignGame.previousCampaignScore === 0 &&
           displayCampaignGame.previousTotalScore === 4437,
           "Run Complete animation inputs use Campaign Score, not Lifetime Total Score.");
+        assert(bricks.unlockedTiersForCampaignScore(0).join(",") === "red" &&
+          bricks.unlockedTiersForCampaignScore(250).join(",") === "red,orange" &&
+          bricks.unlockedTiersForCampaignScore(1000).join(",") === "red,orange,yellow",
+          "Brick colours unlock at the exact Campaign Score thresholds.");
         const freshAllUnlocks = bricks.campaignSpawnProbabilities(
           bricks.BRICK_TIERS.map(tier => tier.id), 1, 2
         );
@@ -862,6 +905,15 @@
           document.querySelector("#legacy-reward").hidden === false &&
           document.querySelector("#next-run").hidden,
           "A failed Stage 2 checkpoint presents three Legacy choices.");
+        frame.style.width = "360px";
+        frame.style.height = "640px";
+        const legacyCards = [...document.querySelectorAll(".legacy-choice")];
+        assert(legacyCards.every(card => {
+          const rect = card.getBoundingClientRect();
+          return rect.top >= 0 && rect.left >= 0 &&
+            rect.bottom <= frame.contentWindow.innerHeight &&
+            rect.right <= frame.contentWindow.innerWidth;
+        }), "All three Legacy cards fit within a 360x640 mobile portrait viewport.");
         const selectedLegacy = document.querySelector(".legacy-choice").dataset.legacyId;
         document.querySelector(`[data-legacy-id="${selectedLegacy}"]`).click();
         const savedLegacy = JSON.parse(localStorage.getItem("breakfinity.test.v1"));
@@ -877,6 +929,7 @@
         completionMessage.classList.add("message-complete");
         completionMessage.hidden = false;
         completionSummary.hidden = false;
+        visibleGame.state = "complete";
         assert(frame.contentWindow.getComputedStyle(document.querySelector(".game-header")).display === "none" &&
           frame.contentWindow.getComputedStyle(document.querySelector("#controls")).display === "none" &&
           frame.contentWindow.getComputedStyle(document.querySelector("#arena")).display === "none" &&
@@ -886,6 +939,11 @@
           document.querySelector("#summary-final-score") &&
           document.querySelector("#summary-final-score-secondary"),
           "Run Complete prioritizes Final Run Score in a dedicated hero.");
+        const evolutionRect = document.querySelector(".run-evolution").getBoundingClientRect();
+        const actionsRect = document.querySelector(".summary-actions").getBoundingClientRect();
+        assert(actionsRect.top - evolutionRect.bottom <= 8 &&
+          actionsRect.bottom <= frame.contentWindow.innerHeight,
+          "Normal Run Complete actions sit directly below Brick Evolution and remain visible.");
         assert(document.querySelector("#open-upgrades").textContent === "SKILL TREE",
           "Normal Run Complete navigation labels the Skill Tree action clearly.");
         completionShell.classList.remove("run-complete");
@@ -905,6 +963,11 @@
             "The next tier remains available for normal campaign purchase.");
         }
         document.querySelector("#close-upgrades").click();
+        assert(completionShell.classList.contains("run-complete") &&
+          frame.contentWindow.getComputedStyle(document.querySelector(".game-header")).display === "none" &&
+          frame.contentWindow.getComputedStyle(document.querySelector("#controls")).display === "none" &&
+          !completionSummary.hidden,
+          "Returning from the Skill Tree restores the dedicated Run Complete layout.");
         document.querySelector("#new-game").click();
         assert(!document.querySelector("#reset-campaign-dialog").hidden,
           "RESET CAMPAIGN opens its confirmation dialog.");
@@ -932,11 +995,12 @@
           savedReset.stageScore === 0 &&
           savedReset.currencyUnits === 0 &&
           savedReset.purchasedNodeIds.length === 0 &&
-          savedReset.permanentNodeIds.length === 0 &&
-          savedReset.legacyClaimedNodeIds.length === 0 &&
+          savedReset.permanentNodeIds.length === savedLegacy.permanentNodeIds.length &&
+          savedReset.legacyClaimedNodeIds.length === savedLegacy.legacyClaimedNodeIds.length &&
           savedReset.totalScore === lifetimeBeforeReset &&
-          savedReset.legacyRewardsClaimed === 0,
-          "RESET CAMPAIGN clears campaign and permanent upgrades without removing lifetime progression.");
+          savedReset.legacyRewardsClaimed === savedLegacy.legacyRewardsClaimed &&
+          savedReset.unlockedBrickTiers.join(",") === "red",
+          "RESET CAMPAIGN preserves permanent lifetime progression while resetting campaign state.");
         const reloadedReset = loadProgress({
           getItem: () => JSON.stringify(savedReset)
         });
@@ -970,9 +1034,9 @@
         assert(duplicateClaimRejected,
           "A Legacy upgrade cannot be claimed repeatedly from the same completed checkpoint.");
         assert(savedLegacy.totalScore >= 0 &&
-          savedLegacy.unlockedBrickTiers.length >= 1 &&
+        savedLegacy.unlockedBrickTiers.join(",") === "red" &&
           savedLegacy.bestRunScore >= 0,
-          "Starting a new campaign preserves lifetime score, personal best and brick unlocks.");
+        "Starting a new campaign preserves lifetime score and personal best while relocking brick colours.");
         visibleGame.pendingMissedBallPenalty = 10;
         frame.contentWindow.breakfinityTestShowMissedBallPenalty();
         assert(!document.querySelector("#missed-ball-notice").hidden &&
@@ -995,13 +1059,14 @@
         visibleGame.progress = {
           ...visibleGame.progress,
           totalScore: 81079,
+          campaignScore: 81079,
           unlockedBrickTiers: ["red", "orange", "yellow", "green", "blue"]
         };
         frame.contentWindow.breakfinityTestRenderTreeEvolution();
         assert(document.querySelectorAll(".brick-evolution-step").length === 7,
           "Run Complete displays all seven brick evolution tiers.");
         assert(Math.round(Number.parseFloat(document.querySelector("#tree-evolution-fill").style.width)) === 56 &&
-          document.querySelector("#tree-current-label").textContent === "BLUE UNLOCKED" &&
+          document.querySelector("#tree-current-label").textContent === "CURRENT: BLUE" &&
           document.querySelector("#tree-next-label").textContent === "NEXT: PURPLE",
           "Run Complete shows the correct current, next and milestone-relative progress.");
         results.textContent = "PASS: all Breakfinity Phase 5A.2 checks completed.";

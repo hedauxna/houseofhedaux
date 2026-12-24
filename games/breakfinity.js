@@ -490,12 +490,14 @@ export class BreakfinityGame {
       ...campaignProgress,
       totalScore,
       bestRunScore: Math.max(this.progress.bestRunScore, this.completedRunScore),
-      unlockedBrickTiers: [
-        ...this.progress.unlockedBrickTiers,
-        ...unlocked.map(tier => tier.id)
-      ]
+      unlockedBrickTiers: campaignProgress.campaignComplete
+        ? ["red"]
+        : [
+            ...this.progress.unlockedBrickTiers,
+            ...unlocked.map(tier => tier.id)
+          ]
     };
-    this.pendingUnlocks.push(...unlocked);
+    if (!campaignProgress.campaignComplete) this.pendingUnlocks.push(...unlocked);
     this.state = "complete";
     this.activeAbilities.clear();
     this.powerUps.length = 0;
@@ -1282,13 +1284,17 @@ function mount() {
 
   function renderTreeEvolution() {
     const journey = brickEvolutionProgress(
-      game.progress.totalScore,
+      game.progress.campaignScore,
       game.progress.unlockedBrickTiers
     );
-    const unlocked = new Set(game.progress.unlockedBrickTiers);
+    const unlocked = new Set(BRICK_TIERS
+      .filter(tier => tier.unlockScore <= game.progress.campaignScore)
+      .map(tier => tier.id));
     document.querySelector("#tree-lifetime-score").textContent =
-      `LIFETIME TOTAL: ${formatWholeNumber(game.progress.totalScore)}`;
-    document.querySelector("#tree-current-label").textContent = `${journey.current.name.toUpperCase()} UNLOCKED`;
+      journey.next
+        ? `CAMPAIGN SCORE: ${formatWholeNumber(game.progress.campaignScore)} / ${formatWholeNumber(journey.next.unlockScore)}`
+        : `CAMPAIGN SCORE: ${formatWholeNumber(game.progress.campaignScore)}`;
+    document.querySelector("#tree-current-label").textContent = `CURRENT: ${journey.current.name.toUpperCase()}`;
     document.querySelector("#tree-next-label").textContent = journey.next
       ? `NEXT: ${journey.next.name.toUpperCase()}` : "ALL BRICKS UNLOCKED";
     const journeyElement = document.querySelector("#brick-evolution-journey");
@@ -1306,8 +1312,8 @@ function mount() {
     fill.style.width = `${journey.percent}%`;
     document.querySelector("#tree-evolution-target").textContent =
       journey.next
-        ? `${formatWholeNumber(journey.previousMilestone)} → ${formatWholeNumber(game.progress.totalScore)} / ${formatWholeNumber(journey.nextMilestone)} · ${Math.floor(journey.percent)}% Progress`
-        : `${formatWholeNumber(game.progress.totalScore)} · 100% Progress`;
+        ? `NEXT UNLOCK: ${formatWholeNumber(journey.nextMilestone)} · PROGRESS: ${Math.floor(journey.percent)}%`
+        : "ALL UNLOCK THRESHOLDS REACHED · PROGRESS: 100%";
   }
   if (params.has("breakfinityTest")) {
     window.breakfinityTestRenderTreeEvolution = renderTreeEvolution;
@@ -1398,10 +1404,13 @@ Brick health report:
     closeUpgradeModal(false);
     upgradesOpen = false;
     gameShell.classList.remove("upgrades-active");
-    gameShell.classList.remove("run-complete");
     upgradeScreen.hidden = true;
-    message.hidden = false;
-    openUpgradesButton.focus({ preventScroll: true });
+    const runComplete = game.state === "complete";
+    gameShell.classList.toggle("run-complete", runComplete);
+    message.hidden = !runComplete;
+    summary.hidden = !runComplete;
+    if (runComplete) openUpgradesButton.focus({ preventScroll: true });
+    else canvas.focus({ preventScroll: true });
   }
   document.querySelector("#upgrade-modal-close").addEventListener("click", () => closeUpgradeModal());
   document.querySelector("#upgrade-modal-cancel").addEventListener("click", () => closeUpgradeModal());
@@ -1620,12 +1629,22 @@ Brick health report:
       const node = nodes.get(id);
       if (!node) return document.createElement("span");
       const branch = skillBranch(node.branch);
+      const grantedNodes = [...nodes.values()]
+        .filter(item => item.branch === node.branch && item.path === node.path && item.level <= node.level)
+        .sort((left, right) => left.level - right.level);
       const button = document.createElement("button");
       button.type = "button";
       button.className = "legacy-choice";
       button.dataset.legacyId = id;
       button.style.setProperty("--branch-color", branch.color);
-      button.innerHTML = `<strong>${node.name}</strong><span>${node.effect}</span><small>PERMANENT ${branch.name}</small>`;
+      const title = document.createElement("strong");
+      title.textContent = node.name.toUpperCase();
+      const permanence = document.createElement("small");
+      permanence.textContent = "PERMANENT LEGACY";
+      const unlockLabel = document.createElement("span");
+      unlockLabel.className = "legacy-unlocks";
+      unlockLabel.textContent = `Unlocks: ${grantedNodes.map(item => item.name).join(" + ")}`;
+      button.append(title, permanence, unlockLabel);
       button.addEventListener("click", () => startCampaignFromReward(id));
       return button;
     }));

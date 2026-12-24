@@ -72,20 +72,20 @@
             <div><dt>Run Duration</dt><dd id="summary-duration">1:00</dd></div>
           </dl>
           <section class="tree-evolution run-evolution" aria-label="Brick Evolution progress">
-            <div class="evolution-status"><strong id="tree-current-label">RED UNLOCKED</strong><span id="tree-next-label">NEXT: ORANGE</span></div>
-            <p id="tree-lifetime-score">LIFETIME TOTAL: 0</p>
+            <div class="evolution-status"><strong id="tree-current-label">CURRENT: RED</strong><span id="tree-next-label">NEXT: ORANGE</span></div>
+            <p id="tree-lifetime-score">CAMPAIGN SCORE: 0 / 250</p>
             <div class="brick-evolution-journey" id="brick-evolution-journey"></div>
             <div class="tree-evolution-progress"><span id="tree-evolution-fill"></span></div>
-            <p id="tree-evolution-target">0 / 250 · 0% Progress</p>
+            <p id="tree-evolution-target">NEXT UNLOCK: 250 · PROGRESS: 0%</p>
+          </section>
+          <section id="legacy-reward" class="legacy-reward" aria-labelledby="legacy-reward-title" hidden>
+            <p id="legacy-reward-title">CHOOSE YOUR LEGACY</p>
+            <div id="legacy-choices" class="legacy-choices"></div>
           </section>
           <div class="summary-actions">
             <button id="open-upgrades" type="button">SKILL TREE</button>
             <button id="next-run" type="button">START NEXT RUN</button>
           </div>
-          <section id="legacy-reward" class="legacy-reward" aria-labelledby="legacy-reward-title" hidden>
-            <p id="legacy-reward-title">CHOOSE YOUR LEGACY</p>
-            <div id="legacy-choices" class="legacy-choices"></div>
-          </section>
         </div>
         <div class="brick-unlock-notice" id="brick-unlock" role="status" aria-live="polite" hidden>
           <span class="unlock-swatch" id="unlock-swatch"></span>
@@ -134,7 +134,7 @@
       <section id="reset-campaign-dialog" class="reset-campaign-dialog" role="dialog" aria-modal="true" aria-labelledby="reset-campaign-title" hidden>
         <div class="reset-campaign-card">
           <h2 id="reset-campaign-title">RESET CURRENT CAMPAIGN?</h2>
-          <p>Your campaign cash, stage progress and all normal or permanent upgrades will reset. Lifetime score, personal best and statistics will be preserved.</p>
+          <p>Your campaign cash, stage progress, normal upgrades and brick colours will reset. Lifetime score, personal best, statistics and permanent Legacy ownership will be preserved.</p>
           <div class="reset-campaign-actions">
             <button id="confirm-reset-campaign" type="button">RESET CAMPAIGN</button>
             <button id="cancel-reset-campaign" type="button">CANCEL</button>

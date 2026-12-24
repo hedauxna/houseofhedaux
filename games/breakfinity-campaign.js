@@ -45,19 +45,9 @@ function allNodes() {
 export function eligibleLegacyNodes(permanentNodeIds, stage, random = Math.random) {
   const owned = new Set(permanentNodeIds);
   const desiredTier = Math.min(5, Math.max(1, stage));
-  const nodes = allNodes();
-  const eligibleAtTier = tier => nodes.filter(node =>
-    node.level === tier &&
-    !owned.has(node.id) &&
-    node.prerequisites.every(id => owned.has(id))
+  const eligible = allNodes().filter(node =>
+    node.level === desiredTier && !owned.has(node.id)
   );
-  let eligible = eligibleAtTier(desiredTier);
-  for (let tier = desiredTier - 1; eligible.length < 3 && tier >= 1; tier--) {
-    const fallback = eligibleAtTier(tier);
-    for (const node of fallback) {
-      if (!eligible.some(item => item.id === node.id)) eligible.push(node);
-    }
-  }
   const shuffled = [...eligible];
   for (let index = shuffled.length - 1; index > 0; index--) {
     const swapIndex = Math.floor(random() * (index + 1));
@@ -118,6 +108,7 @@ export function recordCampaignRun(progress, runScore) {
     stageRunScores,
     campaignRunScores,
     stageTargetAchieved: false,
+    unlockedBrickTiers: ["red"],
     campaignComplete: true,
     legacyRewardEligible: true,
     legacyRewardClaimed: false,

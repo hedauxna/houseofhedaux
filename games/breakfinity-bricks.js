@@ -64,19 +64,24 @@ export function newlyUnlockedTiers(runScore, unlockedTierIds) {
   return BRICK_TIERS.filter(tier => !unlocked.has(tier.id) && runScore >= tier.unlockScore);
 }
 
+export function unlockedTiersForCampaignScore(campaignScore) {
+  return BRICK_TIERS.filter(tier => campaignScore >= tier.unlockScore).map(tier => tier.id);
+}
+
 export function nextBrickTier(unlockedTierIds) {
   return BRICK_TIERS[unlockedTierIds.length] || null;
 }
 
-export function brickEvolutionProgress(totalScore, unlockedTierIds) {
-  const current = highestUnlockedTier(unlockedTierIds);
-  const next = nextBrickTier(unlockedTierIds);
+export function brickEvolutionProgress(campaignScore, unlockedTierIds = unlockedTiersForCampaignScore(campaignScore)) {
+  const normalizedUnlocked = unlockedTiersForCampaignScore(campaignScore);
+  const current = highestUnlockedTier(normalizedUnlocked.length ? normalizedUnlocked : unlockedTierIds);
+  const next = nextBrickTier(normalizedUnlocked.length ? normalizedUnlocked : unlockedTierIds);
   if (!next) {
     return Object.freeze({ current, next: null, previousMilestone: current.unlockScore, nextMilestone: current.unlockScore, percent: 100 });
   }
   const span = next.unlockScore - current.unlockScore;
   const percent = span > 0
-    ? Math.max(0, Math.min(100, (totalScore - current.unlockScore) / span * 100))
+    ? Math.max(0, Math.min(100, (campaignScore - current.unlockScore) / span * 100))
     : 100;
   return Object.freeze({
     current,
