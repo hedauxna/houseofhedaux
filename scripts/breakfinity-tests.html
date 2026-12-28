@@ -24,6 +24,10 @@
         const branches = skills.SKILL_BRANCHES;
         assert(gameModule.BREAKFINITY_CONFIG.missedBallTimePenalty === 10,
           "Missed Ball Time Penalty is centrally configured as 10 seconds.");
+        assert(gameModule.BREAKFINITY_CONFIG.multiballRegenerationSeconds === 30,
+          "Multiball regeneration is centrally configured as 30 seconds.");
+        assert(newProgress().cycle === 1 && newProgress().campaignNumber === 1,
+          "A fresh campaign starts at Cycle 1.");
         assert(branches.length === 4, "Exactly four branches exist.");
         assert(branches.every(branch => {
           const paths = skills.orderedSkillPaths(branch.id);
@@ -36,13 +40,13 @@
             node.prerequisites.join() === skills.nodeId(node.branch, node.path, node.level - 1)
         ), "Levels require only the prior node in their path.");
 
-        const expectedCosts = "2,18,140,960,10800,3,28,210,1440,16200,8,60,440,2500,13500,30,226,1750,10000,67500,3,28,210,1440,16200,4,36,280,1920,21600,5,46,350,2400,27000,30,226,1750,10000,67500,3,28,210,1440,16200,4,36,280,1920,21600,5,46,350,2400,27000,10,90,700,4800,54000,5,46,350,2400,27000,4,36,280,1920,21600,5,46,350,2400,27000,10,90,700,4800,54000";
+        const expectedCosts = "2,18,175,1920,21600,3,28,263,2880,32400,8,60,550,5000,27000,30,226,2188,20000,135000,3,28,263,2880,32400,4,36,350,3840,43200,5,46,438,4800,54000,30,226,2188,20000,135000,3,28,263,2880,32400,4,36,350,3840,43200,5,46,438,4800,54000,10,90,875,9600,108000,5,46,438,4800,54000,4,36,350,3840,43200,5,46,438,4800,54000,10,90,875,9600,108000";
         assert(branches.flatMap(branch => skills.buildSkillBranch(branch.id)).map(node => node.cost).join(",") === expectedCosts,
           "Final Phase 4.7 prices are stored centrally.");
         assert(branches.flatMap(branch => skills.buildSkillBranch(branch.id)).every(node =>
           Number.isInteger(node.cost) && node.cost >= 0),
           "Every upgrade price is a whole non-negative cash amount.");
-        assert(skills.PHASE_47_PRICE_ADJUSTMENTS.join(",") === "1,2,5,10,20" &&
+        assert(skills.PHASE_47_PRICE_ADJUSTMENTS.join(",") === "1,1,1.25,2,2" &&
           branches.every(branch => skills.orderedSkillPaths(branch.id).every(path =>
             path[0].cost === skills.PREVIOUS_UPGRADE_COSTS[branch.id][path[0].path][0]
           )),
@@ -72,12 +76,14 @@
           "Cash rewards and saved balances floor to whole dollars without display mismatch.");
         assert(
           [1, 2, 3, 4, 5].map(stage => campaign.stageTarget(stage)).join(",") ===
-            "1000,50000,500000,10000000,100000000" &&
+            "1000,100000,1000000,10000000,100000000" &&
           campaign.stageTarget(6) === 5_000_000_000,
           "Stages 1-5 use the balanced cumulative targets while Stage 6 remains unchanged."
         );
         assert(gameModule.BRICK_GEOMETRY.width > 48 &&
           gameModule.BRICK_GEOMETRY.gap < 13 &&
+          gameModule.BRICK_GEOMETRY.verticalGap === 12.8 &&
+          gameModule.BRICK_GEOMETRY.rowStep === 32.8 &&
           gameModule.BRICK_GEOMETRY.padding < 31.5 &&
           gameModule.BRICK_GEOMETRY.width * 6 +
             gameModule.BRICK_GEOMETRY.gap * 5 +
@@ -195,14 +201,28 @@
         assert(targetGame.bricks.slice(1).filter(brick => brick.health < 100).length <= 4,
           "Lightning damages no more than four eligible secondary bricks.");
 
-        const explosionGame = new BreakfinityGame(powerProgress);
-        explosionGame.bricks[0].health = 100;
-        explosionGame.bricks[1].health = 100;
-        explosionGame.bricks[1].x = explosionGame.bricks[0].x;
-        explosionGame.bricks[1].y = explosionGame.bricks[0].y + 25;
+        const explosionGame = new BreakfinityGame(newProgress());
+        const explosionTemplate = explosionGame.bricks[0];
+        explosionGame.bricks = [0, 1, 2, 6, 7, 8, 12, 13, 14].map(index => ({
+          ...explosionTemplate,
+          index,
+          x: (index % 6) * 70,
+          y: Math.floor(index / 6) * 32.8,
+          maxHealth: 100,
+          health: 100,
+          penetratedBricks: undefined
+        }));
         explosionGame.activeAbilities.set("explosive", 15);
-        explosionGame.applyExplosion(explosionGame.bricks[0], 10);
-        assert(explosionGame.bricks[1].health === 90, "Explosive collateral damages nearby bricks.");
+        frame.contentWindow.Math.random = () => 0.5;
+        explosionGame.registerBrickHit(
+          explosionGame.bricks.find(brick => brick.index === 7),
+          explosionGame.ball
+        );
+        frame.contentWindow.Math.random = originalRandom;
+        assert(Math.abs(explosionGame.bricks.find(brick => brick.index === 7).health - 97.6) < 0.001 &&
+          explosionGame.bricks.filter(brick => brick.index !== 7)
+            .every(brick => brick.health === 98),
+          "Explosive Ball deals x1.2 direct damage and damages all eight grid neighbours once.");
 
         const moltenGame = new BreakfinityGame(powerProgress);
         const moltenTarget = moltenGame.bricks[0];
@@ -244,6 +264,17 @@
         assert(missGame.balls.length === 1 && missGame.timeRemaining === 60 &&
           missGame.pendingMissedBallPenalty === null,
           "Losing one Multiball does not trigger the missed-ball penalty.");
+        assert(missGame.multiballRegenerationCooldowns.length === 1 &&
+          Math.abs(missGame.multiballRegenerationCooldowns[0].remaining -
+            gameModule.BREAKFINITY_CONFIG.multiballRegenerationSeconds) < 0.001,
+          "A lost additional ball starts one 30-second regeneration cooldown.");
+        missGame.updateMultiballRegeneration(29);
+        assert(missGame.balls.length === 1, "The additional ball remains missing before cooldown expiry.");
+        missGame.updateMultiballRegeneration(1);
+        assert(missGame.balls.length === 2 &&
+          missGame.multiballRegenerationCooldowns.length === 0,
+          "Multiball I regenerates exactly one missing ball after 30 active seconds.");
+        missGame.balls = [missGame.balls[0]];
         missGame.balls[0].y = 700;
         missGame.balls[0].vy = 270;
         missGame.update(0.000001, 0);
@@ -258,6 +289,24 @@
         assert(missGame.state === "playing" && missGame.balls.length === 1 &&
           missGame.pendingMissedBallPenalty === 10,
           "The player can relaunch once after a missed ball.");
+        const regenTierGame = new BreakfinityGame({
+          ...newProgress(),
+          purchasedNodeIds: [
+            "endurance-multiball-1", "endurance-multiball-2",
+            "endurance-multiball-3", "endurance-multiball-4"
+          ]
+        });
+        regenTierGame.launch();
+        regenTierGame.balls[1].isAdditional = true;
+        regenTierGame.balls[2].isAdditional = true;
+        regenTierGame.scheduleMultiballRegeneration(regenTierGame.balls[1]);
+        regenTierGame.scheduleMultiballRegeneration(regenTierGame.balls[2]);
+        regenTierGame.balls = [regenTierGame.balls[0], ...regenTierGame.balls.slice(3)];
+        regenTierGame.updateMultiballRegeneration(30);
+        assert(regenTierGame.balls.length === 5 &&
+          regenTierGame.balls.length <= regenTierGame.runMultiballCount &&
+          regenTierGame.multiballRegenerationCooldowns.length === 0,
+          "Higher Multiball tiers regenerate independently without exceeding their maximum.");
         const finalPenaltyGame = new BreakfinityGame();
         finalPenaltyGame.launch();
         finalPenaltyGame.timeRemaining = 7;
@@ -565,10 +614,16 @@
         assert(legacyReset.currencyUnits === preCampaignReset.currencyUnits &&
           legacyReset.purchasedNodeIds.length === 0 &&
           legacyReset.levels.power.damage === 0 &&
+          legacyReset.cycle === 2 &&
           legacyReset.campaignNumber === 2 &&
           selectedLegacyNodes.every(node => legacyReset.permanentNodeIds.includes(node.id)) &&
           legacyReset.unlockedBrickTiers.join(",") === "red",
           "A Stage 2 Legacy grants the complete I-II path, carries cash forward and resets to Red.");
+        const cycleReload = loadProgress({
+          getItem: () => JSON.stringify({ ...legacyReset, cycle: undefined })
+        });
+        assert(cycleReload.cycle === legacyReset.campaignNumber,
+          "Existing saves without Cycle data initialize from their campaign counter.");
         const stageTwoCandidates = campaign.eligibleLegacyNodes(
           ["power-damage-1"], 2, () => 0
         ).map(id => skills.buildSkillBranch(id.split("-")[0]).find(node => node.id === id));
@@ -673,8 +728,10 @@
           abandoned.totalScore === 0 &&
           abandoned.bestRunScore === 0 &&
           abandoned.runCount === 0 &&
+          abandoned.cycle === preCampaignReset.cycle &&
+          abandoned.campaignNumber === preCampaignReset.cycle &&
           abandoned.unlockedBrickTiers.join(",") === "red",
-          "Reset Campaign clears scores, statistics and permanent Legacy ownership.");
+          "Reset Campaign clears progression while preserving Cycle without incrementing it.");
         const poweredLegacy = {
           ...newProgress(),
           permanentNodeIds: [
@@ -970,7 +1027,7 @@
         visibleGame.damage = 250000;
         frame.contentWindow.breakfinityTestRefreshStageProgress();
         assert(document.querySelector("#stage-progress-label").textContent.includes("STAGE 2") &&
-          document.querySelector("#stage-progress-value").textContent.includes("500,000"),
+          document.querySelector("#stage-progress-value").textContent.includes("100,000"),
           "The control-area progress bar shows live cumulative stage progress.");
         visibleGame.progress.stageScore = visibleGame.progress.stageTarget;
         visibleGame.damage = 0;
@@ -995,7 +1052,8 @@
         visibleGame.timeRemaining = 1;
         visibleGame.completeRun();
         frame.contentWindow.breakfinityTestRefreshRunSummaryProgress();
-        assert(document.querySelector("#summary-stage-label").textContent === "STAGE 2 - RUN 5/5" &&
+        assert(document.querySelector("#summary-stage-label").textContent ===
+            "CYCLE 1 - STAGE 2 - RUN 5/5" &&
           document.querySelector("#summary-stage-score").textContent.includes("/ 100"),
           "Run Complete displays the completed stage and Run 5 position with separate stage progress.");
         frame.contentWindow.breakfinityTestShowLegacyChoices();
@@ -1055,8 +1113,7 @@
           document.querySelector("#summary-stage-label").textContent.includes("RUN"),
           "Run results replace the duplicate score row with the stage and run position.");
         assert(!document.querySelector("#game-over-explanation").hidden &&
-          document.querySelector("#game-over-explanation").textContent.includes("CAMPAIGN COMPLETE") &&
-          document.querySelector("#game-over-explanation").textContent.includes("TARGET NOT REACHED") &&
+          document.querySelector("#game-over-explanation").textContent.includes("TARGET MISSED") &&
           document.querySelector("#game-over-explanation").textContent.includes("saved cash"),
           "Game Over explains target failure, Legacy choice and carried-over cash.");
         visibleGame.progress.currencyUnits = 2000;

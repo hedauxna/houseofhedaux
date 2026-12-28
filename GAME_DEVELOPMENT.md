@@ -82,6 +82,14 @@ Breakfinity scopes zoom and scroll suppression to the active canvas and paddle c
 
 Losing the final active ball applies the centrally configured 10-second penalty once, clamps time at zero and parks one ball for relaunch. A Multiball loss is ignored while another ball remains. A penalty that reaches zero completes the run immediately; otherwise score, cash and run progression continue unchanged.
 
+### Campaign balance and Multiball recovery
+
+Breakfinity now uses a 20% smaller central vertical brick gap while retaining brick size, horizontal spacing and the six-column grid. Explosive Ball deals 1.2x direct-hit damage, then damages each existing orthogonal or diagonal grid neighbour once at the existing area-damage value. Lost additional Multiball balls start independent 30-second active-gameplay regeneration cooldowns and return near the paddle without exceeding the purchased tier's maximum; normal final-ball loss, pausing and run completion remain authoritative.
+
+Campaign stages use cumulative targets of 1,000, 100,000, 1,000,000, 10,000,000 and 100,000,000. The persistent Cycle starts at 1 and increments only when a failed campaign advances through Legacy selection; manual campaign resets preserve Cycle. Gameplay headers and Run Complete summaries show Cycle, Stage and Run using the completed run's cycle. Existing saves without Cycle data are normalized during load.
+
+Upgrade Tier I and II prices are unchanged. Tier III applies a 25% increase, while Tiers IV and V apply a 100% increase, rounded centrally in `games/breakfinity-skills.js`. Purchased ownership and effects remain unchanged. Desktop pointer movement over the control bar uses the same clamped paddle movement path as touch, keyboard and canvas input.
+
 ### Phase 5A campaign and Legacy foundation
 
 Breakfinity now groups five campaign runs into a stage. Stage score is cumulative, live progress fills the existing control-zone bar, and the target changes to gold with a one-time celebration when reached. Stage targets are centralised in `games/breakfinity-campaign.js`; the temporary table is 1,000 / 50,000 / 500,000 / 10,000,000 / 100,000,000 / 5,000,000,000, and later targets escalate 5x from Stage 6. A fifth-run checkpoint defers stage advancement until the player confirms continuation or marks the campaign complete on failure. Run Complete replaces the duplicate Run Score row with the completed stage/run position.

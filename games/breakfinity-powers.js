@@ -3,7 +3,12 @@ export const POWER_UP_BALANCE = Object.freeze({
   fallSpeed: 164,
   pickupSize: 16,
   flame: Object.freeze({ duration: 10, damageMultiplier: 1.5, tickRate: 1 }),
-  explosive: Object.freeze({ duration: 10, radius: 62, damageMultiplier: 1 }),
+  explosive: Object.freeze({
+    duration: 10,
+    radius: 62,
+    directDamageMultiplier: 1.2,
+    damageMultiplier: 1
+  }),
   lightning: Object.freeze({ duration: 10, targetCount: 4, damageMultiplier: 1 }),
   molten: Object.freeze({ duration: 10 })
 });

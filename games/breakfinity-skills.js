@@ -9,35 +9,6 @@ export const SKILL_BRANCHES = Object.freeze([
 
 export const PREVIOUS_UPGRADE_COSTS = Object.freeze({
   power: Object.freeze({
-    damage: [2, 9, 28, 96, 540],
-    critical: [3, 14, 42, 144, 810],
-    ricochet: [8, 30, 88, 250, 675],
-    "power-ups": [30, 113, 350, 1000, 3375]
-  }),
-  endurance: Object.freeze({
-    duration: [3, 14, 42, 144, 810],
-    speed: [4, 18, 56, 192, 1080],
-    multiball: [30, 113, 350, 1000, 3375],
-    "power-up-duration": [5, 23, 70, 240, 1350]
-  }),
-  fortune: Object.freeze({
-    currency: [3, 14, 42, 144, 810],
-    score: [4, 18, 56, 192, 1080],
-    "ricochet-score": [5, 23, 70, 240, 1350],
-    "power-up-score": [10, 45, 140, 480, 2700]
-  }),
-  abundance: Object.freeze({
-    production: [5, 23, 70, 240, 1350],
-    "starting-bricks": [4, 18, 56, 192, 1080],
-    "expanded-arena": [5, 23, 70, 240, 1350],
-    multiplication: [10, 45, 140, 480, 2700]
-  })
-});
-
-export const PHASE_47_PRICE_ADJUSTMENTS = Object.freeze([1, 2, 5, 10, 20]);
-
-export const UPGRADE_COSTS = Object.freeze({
-  power: Object.freeze({
     damage: [2, 18, 140, 960, 10800],
     critical: [3, 28, 210, 1440, 16200],
     ricochet: [8, 60, 440, 2500, 13500],
@@ -62,6 +33,22 @@ export const UPGRADE_COSTS = Object.freeze({
     multiplication: [10, 90, 700, 4800, 54000]
   })
 });
+
+export const PHASE_47_PRICE_ADJUSTMENTS = Object.freeze([1, 1, 1.25, 2, 2]);
+
+export const UPGRADE_COSTS = Object.freeze(Object.fromEntries(
+  Object.entries(PREVIOUS_UPGRADE_COSTS).map(([branchId, paths]) => [
+    branchId,
+    Object.freeze(Object.fromEntries(
+      Object.entries(paths).map(([pathId, costs]) => [
+        pathId,
+        Object.freeze(costs.map((cost, index) =>
+          Math.round(cost * PHASE_47_PRICE_ADJUSTMENTS[index])
+        ))
+      ])
+    ))
+  ])
+));
 
 export const DAMAGE_VALUES = Object.freeze([4, 8, 16, 32, 64]);
 export const RUN_DURATIONS = Object.freeze([70, 80, 90, 105, 120]);

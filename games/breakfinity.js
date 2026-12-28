@@ -20,16 +20,19 @@ const BRICK_SLOT_COLUMNS = 6;
 const BRICK_SLOT_ROWS = 10;
 const BRICK_AREA_PADDING = 10;
 const BRICK_HORIZONTAL_GAP = 6;
+const BRICK_VERTICAL_GAP = 12.8;
 export const BRICK_GEOMETRY = Object.freeze({
   arenaWidth: WIDTH,
   columnCount: BRICK_SLOT_COLUMNS,
   padding: BRICK_AREA_PADDING,
   gap: BRICK_HORIZONTAL_GAP,
+  verticalGap: BRICK_VERTICAL_GAP,
+  rowStep: BRICK_HEIGHT + BRICK_VERTICAL_GAP,
   width: (WIDTH - BRICK_AREA_PADDING * 2 -
     BRICK_HORIZONTAL_GAP * (BRICK_SLOT_COLUMNS - 1)) / BRICK_SLOT_COLUMNS
 });
 const BRICK_WIDTH = BRICK_GEOMETRY.width;
-const BRICK_ROW_STEP = 36;
+const BRICK_ROW_STEP = BRICK_GEOMETRY.rowStep;
 const BRICK_COLUMN_STEP = BRICK_WIDTH + BRICK_HORIZONTAL_GAP;
 const BRICK_LEFT = BRICK_AREA_PADDING;
 export const BREAKFINITY_CONFIG = Object.freeze({
@@ -41,6 +44,7 @@ export const BREAKFINITY_CONFIG = Object.freeze({
   baseBrickRows: 5,
   brickDestroyScore: 10,
   missedBallTimePenalty: 10,
+  multiballRegenerationSeconds: 30,
   scoreTransferDuration: 1200
 });
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -146,10 +150,12 @@ export class BreakfinityGame {
     this.brickSpawnInterval = brickProductionInterval(this.progress);
     this.runStarted = false;
     this.multiballInitialized = false;
+    this.multiballRegenerationCooldowns = [];
     this.state = this.progress.campaignComplete ? "complete" : "ready";
     this.missedBallPenaltyApplied = false;
     this.currentRunNumber = this.progress.stageRunsCompleted + 1;
     this.campaignCheckpoint = null;
+    this.campaignCheckpointCycle = this.progress.cycle;
     this.campaignCheckpointStage = null;
     this.campaignCheckpointTarget = null;
     this.campaignCheckpointScore = 0;
@@ -165,6 +171,7 @@ export class BreakfinityGame {
     if (this.progress.campaignComplete) {
       this.scoreTransferred = true;
       this.campaignCheckpoint = "campaign-complete";
+      this.campaignCheckpointCycle = this.progress.cycle;
       this.campaignCheckpointStage = this.progress.stage;
       this.campaignCheckpointTarget = this.progress.stageTarget;
       this.campaignCheckpointScore = this.progress.stageScore;
@@ -351,16 +358,21 @@ export class BreakfinityGame {
     }
     this.lastHitMultiplier = this.runRicochetFactor ** Math.max(0, ball.combo - 1);
     const critical = this.runCriticalChance > 0 && Math.random() < this.runCriticalChance;
+    const collisionDamage = this.ballDamage * this.lastHitMultiplier *
+      (this.activeAbilities.has("molten")
+        ? (1 + (this.progress.legacyEffects?.moltenDamageBonus || 0)) *
+          this.runElementalEffectiveness : 1) *
+      (critical ? this.runCriticalDamageMultiplier : 1);
+    const directDamage = collisionDamage *
+      (this.activeAbilities.has("explosive")
+        ? POWER_UP_BALANCE.explosive.directDamageMultiplier : 1);
+    const baseCollisionDamage = Math.min(collisionDamage, brick.health);
     const damage = this.applyBrickDamage(
       brick,
-      this.ballDamage * this.lastHitMultiplier *
-        (this.activeAbilities.has("molten")
-          ? (1 + (this.progress.legacyEffects?.moltenDamageBonus || 0)) *
-            this.runElementalEffectiveness : 1) *
-        (critical ? this.runCriticalDamageMultiplier : 1),
+      directDamage,
       { countComboScore: true, critical }
     );
-    this.applyElementalCollision(brick, damage);
+    this.applyElementalCollision(brick, baseCollisionDamage);
     return damage;
   }
 
@@ -396,10 +408,8 @@ export class BreakfinityGame {
   }
 
   applyExplosion(source, originalDamage) {
-    const radius = Math.max(
-      POWER_UP_BALANCE.explosive.radius,
-      this.progress.legacyEffects?.explosionRadius || 0
-    );
+    const sourceRow = Math.floor(source.index / BRICK_SLOT_COLUMNS);
+    const sourceColumn = source.index % BRICK_SLOT_COLUMNS;
     const x = source.x + BRICK_WIDTH / 2;
     const y = source.y + BRICK_HEIGHT / 2;
     const amount = Math.max(1, originalDamage * POWER_UP_BALANCE.explosive.damageMultiplier *
@@ -407,7 +417,10 @@ export class BreakfinityGame {
     this.shockwaves.push({ x, y, life: 0.32, level: 1 });
     for (const target of [...this.bricks]) {
       if (target === source) continue;
-      if (Math.hypot(target.x + BRICK_WIDTH / 2 - x, target.y + BRICK_HEIGHT / 2 - y) <= radius) {
+      const targetRow = Math.floor(target.index / BRICK_SLOT_COLUMNS);
+      const targetColumn = target.index % BRICK_SLOT_COLUMNS;
+      if (Math.abs(targetRow - sourceRow) <= 1 &&
+          Math.abs(targetColumn - sourceColumn) <= 1) {
         this.applyBrickDamage(target, amount);
       }
     }
@@ -492,6 +505,7 @@ export class BreakfinityGame {
     const unlocked = newlyUnlockedTiers(this.progress.campaignScore + this.completedRunScore, this.progress.unlockedBrickTiers);
     const campaignProgress = recordCampaignRun(this.progress, this.completedRunScore);
     this.campaignCheckpointStage = this.progress.stage;
+    this.campaignCheckpointCycle = this.progress.cycle;
     this.campaignCheckpointTarget = this.progress.stageTarget;
     this.campaignCheckpointScore = this.progress.stageScore + this.completedRunScore;
     this.campaignCheckpoint = campaignProgress.checkpointOutcome;
@@ -509,6 +523,7 @@ export class BreakfinityGame {
     };
     if (!campaignProgress.campaignComplete) this.pendingUnlocks.push(...unlocked);
     this.state = "complete";
+    this.multiballRegenerationCooldowns.length = 0;
     this.activeAbilities.clear();
     this.powerUps.length = 0;
     this.pendingAbilityActivation = null;
@@ -523,6 +538,7 @@ export class BreakfinityGame {
       vx: speed * 0.45,
       vy: -speed * Math.sqrt(1 - 0.45 ** 2),
       combo: 0,
+      isAdditional: false,
       penetratedBricks: new Set()
     };
     this.balls = [this.ball];
@@ -541,8 +557,63 @@ export class BreakfinityGame {
         vx: speed * Math.sin(angle),
         vy: -speed * Math.cos(angle),
         combo: 0,
+        isAdditional: true,
         penetratedBricks: new Set()
       });
+    }
+  }
+
+  scheduleMultiballRegeneration(ball) {
+    if (!ball?.isAdditional || this.state !== "playing" ||
+        this.multiballRegenerationCooldowns.length >= this.runMultiballCount - 1) return;
+    this.multiballRegenerationCooldowns.push({
+      remaining: BREAKFINITY_CONFIG.multiballRegenerationSeconds
+    });
+  }
+
+  regenerateMultiball() {
+    if (this.state !== "playing" ||
+        this.balls.length >= this.runMultiballCount) return false;
+    const speed = SPEED * this.runBallSpeedMultiplier;
+    const offset = (this.balls.length % 2 ? 1 : -1) * 18;
+    const x = clamp(
+      this.paddleX + this.paddleWidth / 2 + offset,
+      BALL_RADIUS,
+      WIDTH - BALL_RADIUS
+    );
+    const angle = 0.38;
+    this.balls.push({
+      x,
+      y: PADDLE_Y - BALL_RADIUS - 2,
+      vx: speed * Math.sin(angle),
+      vy: -speed * Math.cos(angle),
+      combo: 0,
+      isAdditional: true,
+      penetratedBricks: new Set()
+    });
+    for (let index = 0; index < 10; index++) {
+      const burstAngle = index * Math.PI / 5;
+      this.particles.push({
+        x,
+        y: PADDLE_Y - BALL_RADIUS,
+        vx: Math.cos(burstAngle) * 48,
+        vy: Math.sin(burstAngle) * 48,
+        life: 0.35,
+        color: "#8bdbff"
+      });
+    }
+    return true;
+  }
+
+  updateMultiballRegeneration(dt) {
+    if (this.state !== "playing" || !this.runStarted || this.timeRemaining <= 0) return;
+    for (const cooldown of [...this.multiballRegenerationCooldowns]) {
+      cooldown.remaining -= dt;
+      if (cooldown.remaining > 0 || !this.regenerateMultiball()) continue;
+      this.multiballRegenerationCooldowns.splice(
+        this.multiballRegenerationCooldowns.indexOf(cooldown),
+        1
+      );
     }
   }
 
@@ -654,12 +725,14 @@ export class BreakfinityGame {
         if (ball.y - BALL_RADIUS > HEIGHT) {
           this.resetCombo(ball);
           ball.lost = true;
+          this.scheduleMultiballRegeneration(ball);
         }
       }
       this.balls = this.balls.filter(ball => !ball.lost);
       if (this.balls.length) {
         this.ball = this.balls[0];
       } else {
+        this.multiballRegenerationCooldowns.length = 0;
         this.applyMissedBallPenalty();
         if (this.state !== "complete") this.parkBall();
       }
@@ -671,6 +744,7 @@ export class BreakfinityGame {
     }
     this.floatingFeedback = this.floatingFeedback.filter(feedback => feedback.life > 0);
     this.updateEffects(activeDt);
+    this.updateMultiballRegeneration(activeDt);
     this.updatePowerUps(activeDt);
     this.updateBrickSurge(activeDt);
     this.flushBrickSpawns();
@@ -1387,7 +1461,7 @@ Elemental balancing:
   Drop chance: ${POWER_UP_BALANCE.dropChance * 100}%
   Lightning: ${POWER_UP_BALANCE.lightning.damageMultiplier * 100}% direct damage to ${POWER_UP_BALANCE.lightning.targetCount} targets, ${POWER_UP_BALANCE.lightning.duration}s
   Flame: ${POWER_UP_BALANCE.flame.damageMultiplier}x base damage per second for ${POWER_UP_BALANCE.flame.duration}s
-  Explosive: ${POWER_UP_BALANCE.explosive.damageMultiplier * 100}% direct damage within ${POWER_UP_BALANCE.explosive.radius}px
+  Explosive: x${POWER_UP_BALANCE.explosive.directDamageMultiplier} direct damage and ${POWER_UP_BALANCE.explosive.damageMultiplier * 100}% damage to eight grid neighbours
   Molten Lead: penetrates bricks for ${POWER_UP_BALANCE.molten.duration}s
 
 Phase 4.7 price report:
@@ -1478,6 +1552,7 @@ Brick health report:
       ,
       "Campaign validation:",
       `  Campaign: ${game.progress.campaignNumber}`,
+      `  Cycle: ${game.progress.cycle}`,
       `  Stage: ${game.progress.stage}`,
       `  Campaign score: ${formatWholeNumber(game.progress.campaignScore)}`,
       `  Lifetime total score: ${formatWholeNumber(game.progress.totalScore)}`,
@@ -1638,7 +1713,8 @@ Brick health report:
       ? Math.min(5, (game.progress.stageRunsCompleted || (game.campaignCheckpoint ? 5 : 0)))
       : game.progress.stageRunsCompleted + 1;
     stageProgressFill.style.width = `${ratio * 100}%`;
-    stageProgressLabel.textContent = `STAGE ${stage} · RUN ${Math.max(1, runInStage)}/5`;
+    stageProgressLabel.textContent =
+      `CYCLE ${game.progress.cycle} · STAGE ${stage} · RUN ${Math.max(1, runInStage)}/5`;
     stageProgressValue.textContent =
       `${formatWholeNumber(score)} / ${formatWholeNumber(target)}`;
     controls.classList.toggle("target-achieved", game.stageTargetReached || score >= target);
@@ -1708,12 +1784,13 @@ Brick health report:
   }
 
   function refreshRunSummaryProgress() {
+    const displayCycle = game.campaignCheckpointCycle || game.progress.cycle;
     const displayStage = game.campaignCheckpointStage || game.progress.stage;
     const displayTarget = game.campaignCheckpointTarget || game.progress.stageTarget;
     const displayStageScore = game.campaignCheckpointScore || game.progress.stageScore;
     const displayRun = game.campaignCheckpoint ? 5 : game.progress.stageRunsCompleted;
     document.querySelector("#summary-stage-label").textContent =
-      `STAGE ${displayStage} - RUN ${Math.max(1, displayRun)}/5`;
+      `CYCLE ${displayCycle} - STAGE ${displayStage} - RUN ${Math.max(1, displayRun)}/5`;
     document.querySelector("#summary-stage-score").textContent =
       `${formatWholeNumber(displayStageScore)} / ${formatWholeNumber(displayTarget)}`;
   }
@@ -1932,10 +2009,13 @@ Brick health report:
   }
   startNextRun.addEventListener("click", continueFromSkillTree);
 
+  function movePaddleForPointer(clientX, element) {
+    const rect = element.getBoundingClientRect();
+    game.movePaddle((clientX - rect.left) * WIDTH / rect.width - game.paddleWidth / 2);
+  }
   canvas.addEventListener("pointermove", event => {
     if (upgradesOpen || event.pointerType !== "mouse") return;
-    const rect = canvas.getBoundingClientRect();
-    game.movePaddle((event.clientX - rect.left) * WIDTH / rect.width - game.paddleWidth / 2);
+    movePaddleForPointer(event.clientX, canvas);
   });
   canvas.addEventListener("pointerup", event => {
     if (!upgradesOpen && event.pointerType === "touch") game.launch();
@@ -1956,13 +2036,19 @@ Brick health report:
     });
   }
   controls.addEventListener("pointerdown", event => {
-    if (upgradesOpen || pointer) return;
+    if (upgradesOpen || pointer || event.pointerType === "mouse") return;
     pointer = { id: event.pointerId, x: event.clientX, startX: event.clientX };
     controls.setPointerCapture(event.pointerId);
   });
   controls.addEventListener("pointermove", event => {
-    if (upgradesOpen || !pointer || pointer.id !== event.pointerId) return;
-    game.movePaddle(game.paddleX + (event.clientX - pointer.x) * WIDTH / canvas.getBoundingClientRect().width);
+    if (upgradesOpen) return;
+    if (event.pointerType === "mouse") {
+      movePaddleForPointer(event.clientX, controls);
+      return;
+    }
+    if (!pointer || pointer.id !== event.pointerId) return;
+    game.movePaddle(game.paddleX +
+      (event.clientX - pointer.x) * WIDTH / canvas.getBoundingClientRect().width);
     pointer.x = event.clientX;
   });
   controls.addEventListener("pointerup", event => {
@@ -2014,7 +2100,8 @@ Brick health report:
       gameShell.classList.toggle("run-complete", complete);
       title.textContent = complete
         ? game.campaignCheckpoint === "stage-complete" ? "STAGE COMPLETE"
-          : game.campaignCheckpoint === "campaign-complete" ? "TARGET MISSED"
+          : game.campaignCheckpoint === "campaign-complete"
+            ? `CYCLE ${game.campaignCheckpointCycle} COMPLETE`
             : "RUN COMPLETE"
         : "TAP TO START";
       hint.hidden = complete;
@@ -2023,7 +2110,7 @@ Brick health report:
       if (complete) {
         if (game.campaignCheckpoint === "campaign-complete") {
           const campaignBadge = document.createElement("small");
-          campaignBadge.textContent = "CAMPAIGN COMPLETE · GAME OVER";
+          campaignBadge.textContent = "TARGET MISSED · GAME OVER";
           title.append(campaignBadge);
         }
         renderTreeEvolution();
@@ -2085,7 +2172,8 @@ Brick health report:
     }
     if (shownRunNumber !== game.currentRunNumber) {
       shownRunNumber = game.currentRunNumber;
-      runNumber.textContent = `RUN ${game.currentRunNumber}`;
+      runNumber.textContent =
+        `CYCLE ${game.progress.cycle} | STAGE ${game.progress.stage} | RUN ${game.currentRunNumber}`;
     }
     render(ctx, game, game.state === "complete" ? 0 : time);
     requestAnimationFrame(frame);

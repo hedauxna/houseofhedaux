@@ -88,6 +88,8 @@ export function loadProgress(storage, key = PROGRESS_KEY) {
   } else if (parsed?.version === progress.version && typeof storage.setItem === "function" &&
       (parsed.currencyUnits !== progress.currencyUnits ||
        parsed.stageTarget !== progress.stageTarget ||
+       parsed.cycle !== progress.cycle ||
+       parsed.campaignNumber !== progress.campaignNumber ||
        JSON.stringify(parsed.unlockedBrickTiers || []) !== JSON.stringify(progress.unlockedBrickTiers) ||
        JSON.stringify(parsed.permanentNodeIds || []) !== JSON.stringify(progress.permanentNodeIds || []) ||
       JSON.stringify(parsed.legacyClaimedNodeIds || []) !== JSON.stringify(progress.legacyClaimedNodeIds || []) ||
@@ -332,9 +334,14 @@ export function validateProgressV5(progress) {
     claimed.has(id) ||
     Number(id.slice("endurance-duration-".length)) <= claimedDurationLevel
   );
+  const campaignCycle = Number.isSafeInteger(progress.cycle) && progress.cycle > 0
+    ? progress.cycle
+    : validated.campaignNumber;
   return {
     ...validated,
     version: 5,
+    cycle: campaignCycle,
+    campaignNumber: campaignCycle,
     unlockedBrickTiers: validated.campaignComplete
       ? ["red"] : unlockedTiersForCampaignScore(validated.campaignScore),
     permanentNodeIds,
@@ -376,9 +383,12 @@ export function startNewCampaign(progress, legacyNodeId = null) {
   } else if (progress.pendingLegacyChoices.length) {
     throw new Error("A Legacy upgrade must be selected before starting a new campaign.");
   }
+  const currentCycle = Number.isSafeInteger(progress.cycle) && progress.cycle > 0
+    ? progress.cycle
+    : progress.campaignNumber;
   return {
     ...progress,
-    ...newCampaignProgress(progress.campaignNumber + 1),
+    ...newCampaignProgress(currentCycle + 1),
     currencyUnits: legacyNodeId === null ? 0 : progress.currencyUnits,
     purchasedNodeIds: [],
     levels: emptyLevels(),
@@ -393,8 +403,14 @@ export function startNewCampaign(progress, legacyNodeId = null) {
   };
 }
 
-export function abandonCampaign() {
-  return newProgress();
+export function abandonCampaign(progress = newProgress()) {
+  const cycle = Number.isSafeInteger(progress.cycle) && progress.cycle > 0
+    ? progress.cycle
+    : progress.campaignNumber || 1;
+  return {
+    ...newProgress(),
+    ...newCampaignProgress(cycle)
+  };
 }
 
 function normalizeLegacyEffects(input = {}) {

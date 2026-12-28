@@ -4,8 +4,8 @@ export const RUNS_PER_STAGE = 5;
 
 export const STAGE_TARGETS = Object.freeze([
   1_000,
-  50_000,
-  500_000,
+  100_000,
+  1_000_000,
   10_000_000,
   100_000_000,
   5_000_000_000
@@ -20,6 +20,7 @@ export function stageTarget(stage) {
 export function newCampaignProgress(campaignNumber = 1) {
   return {
     campaignNumber,
+    cycle: campaignNumber,
     stage: 1,
     campaignRunsCompleted: 0,
     stageRunsCompleted: 0,
