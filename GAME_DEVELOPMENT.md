@@ -86,7 +86,7 @@ Losing the final active ball applies the centrally configured 10-second penalty 
 
 Breakfinity now uses a 20% smaller central vertical brick gap while retaining brick size, horizontal spacing and the six-column grid. Explosive Ball deals 1.2x direct-hit damage, then damages each existing orthogonal or diagonal grid neighbour once at the existing area-damage value. Lost additional Multiball balls start independent 30-second active-gameplay regeneration cooldowns and return near the paddle without exceeding the purchased tier's maximum; normal final-ball loss, pausing and run completion remain authoritative.
 
-The gameplay header carries active power-up durations and the earliest pending Multiball respawn countdown without covering the arena. The Cycle/Stage/Run line uses larger type in the header and paddle control bar, with a wrapped header position on compact screens.
+A dedicated fixed-height row above the arena carries active power-up durations and the earliest pending Multiball respawn countdown without moving or resizing gameplay. The row remains reserved while inactive. The compact header contains only the House of Hedaux arcade identity, Breakfinity title and reset action; Cycle/Stage/Run appears only in the paddle control bar with larger, consistently sized progression values.
 
 Campaign stages use cumulative targets of 1,000, 100,000, 1,000,000, 10,000,000 and 100,000,000. The persistent Cycle starts at 1 and increments only when a failed campaign advances through Legacy selection; manual campaign resets return Cycle to 0. Gameplay headers and Run Complete summaries show Cycle, Stage and Run using the completed run's cycle. Existing saves without Cycle data are normalized during load.
 

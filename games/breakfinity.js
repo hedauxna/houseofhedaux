@@ -1150,7 +1150,6 @@ function mount() {
   const damage = document.querySelector("#damage");
   const currency = document.querySelector("#currency");
   const timeRemaining = document.querySelector("#time-remaining");
-  const runNumber = document.querySelector("#run-number");
   const unlockNotice = document.querySelector("#brick-unlock");
   const abilityStatus = document.querySelector("#ability-status");
   const headerLiveStatus = document.querySelector("#header-live-status");
@@ -1174,7 +1173,6 @@ function mount() {
   let shownState = "";
   let shownDamage = -1;
   let shownScore = -1;
-  let shownRunNumber = -1;
   let shownCurrency = -1;
   let shownTime = -1;
   let shownAbility = "";
@@ -1666,8 +1664,26 @@ Brick health report:
     shownAbility = key;
     abilityStatus.hidden = false;
     abilityStatus.style.setProperty("--ability-color", ability.color);
-    document.querySelector("#ability-name").textContent = active.map(item => item.shortName).join(" + ");
-    document.querySelector("#ability-time").textContent = active.map(item => `${Math.ceil(item.remaining)}s`).join(" / ");
+    const abilityName = document.querySelector("#ability-name");
+    const abilityTime = document.querySelector("#ability-time");
+    if (active.length > 2) {
+      const compactNames = {
+        flame: "FLM",
+        explosive: "EXP",
+        lightning: "LGT",
+        molten: "MLT"
+      };
+      abilityName.textContent = active.map(item =>
+        `${compactNames[item.id] || item.shortName} ${Math.ceil(item.remaining)}`
+      ).join(" · ");
+      abilityTime.hidden = true;
+    } else {
+      abilityName.textContent = active.map(item => item.shortName).join(" + ");
+      abilityTime.textContent = active.map(item =>
+        `${Math.ceil(item.remaining)}s`
+      ).join(" / ");
+      abilityTime.hidden = false;
+    }
   }
 
   function refreshHeaderLiveStatus() {
@@ -1685,7 +1701,9 @@ Brick health report:
         multiballRespawnTime.textContent = `${Math.ceil(nearest)}s${pending}`;
       }
     }
-    headerLiveStatus.hidden = abilityStatus.hidden && multiballRespawnStatus.hidden;
+    headerLiveStatus.dataset.active = String(
+      !abilityStatus.hidden || !multiballRespawnStatus.hidden
+    );
   }
 
   function showAbilityActivation() {
@@ -1739,10 +1757,16 @@ Brick health report:
       ? Math.min(5, (game.progress.stageRunsCompleted || (game.campaignCheckpoint ? 5 : 0)))
       : game.progress.stageRunsCompleted + 1;
     stageProgressFill.style.width = `${ratio * 100}%`;
-    stageProgressLabel.textContent =
+    const progressLabel =
       `CYCLE ${game.progress.cycle} · STAGE ${stage} · RUN ${Math.max(1, runInStage)}/5`;
-    stageProgressValue.textContent =
+    const progressValue =
       `${formatWholeNumber(score)} / ${formatWholeNumber(target)}`;
+    stageProgressLabel.textContent = progressLabel;
+    stageProgressValue.textContent = progressValue;
+    controls.classList.toggle(
+      "progress-compact",
+      progressLabel.length + progressValue.length > 48
+    );
     controls.classList.toggle("target-achieved", game.stageTargetReached || score >= target);
   }
 
@@ -1936,9 +1960,6 @@ Brick health report:
     controls.classList.remove("target-achieved");
     upgradeScreen.hidden = true;
     shownState = "";
-    shownRunNumber =
-      `CYCLE ${game.progress.cycle} | STAGE ${game.progress.stage} | RUN ${game.currentRunNumber}`;
-    runNumber.textContent = shownRunNumber;
     developerMenu.open = false;
     legacyOverview.hidden = true;
     canvas.focus({ preventScroll: true });
@@ -2199,11 +2220,6 @@ Brick health report:
     if (shownTime !== displayedTime) {
       shownTime = displayedTime;
       timeRemaining.textContent = formatTime(game.timeRemaining);
-    }
-    const headerRun = `CYCLE ${game.progress.cycle} | STAGE ${game.progress.stage} | RUN ${game.currentRunNumber}`;
-    if (shownRunNumber !== headerRun) {
-      shownRunNumber = headerRun;
-      runNumber.textContent = headerRun;
     }
     render(ctx, game, game.state === "complete" ? 0 : time);
     requestAnimationFrame(frame);

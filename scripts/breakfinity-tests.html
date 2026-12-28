@@ -1013,13 +1013,17 @@
         assert(!document.querySelector(".game-shell").classList.contains("upgrades-active") &&
           frame.contentWindow.getComputedStyle(document.querySelector(".game-header")).display !== "none",
           "Closing Upgrades restores gameplay statistics without resetting them.");
-        assert(document.querySelector("#ability-status").closest(".game-header") &&
-          document.querySelector("#multiball-respawn-status").closest(".game-header") &&
-          Number.parseFloat(frame.contentWindow.getComputedStyle(
-            document.querySelector("#run-number")).fontSize) >= 8 &&
-          Number.parseFloat(frame.contentWindow.getComputedStyle(
-            document.querySelector("#stage-progress-label")).fontSize) >= 9,
-          "Campaign position text is enlarged and live ball status controls are in the header.");
+        const progressionFontSize = Number.parseFloat(frame.contentWindow.getComputedStyle(
+          document.querySelector("#stage-progress-label")).fontSize);
+        const targetFontSize = Number.parseFloat(frame.contentWindow.getComputedStyle(
+          document.querySelector("#stage-progress-value")).fontSize);
+        assert(!document.querySelector("#run-number") &&
+          !document.querySelector(".subtitle") &&
+          document.querySelector("#ability-status").closest("#header-live-status") &&
+          document.querySelector("#multiball-respawn-status").closest("#header-live-status") &&
+          progressionFontSize >= 13 &&
+          progressionFontSize === targetFontSize,
+          "Duplicate header copy is removed and status reserves a stable row above the enlarged progression text.");
         assert(frame.contentWindow.getComputedStyle(document.querySelector("#arena")).touchAction === "none" &&
           frame.contentWindow.getComputedStyle(document.querySelector("#controls")).touchAction === "none",
           "Active canvas and control surfaces prevent browser zoom/scroll gestures.");
@@ -1028,23 +1032,46 @@
           "Upgrade menus preserve normal vertical touch scrolling.");
         document.querySelector("#close-upgrades").click();
         const visibleGame = frame.contentWindow.breakfinityTestGame;
+        const stableBeforeActivation = document.querySelector("#arena").getBoundingClientRect();
         visibleGame.activeAbilities.set("flame", 9.2);
         visibleGame.multiballRegenerationCooldowns.push(
           { remaining: 12.4 },
           { remaining: 20 }
         );
         frame.contentWindow.breakfinityTestRefreshHeaderLiveStatus();
+        const stableArena = document.querySelector("#arena").getBoundingClientRect();
         assert(!document.querySelector("#header-live-status").hidden &&
+          document.querySelector("#header-live-status").getBoundingClientRect().height === 24 &&
           !document.querySelector("#ability-status").hidden &&
           !document.querySelector("#multiball-respawn-status").hidden &&
           document.querySelector("#multiball-respawn-time").textContent.includes("13s") &&
-          document.querySelector("#multiball-respawn-time").textContent.includes("(2)"),
-          "The header shows active power-up duration and the earliest pending Multiball respawn.");
+          document.querySelector("#multiball-respawn-time").textContent.includes("(2)") &&
+          stableBeforeActivation.x === stableArena.x &&
+          stableBeforeActivation.y === stableArena.y &&
+          stableBeforeActivation.width === stableArena.width &&
+          stableBeforeActivation.height === stableArena.height,
+          "The reserved status row shows active power-up duration and the earliest pending Multiball respawn.");
+        visibleGame.activeAbilities.set("lightning", 7.2);
+        visibleGame.activeAbilities.set("molten", 5.2);
+        frame.contentWindow.breakfinityTestRefreshHeaderLiveStatus();
+        assert(document.querySelector("#ability-time").hidden &&
+          document.querySelector("#ability-name").textContent.includes("LGT") &&
+          document.querySelector("#ability-name").scrollWidth <=
+            document.querySelector("#ability-name").clientWidth,
+          "Four simultaneous power-ups use contained compact labels in the fixed status row.");
         visibleGame.activeAbilities.clear();
         visibleGame.multiballRegenerationCooldowns.length = 0;
         frame.contentWindow.breakfinityTestRefreshHeaderLiveStatus();
-        assert(document.querySelector("#header-live-status").hidden,
-          "The live header row disappears when no power-up or respawn is pending.");
+        const stableAfterExpiry = document.querySelector("#arena").getBoundingClientRect();
+        assert(!document.querySelector("#header-live-status").hidden &&
+          document.querySelector("#header-live-status").getBoundingClientRect().height === 24 &&
+          document.querySelector("#ability-status").hidden &&
+          document.querySelector("#multiball-respawn-status").hidden &&
+          stableArena.x === stableAfterExpiry.x &&
+          stableArena.y === stableAfterExpiry.y &&
+          stableArena.width === stableAfterExpiry.width &&
+          stableArena.height === stableAfterExpiry.height,
+          "Power-up and respawn status expiry keeps the reserved row and arena geometry unchanged.");
         visibleGame.progress = {
           ...visibleGame.progress,
           stage: 2,
@@ -1346,8 +1373,8 @@
           savedReset.campaignNumber === 0 &&
           savedReset.legacyRewardsClaimed === 0 &&
           savedReset.unlockedBrickTiers.join(",") === "red" &&
-          document.querySelector("#run-number").textContent.includes("CYCLE 0"),
-          "RESET CAMPAIGN clears all scores and progression, restores Red ownership and immediately shows Cycle 0.");
+          document.querySelector("#stage-progress-label").textContent.includes("CYCLE 0"),
+          "RESET CAMPAIGN clears all scores and progression, restores Red ownership and immediately shows Cycle 0 in the swipe bar.");
         const reloadedReset = loadProgress({
           getItem: () => JSON.stringify(savedReset)
         });

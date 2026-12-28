@@ -14,8 +14,7 @@
       <div class="brand">
         <div class="title-block">
           <p class="eyebrow">HOUSE OF HEDAUX <span> / </span> ARCADE</p>
-          <div class="title-line"><h1>BREAKFINITY</h1><span class="run-number" id="run-number">CYCLE 1 | STAGE 1 | RUN 1</span></div>
-          <p class="subtitle">An Incremental Brick-Breaking Roguelite</p>
+          <div class="title-line"><h1>BREAKFINITY</h1></div>
         </div>
         <div class="header-actions">
           <button class="new-game-button" id="new-game" type="button">RESET<br>CAMPAIGN</button>
@@ -39,18 +38,18 @@
         <div><span>CASH</span><strong id="currency">$0</strong></div>
         <div><span>TIME REMAINING</span><strong id="time-remaining">1:00</strong></div>
       </div>
-      <div class="header-live-status" id="header-live-status" aria-live="polite" hidden>
-        <div class="ability-status" id="ability-status" hidden>
-          <span class="ability-dot" aria-hidden="true"></span>
-          <strong id="ability-name">LIGHTNING</strong>
-          <span id="ability-time">15s</span>
-        </div>
-        <div class="multiball-respawn-status" id="multiball-respawn-status" hidden>
-          <span>MULTIBALL</span>
-          <strong id="multiball-respawn-time">30s</strong>
-        </div>
-      </div>
     </header>
+    <div class="header-live-status" id="header-live-status" aria-live="polite">
+      <div class="ability-status" id="ability-status" hidden>
+        <span class="ability-dot" aria-hidden="true"></span>
+        <strong id="ability-name">LIGHTNING</strong>
+        <span id="ability-time">15s</span>
+      </div>
+      <div class="multiball-respawn-status" id="multiball-respawn-status" hidden>
+        <span>MULTIBALL</span>
+        <strong id="multiball-respawn-time">30s</strong>
+      </div>
+    </div>
     <section class="arena" aria-label="Brick-breaking arena">
       <canvas id="arena" width="440" height="620" tabindex="-1" aria-label="Breakfinity arena"></canvas>
       <div class="message" id="message" aria-live="polite">
