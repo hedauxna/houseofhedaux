@@ -2,7 +2,7 @@ import { CURRENCY_SCALE, PROGRESS_KEY, abandonCampaign, cashRewardUnits, cashUni
 import { BRICK_TIERS, brickEvolutionProgress, brickTier, campaignSpawnProbabilities, chooseCampaignBrickTier, highestUnlockedTier, newlyUnlockedTiers, nextBrickTier } from "./breakfinity-bricks.js";
 import { PHASE_47_PRICE_ADJUSTMENTS, PREVIOUS_UPGRADE_COSTS, SKILL_BRANCHES, UPGRADE_COSTS, activeNodeIds, ballDamage, ballSpeedMultiplier, brickMultiplicationChance, brickProductionInterval, buildSkillBranch, criticalChance, criticalDamageMultiplier, currencyMultiplier, durationCalculation, elementalEffectiveness, expandedArenaRows, hasAbility, multiballCount, orderedSkillPaths, permanentScoreMultiplier, powerUpDurationMultiplier, powerUpScoreMultiplier, purchasedPathLevels, ricochetFactor, ricochetScoreMultiplier, skillBranch, startingBrickCount } from "./breakfinity-skills.js";
 import { ELEMENTAL_ABILITIES, POWER_UP_BALANCE, POWER_UP_VISUALS, abilityDefinition } from "./breakfinity-powers.js";
-import { advanceCampaignCheckpoint, recordCampaignRun } from "./breakfinity-campaign.js";
+import { advanceCampaignCheckpoint, recordCampaignRun, regressionStage } from "./breakfinity-campaign.js";
 
 const WIDTH = 440;
 const HEIGHT = 620;
@@ -1527,7 +1527,7 @@ Brick health report:
       game.state === "complete" && !game.progress.campaignComplete;
     startNextRun.hidden = !canContinue;
     startNextRun.disabled = !canContinue;
-    startNextRun.textContent = startingCampaign ? "START RUN 1"
+    startNextRun.textContent = startingCampaign ? `START STAGE ${game.progress.stage}`
       : game.campaignCheckpoint === "stage-complete"
         ? `START STAGE ${game.progress.stage + 1}` : "START NEXT RUN";
   }
@@ -1775,6 +1775,15 @@ Brick health report:
     legacyReward.hidden = choices.length === 0;
     gameOverExplanation.hidden = choices.length === 0;
     if (choices.length) {
+      const completedCycle = game.campaignCheckpointCycle || game.progress.cycle;
+      const failedStage = game.campaignCheckpointStage || game.progress.stage;
+      const nextStage = regressionStage(failedStage);
+      document.querySelector("#game-over-stage-missed").textContent =
+        `STAGE ${failedStage} TARGET MISSED`;
+      document.querySelector("#game-over-regression-copy").textContent =
+        `You reached Stage ${failedStage}. Your permanent Legacy upgrades and saved cash will carry forward.`;
+      document.querySelector("#game-over-next-cycle").textContent =
+        `NEXT CYCLE: CYCLE ${completedCycle + 1} · STARTING STAGE ${nextStage} · Choose your Legacy`;
       openUpgradesButton.hidden = true;
       startNextRun.hidden = true;
       startNextRun.disabled = true;

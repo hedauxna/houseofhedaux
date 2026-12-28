@@ -616,9 +616,40 @@
           legacyReset.levels.power.damage === 0 &&
           legacyReset.cycle === 2 &&
           legacyReset.campaignNumber === 2 &&
+          legacyReset.stage === 1 &&
+          legacyReset.stageTarget === campaign.stageTarget(1) &&
+          legacyReset.stageScore === 0 &&
+          legacyReset.campaignScore === 0 &&
           selectedLegacyNodes.every(node => legacyReset.permanentNodeIds.includes(node.id)) &&
           legacyReset.unlockedBrickTiers.join(",") === "red",
-          "A Stage 2 Legacy grants the complete I-II path, carries cash forward and resets to Red.");
+          "A Stage 2 Legacy grants the complete I-II path, carries cash and starts the next cycle at Stage 1 with Red.");
+        for (const failedStage of [1, 2, 3, 4, 5, 6]) {
+          const regression = Math.max(1, failedStage - 1);
+          const stageFailureChoice = campaign.eligibleLegacyNodes([], failedStage, () => 0)[0];
+          const nextCycle = progressModule.startNewCampaign({
+            ...newProgress(),
+            stage: failedStage,
+            campaignComplete: true,
+            legacyRewardEligible: true,
+            pendingLegacyChoices: [stageFailureChoice],
+            currencyUnits: 400
+          }, stageFailureChoice);
+          const offeredNode = branches
+            .flatMap(branch => skills.buildSkillBranch(branch.id))
+            .find(node => node.id === stageFailureChoice);
+          const nextCycleGame = new BreakfinityGame(nextCycle);
+          assert(nextCycle.stage === regression &&
+            nextCycle.stageTarget === campaign.stageTarget(regression) &&
+            nextCycle.stageScore === 0 &&
+            nextCycle.campaignScore === 0 &&
+            nextCycle.cycle === 2 &&
+            nextCycleGame.currentRunNumber === 1 &&
+            nextCycleGame.state === "ready" &&
+            nextCycle.currencyUnits === 400 &&
+            nextCycle.preRunShopPending &&
+            offeredNode.level === Math.min(5, failedStage),
+            `Stage ${failedStage} failure regresses to Stage ${regression} with failed-stage Legacy tier and reset scores.`);
+        }
         const cycleReload = loadProgress({
           getItem: () => JSON.stringify({ ...legacyReset, cycle: undefined })
         });
@@ -1170,8 +1201,10 @@
           "Run results replace the duplicate score row with the stage and run position.");
         assert(!document.querySelector("#game-over-explanation").hidden &&
           document.querySelector("#game-over-explanation").textContent.includes("TARGET MISSED") &&
+          document.querySelector("#game-over-explanation").textContent.includes("STARTING STAGE 1") &&
+          document.querySelector("#game-over-explanation").textContent.includes("CYCLE 2") &&
           document.querySelector("#game-over-explanation").textContent.includes("saved cash"),
-          "Game Over explains target failure, Legacy choice and carried-over cash.");
+          "Game Over explains target failure, regression destination, next cycle and carried-over cash.");
         visibleGame.progress.currencyUnits = 2000;
         const selectedLegacy = document.querySelector(".legacy-choice").dataset.legacyId;
         const selectedLegacyButton = document.querySelector(
@@ -1191,11 +1224,11 @@
         assert(document.querySelector(".game-shell").classList.contains("upgrades-active") &&
           !document.querySelector("#upgrades-screen").hidden &&
           document.querySelector("#close-upgrades").hidden &&
-          document.querySelector("#start-next-run").textContent === "START RUN 1" &&
+          document.querySelector("#start-next-run").textContent === "START STAGE 1" &&
           document.querySelector("#upgrade-balance").textContent === "$500" &&
           visibleGame.progress.stage === 1 &&
           visibleGame.progress.stageRunsCompleted === 0,
-          "Legacy selection opens the Skill Tree before Run 1 with carried cash.");
+          "Legacy selection opens the Skill Tree before Stage 1 Run 1 with carried cash.");
         const branchExpectations = [
           ["POWER", "rgb(239, 89, 103)"],
           ["ENDURANCE", "rgb(85, 191, 242)"],
@@ -1255,6 +1288,22 @@
           restoredPreRunShop.currencyUnits === 80 &&
           restoredPreRunShop.stage === 1,
           "Reloading a pending new campaign preserves its cash and pre-run shop state.");
+        const restoredRegressionShop = loadProgress({
+          getItem: () => JSON.stringify({
+            ...newProgress(),
+            cycle: 5,
+            campaignNumber: 5,
+            stage: 3,
+            stageTarget: campaign.stageTarget(3),
+            currencyUnits: 80,
+            preRunShopPending: true
+          })
+        });
+        assert(restoredRegressionShop.preRunShopPending &&
+          restoredRegressionShop.cycle === 5 &&
+          restoredRegressionShop.stage === 3 &&
+          restoredRegressionShop.stageTarget === 1_000_000,
+          "Reloading a regressed-cycle pre-run shop preserves its saved Stage 3 start once.");
         const completionShell = document.querySelector(".game-shell");
         const completionMessage = document.querySelector("#message");
         const completionSummary = document.querySelector("#run-summary");

@@ -1,6 +1,6 @@
 import { BRICK_TIERS, unlockedTiersForCampaignScore } from "./breakfinity-bricks.js";
 import { buildSkillBranch, nodeId, purchasedPathLevel, purchasedPathLevels } from "./breakfinity-skills.js";
-import { eligibleLegacyNodes, newCampaignProgress, stageTarget } from "./breakfinity-campaign.js";
+import { eligibleLegacyNodes, newCampaignProgress, regressionStage, stageTarget } from "./breakfinity-campaign.js";
 
 export const PROGRESS_KEY = "breakfinity.progress.v1";
 export const CURRENCY_SCALE = 4;
@@ -386,9 +386,10 @@ export function startNewCampaign(progress, legacyNodeId = null) {
   const currentCycle = Number.isSafeInteger(progress.cycle) && progress.cycle >= 0
     ? progress.cycle
     : progress.campaignNumber;
+  const nextStartingStage = regressionStage(progress.stage);
   return {
     ...progress,
-    ...newCampaignProgress(currentCycle + 1),
+    ...newCampaignProgress(currentCycle + 1, nextStartingStage),
     currencyUnits: legacyNodeId === null ? 0 : progress.currencyUnits,
     purchasedNodeIds: [],
     levels: emptyLevels(),

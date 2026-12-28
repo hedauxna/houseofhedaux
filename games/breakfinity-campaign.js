@@ -17,16 +17,21 @@ export function stageTarget(stage) {
   return STAGE_TARGETS.at(-1) * 5 ** (index - STAGE_TARGETS.length + 1);
 }
 
-export function newCampaignProgress(campaignNumber = 1) {
+export function regressionStage(failedStage) {
+  return Math.max(1, Math.floor(failedStage) - 1);
+}
+
+export function newCampaignProgress(campaignNumber = 1, startingStage = 1) {
+  const stage = Math.max(1, Math.floor(startingStage));
   return {
     campaignNumber,
     cycle: campaignNumber,
-    stage: 1,
+    stage,
     campaignRunsCompleted: 0,
     stageRunsCompleted: 0,
     campaignScore: 0,
     stageScore: 0,
-    stageTarget: stageTarget(1),
+    stageTarget: stageTarget(stage),
     stageTargetAchieved: false,
     stageRunScores: [],
     campaignRunScores: [],
