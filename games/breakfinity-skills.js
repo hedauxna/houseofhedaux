@@ -34,7 +34,7 @@ export const PREVIOUS_UPGRADE_COSTS = Object.freeze({
   })
 });
 
-export const PHASE_47_PRICE_ADJUSTMENTS = Object.freeze([1, 1, 1.25, 2, 2]);
+export const PHASE_47_PRICE_ADJUSTMENTS = Object.freeze([1, 1, 1.25, 2, 3]);
 
 export const UPGRADE_COSTS = Object.freeze(Object.fromEntries(
   Object.entries(PREVIOUS_UPGRADE_COSTS).map(([branchId, paths]) => [
@@ -94,8 +94,8 @@ const PATH_DEFINITIONS = Object.freeze({
     path("power-up-score", "Power-up Score Multiplier", FORTUNE_MULTIPLIERS, value => `x${value} active power-up score`)
   ],
   abundance: [
-    path("production", "Brick Production", PRODUCTION_INTERVALS, value => `Spawn every ${value} seconds`),
     path("starting-bricks", "Additional Starting Bricks", STARTING_BRICK_COUNTS, value => `${value} starting bricks`),
+    path("production", "Brick Production", PRODUCTION_INTERVALS, value => `Spawn every ${value} seconds`),
     path("expanded-arena", "Expanded Arena", ARENA_ROWS, value => `6 columns x ${value} rows`),
     path("multiplication", "Brick Multiplication", MULTIPLICATION_CHANCES, value => `${Math.round(value * 100)}% extra-brick chance`)
   ]

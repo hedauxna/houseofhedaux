@@ -74,7 +74,7 @@ The browser stores Total Score, cash, run count, personal best, brick unlocks an
 
 ### Phase 4.7 balancing report
 
-Phase 4.7 stores final prices directly from the Phase 4.6 configuration. Every Tier I remains unchanged; Tier II is multiplied by 2, Tier III by 5, Tier IV by 10 and Tier V by 20. The developer skill diagnostics list every upgrade name, tier, previous cost, new cost and multiplier. Cash generation, upgrade effects, save ownership and layout remain unchanged.
+Phase 4.7 stores configured final prices with Tier I–II unchanged, Tier III at 1.25x, Tier IV at 2x and Tier V at 3x of the preceding central values. The Tier V factor includes an additional 50% increase over its current configured price. The developer skill diagnostics list every upgrade name, tier, previous cost, new cost and multiplier. Cash generation, upgrade effects and save ownership remain unchanged.
 
 ### Phase 4.8 touch and missed-ball report
 
@@ -90,7 +90,9 @@ A dedicated fixed-height row above the arena carries active power-up durations a
 
 After a missed fifth-run stage target, the completed cycle keeps the failed stage's Legacy reward tier. Selecting a Legacy increments the cycle exactly once and starts at `max(1, failed stage - 1)` with zero campaign/stage scores and Red bricks. The new stage target is loaded normally, and the Skill Tree opens before Run 1 with carried cash and permanent Legacy ownership intact.
 
-Campaign stages use cumulative targets of 1,000, 100,000, 1,000,000, 10,000,000 and 100,000,000. The persistent Cycle starts at 1 and increments only when a failed campaign advances through Legacy selection; manual campaign resets preserve the current valid Cycle. Invalid Cycle 0 saves normalize to 1. Run Complete summaries and the control bar show Cycle, Stage and Run using the completed run's cycle.
+Campaign stages use cumulative targets of 1,000, 100,000, 1,000,000, 10,000,000 and 100,000,000. The persistent Cycle starts at 1 and increments only when a failed campaign advances through Legacy selection; a manual campaign reset returns to Cycle 1 while preserving cash and permanent progression. Invalid Cycle 0 saves normalize to 1. Run Complete summaries and the control bar show Cycle, Stage and Run using the completed run's cycle.
+
+The gameplay statistics use larger labels and values while reducing header gaps. Abundance presents Additional Starting Bricks before Brick Production without changing upgrade IDs or save data. Every Tier V displayed price is 1.5x its prior configured value; lower tiers are unchanged.
 
 Gold bricks use a dedicated deep metallic gradient, champagne highlight, stronger border and static lightweight glow. The six other tiers retain their existing visual treatment.
 

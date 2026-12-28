@@ -410,14 +410,16 @@ export function startNewCampaign(progress, legacyNodeId = null) {
 }
 
 export function abandonCampaign(progress = newProgress()) {
-  const cycle = Number.isSafeInteger(progress.cycle) && progress.cycle > 0
-    ? progress.cycle
-    : Number.isSafeInteger(progress.campaignNumber) && progress.campaignNumber > 0
-      ? progress.campaignNumber
-      : 1;
   return {
-    ...newProgress(),
-    ...newCampaignProgress(cycle)
+    ...progress,
+    ...newCampaignProgress(1),
+    purchasedNodeIds: [],
+    levels: emptyLevels(),
+    legacyEffects: emptyLegacyEffects(),
+    unlockedBrickTiers: ["red"],
+    permanentNodeIds: [...(progress.permanentNodeIds || [])],
+    legacyClaimedNodeIds: [...(progress.legacyClaimedNodeIds || [])],
+    legacyRewardsClaimed: progress.legacyRewardsClaimed || 0
   };
 }
 

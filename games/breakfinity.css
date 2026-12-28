@@ -47,12 +47,12 @@ body {
 h1 { margin: 0; font-size: clamp(20px, 3.2vh, 28px); letter-spacing: .1em; line-height: 1; }
 .title-block { min-width: 0; flex: 1; }
 .title-line { display: flex; align-items: center; }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr) 1.2fr; margin-top: clamp(4px, .7vh, 7px); border: 1px solid #29435c; border-radius: 8px; background: #0a1a2c; }
-.stats div { min-width: 0; padding: clamp(4px, .75vh, 7px) 5px; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr) 1.2fr; margin-top: 2px; border: 1px solid #29435c; border-radius: 8px; background: #0a1a2c; }
+.stats div { min-width: 0; padding: clamp(3px, .55vh, 5px) 5px; }
 .stats div + div { border-left: 1px solid #29435c; }
-.stats span { display: block; color: #8ea8c0; font-size: clamp(7px, 1.1vh, 9px); font-weight: 700; letter-spacing: .12em; }
-.stats div:last-child span { font-size: clamp(6px, 1vh, 8px); letter-spacing: .02em; white-space: nowrap; }
-.stats strong { display: block; margin-top: 2px; color: #f1d38c; font-size: clamp(13px, 2vh, 17px); line-height: 1; }
+.stats span { display: block; color: #8ea8c0; font-size: clamp(8px, 1.3vh, 11px); font-weight: 700; letter-spacing: .1em; }
+.stats div:last-child span { font-size: clamp(7px, 1.15vh, 9px); letter-spacing: .01em; white-space: nowrap; }
+.stats strong { display: block; margin-top: 2px; color: #f1d38c; font-size: clamp(16px, 2.45vh, 21px); line-height: 1; }
 .header-live-status { flex: 0 0 22px; display: flex; align-items: stretch; gap: 4px; min-height: 22px; height: 22px; max-height: 22px; overflow: hidden; }
 .header-live-status > div { min-width: 0; flex: 1; }
 .ability-status, .multiball-respawn-status { display: flex; align-items: center; justify-content: center; gap: 5px; height: 22px; padding: 2px 7px; border: 1px solid var(--ability-color, #3f8fb8); border-radius: 6px; background: #07182de8; color: #dcecf5; font-size: clamp(7px, 1.1vh, 9px); box-shadow: 0 0 12px color-mix(in srgb, var(--ability-color, #3f8fb8), transparent 70%); white-space: nowrap; pointer-events: none; }

@@ -40,23 +40,30 @@
             node.prerequisites.join() === skills.nodeId(node.branch, node.path, node.level - 1)
         ), "Levels require only the prior node in their path.");
 
-        const expectedCosts = "2,18,175,1920,21600,3,28,263,2880,32400,8,60,550,5000,27000,30,226,2188,20000,135000,3,28,263,2880,32400,4,36,350,3840,43200,5,46,438,4800,54000,30,226,2188,20000,135000,3,28,263,2880,32400,4,36,350,3840,43200,5,46,438,4800,54000,10,90,875,9600,108000,5,46,438,4800,54000,4,36,350,3840,43200,5,46,438,4800,54000,10,90,875,9600,108000";
+        const expectedCosts = "2,18,175,1920,32400,3,28,263,2880,48600,8,60,550,5000,40500,30,226,2188,20000,202500,3,28,263,2880,48600,4,36,350,3840,64800,5,46,438,4800,81000,30,226,2188,20000,202500,3,28,263,2880,48600,4,36,350,3840,64800,5,46,438,4800,81000,10,90,875,9600,162000,4,36,350,3840,64800,5,46,438,4800,81000,5,46,438,4800,81000,10,90,875,9600,162000";
         assert(branches.flatMap(branch => skills.buildSkillBranch(branch.id)).map(node => node.cost).join(",") === expectedCosts,
-          "Final Phase 4.7 prices are stored centrally.");
+          "Final centrally configured prices are stored with the added Tier V adjustment.");
         assert(branches.flatMap(branch => skills.buildSkillBranch(branch.id)).every(node =>
           Number.isInteger(node.cost) && node.cost >= 0),
           "Every upgrade price is a whole non-negative cash amount.");
-        assert(skills.PHASE_47_PRICE_ADJUSTMENTS.join(",") === "1,1,1.25,2,2" &&
+        assert(skills.PHASE_47_PRICE_ADJUSTMENTS.join(",") === "1,1,1.25,2,3" &&
           branches.every(branch => skills.orderedSkillPaths(branch.id).every(path =>
             path[0].cost === skills.PREVIOUS_UPGRADE_COSTS[branch.id][path[0].path][0]
           )),
-          "Tier I prices remain unchanged and the Phase 4.7 factors are documented.");
+          "Tier I prices remain unchanged and the configured tier factors are documented.");
         assert(branches.every(branch => skills.orderedSkillPaths(branch.id).every(path =>
           path.every((node, index) =>
             node.cost === Math.round(skills.PREVIOUS_UPGRADE_COSTS[branch.id][node.path][index] *
               skills.PHASE_47_PRICE_ADJUSTMENTS[index])
           )
-        )), "Each final price is the current price multiplied once and rounded.");
+        )), "Each final price is the configured base multiplied once and rounded, including a 50% Tier V increase.");
+        assert(skills.orderedSkillPaths("abundance").map(path => path[0].path).join(",") ===
+          "starting-bricks,production,expanded-arena,multiplication",
+          "Abundance visually orders Additional Starting Bricks before Brick Production without changing IDs.");
+        assert(gameModule.compactUpgradeCost(15_000) === "15K" &&
+          gameModule.compactUpgradeCost(75_000) === "75K" &&
+          gameModule.compactUpgradeCost(150_000) === "150K",
+          "Updated Tier V prices use compact Skill Tree formatting.");
         assert(bricks.BRICK_TIERS.map(tier => tier.health).join(",") === "5,15,25,80,160,320,640",
           "Brick health uses the Phase 4.6 central configuration.");
         const yellow = bricks.brickTier("yellow");
@@ -763,22 +770,23 @@
         const abandoned = progressModule.abandonCampaign(preCampaignReset);
         assert(abandoned.pendingLegacyChoices.length === 0 &&
           abandoned.legacyRewardEligible === false &&
-          abandoned.permanentNodeIds.length === 0 &&
-          abandoned.legacyClaimedNodeIds.length === 0 &&
-          abandoned.legacyRewardsClaimed === 0 &&
-          abandoned.totalScore === 0 &&
-          abandoned.bestRunScore === 0 &&
-          abandoned.runCount === 0 &&
-          abandoned.cycle === preCampaignReset.cycle &&
-          abandoned.campaignNumber === preCampaignReset.cycle &&
+          abandoned.permanentNodeIds.join(",") === preCampaignReset.permanentNodeIds.join(",") &&
+          abandoned.legacyClaimedNodeIds.join(",") === preCampaignReset.legacyClaimedNodeIds.join(",") &&
+          abandoned.legacyRewardsClaimed === preCampaignReset.legacyRewardsClaimed &&
+          abandoned.totalScore === preCampaignReset.totalScore &&
+          abandoned.bestRunScore === preCampaignReset.bestRunScore &&
+          abandoned.runCount === preCampaignReset.runCount &&
+          abandoned.currencyUnits === preCampaignReset.currencyUnits &&
+          abandoned.cycle === 1 &&
+          abandoned.campaignNumber === 1 &&
           abandoned.unlockedBrickTiers.join(",") === "red",
-          "Reset Campaign clears progression without incrementing or resetting the valid Cycle.");
+          "Reset Campaign sets Cycle 1 and clears campaign state while preserving permanent progression and cash.");
         const reloadedCycleReset = loadProgress({
           getItem: () => JSON.stringify(abandoned)
         });
-        assert(reloadedCycleReset.cycle === preCampaignReset.cycle &&
-          reloadedCycleReset.campaignNumber === preCampaignReset.cycle,
-          "A manually reset valid Cycle remains unchanged after reload.");
+        assert(reloadedCycleReset.cycle === 1 &&
+          reloadedCycleReset.campaignNumber === 1,
+          "Manual reset Cycle 1 remains saved after reload.");
         const zeroCycleSave = loadProgress({
           getItem: () => JSON.stringify({
             ...newProgress(),
@@ -1075,6 +1083,14 @@
           progressionFontSize >= 13 &&
           progressionFontSize === targetFontSize,
           "Duplicate header copy is removed and status reserves a stable row above the enlarged progression text.");
+        const statLabelFont = Number.parseFloat(frame.contentWindow.getComputedStyle(
+          document.querySelector(".stats span")).fontSize);
+        const statValueFont = Number.parseFloat(frame.contentWindow.getComputedStyle(
+          document.querySelector(".stats strong")).fontSize);
+        assert(statLabelFont >= 8 && statValueFont >= 16 &&
+          Number.parseFloat(frame.contentWindow.getComputedStyle(
+            document.querySelector(".stats")).marginTop) <= 2,
+          "Statistic labels and values are larger while the gap before gameplay is reduced.");
         assert(frame.contentWindow.getComputedStyle(document.querySelector("#arena")).touchAction === "none" &&
           frame.contentWindow.getComputedStyle(document.querySelector("#controls")).touchAction === "none",
           "Active canvas and control surfaces prevent browser zoom/scroll gestures.");
@@ -1426,36 +1442,38 @@
           purchasedNodeIds: [resetNormalNode],
           levels: skills.purchasedPathLevels([resetNormalNode])
         };
-        const resetCycle = visibleGame.progress.cycle;
+        const resetPermanentNodes = [...visibleGame.progress.permanentNodeIds];
+        const resetClaimedNodes = [...visibleGame.progress.legacyClaimedNodeIds];
+        const resetLegacyCount = visibleGame.progress.legacyRewardsClaimed;
         document.querySelector("#new-game").click();
         document.querySelector("#confirm-reset-campaign").click();
         const savedReset = JSON.parse(localStorage.getItem("breakfinity.test.v1"));
         assert(savedReset.stage === 1 &&
           savedReset.stageRunsCompleted === 0 &&
           savedReset.stageScore === 0 &&
-          savedReset.currencyUnits === 0 &&
+          savedReset.currencyUnits === 400 &&
           savedReset.purchasedNodeIds.length === 0 &&
-          savedReset.permanentNodeIds.length === 0 &&
-          savedReset.legacyClaimedNodeIds.length === 0 &&
-          savedReset.totalScore === 0 &&
-          savedReset.bestRunScore === 0 &&
-          savedReset.runCount === 0 &&
-          savedReset.cycle === resetCycle &&
-          savedReset.campaignNumber === resetCycle &&
-          savedReset.legacyRewardsClaimed === 0 &&
+          savedReset.permanentNodeIds.join(",") === resetPermanentNodes.join(",") &&
+          savedReset.legacyClaimedNodeIds.join(",") === resetClaimedNodes.join(",") &&
+          savedReset.totalScore === 9999 &&
+          savedReset.bestRunScore === 8888 &&
+          savedReset.runCount === 7 &&
+          savedReset.cycle === 1 &&
+          savedReset.campaignNumber === 1 &&
+          savedReset.legacyRewardsClaimed === resetLegacyCount &&
           savedReset.unlockedBrickTiers.join(",") === "red" &&
           document.querySelector("#stage-progress-label").textContent.includes(
-            `CYCLE ${resetCycle}`),
-          "RESET CAMPAIGN clears scores, restores Red ownership and preserves the valid Cycle in the swipe bar.");
+            "CYCLE 1"),
+          "RESET CAMPAIGN sets Cycle 1 and preserves cash and permanent progression.");
         const reloadedReset = loadProgress({
           getItem: () => JSON.stringify(savedReset)
         });
         assert(reloadedReset.stage === 1 &&
-        reloadedReset.cycle === resetCycle &&
-        reloadedReset.campaignNumber === resetCycle &&
+        reloadedReset.cycle === 1 &&
+        reloadedReset.campaignNumber === 1 &&
           reloadedReset.stageScore === 0 &&
           reloadedReset.campaignScore === 0 &&
-          reloadedReset.currencyUnits === 0 &&
+          reloadedReset.currencyUnits === 400 &&
           new BreakfinityGame(reloadedReset).timeRemaining === 60 &&
           new BreakfinityGame(reloadedReset).bricks.every(brick =>
             brick.tier === "red"),
@@ -1463,8 +1481,8 @@
         assert(visibleGame.timeRemaining === 60 &&
           visibleGame.bricks.length === 6 &&
         visibleGame.bricks.every(brick => brick.tier === "red") &&
-          visibleGame.totalCurrency === 0,
-          "The active game immediately returns to the fresh timer, six bricks, Red colour and zero cash.");
+          visibleGame.totalCurrency === 100,
+          "The active game immediately returns to the fresh timer, six Red bricks and carried cash.");
         const duplicateClaimProgress = loadProgress({
           getItem: () => JSON.stringify({
             ...savedLegacy,
