@@ -84,13 +84,15 @@ Losing the final active ball applies the centrally configured 10-second penalty 
 
 ### Campaign balance and Multiball recovery
 
-Breakfinity now uses a 20% smaller central vertical brick gap while retaining brick size, horizontal spacing and the six-column grid. Explosive Ball deals 1.2x direct-hit damage, then damages each existing orthogonal or diagonal grid neighbour once at the existing area-damage value. Lost additional Multiball balls start independent 30-second active-gameplay regeneration cooldowns and return near the paddle without exceeding the purchased tier's maximum; normal final-ball loss, pausing and run completion remain authoritative.
+Breakfinity uses matching 6px horizontal and vertical grid gaps while retaining brick size and the six-column grid. Explosive Ball deals 1.2x direct-hit damage, then damages each existing orthogonal or diagonal grid neighbour once at the existing area-damage value. Lost additional Multiball balls start independent 30-second active-gameplay regeneration cooldowns and return near the paddle without exceeding the purchased tier's maximum; normal final-ball loss, pausing and run completion remain authoritative.
 
 A dedicated fixed-height row above the arena carries active power-up durations and the earliest pending Multiball respawn countdown without moving or resizing gameplay. The row remains reserved while inactive. The compact header contains only the House of Hedaux arcade identity, Breakfinity title and reset action; Cycle/Stage/Run appears only in the paddle control bar with larger, consistently sized progression values.
 
 After a missed fifth-run stage target, the completed cycle keeps the failed stage's Legacy reward tier. Selecting a Legacy increments the cycle exactly once and starts at `max(1, failed stage - 1)` with zero campaign/stage scores and Red bricks. The new stage target is loaded normally, and the Skill Tree opens before Run 1 with carried cash and permanent Legacy ownership intact.
 
-Campaign stages use cumulative targets of 1,000, 100,000, 1,000,000, 10,000,000 and 100,000,000. The persistent Cycle starts at 1 and increments only when a failed campaign advances through Legacy selection; manual campaign resets return Cycle to 0. Gameplay headers and Run Complete summaries show Cycle, Stage and Run using the completed run's cycle. Existing saves without Cycle data are normalized during load.
+Campaign stages use cumulative targets of 1,000, 100,000, 1,000,000, 10,000,000 and 100,000,000. The persistent Cycle starts at 1 and increments only when a failed campaign advances through Legacy selection; manual campaign resets preserve the current valid Cycle. Invalid Cycle 0 saves normalize to 1. Run Complete summaries and the control bar show Cycle, Stage and Run using the completed run's cycle.
+
+Gold bricks use a dedicated deep metallic gradient, champagne highlight, stronger border and static lightweight glow. The six other tiers retain their existing visual treatment.
 
 Upgrade Tier I and II prices are unchanged. Tier III applies a 25% increase, while Tiers IV and V apply a 100% increase, rounded centrally in `games/breakfinity-skills.js`. Purchased ownership and effects remain unchanged. Desktop pointer movement over the control bar uses the same clamped paddle movement path as touch, keyboard and canvas input.
 

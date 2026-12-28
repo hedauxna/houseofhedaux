@@ -5,7 +5,7 @@ export const BRICK_TIERS = Object.freeze([
   tier("green", "Green", 80, 5000, 20, 20, "#258b59", "#1b673f", "#12482d", "#84e6b0", "#e4fff0"),
   tier("blue", "Blue", 160, 25000, 50, 50, "#2878c8", "#1d588f", "#143e66", "#8dd4ff", "#e7f8ff"),
   tier("purple", "Purple", 320, 125000, 125, 125, "#7548bd", "#57368d", "#3e2765", "#c9a5ff", "#f7eaff"),
-  tier("gold", "Gold", 640, 625000, 300, 300, "#d0a72c", "#9c7b1c", "#725812", "#ffe78b", "#fffbe0")
+  tier("gold", "Gold", 640, 625000, 300, 300, "#b98318", "#85580d", "#593807", "#ffe29a", "#fff8d1")
 ]);
 
 function tier(id, name, health, unlockScore, baseCurrency, scoreBonus, color, damaged, critical, highlight, crack) {

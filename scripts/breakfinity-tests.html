@@ -59,6 +59,14 @@
         )), "Each final price is the current price multiplied once and rounded.");
         assert(bricks.BRICK_TIERS.map(tier => tier.health).join(",") === "5,15,25,80,160,320,640",
           "Brick health uses the Phase 4.6 central configuration.");
+        const yellow = bricks.brickTier("yellow");
+        const gold = bricks.brickTier("gold");
+        assert(gold.color !== yellow.color &&
+          gold.color === "#b98318" &&
+          gold.highlight === "#ffe29a" &&
+          gold.damaged !== yellow.damaged &&
+          gold.critical !== yellow.critical,
+          "Gold uses a distinct deep metallic palette while every other tier remains unchanged.");
         assert(gameModule.brickVisualStage(15, 15) === "normal" &&
           gameModule.brickVisualStage(14, 15) === "damaged" &&
           gameModule.brickVisualStage(8, 15) === "damaged" &&
@@ -82,8 +90,9 @@
         );
         assert(gameModule.BRICK_GEOMETRY.width > 48 &&
           gameModule.BRICK_GEOMETRY.gap < 13 &&
-          gameModule.BRICK_GEOMETRY.verticalGap === 12.8 &&
-          gameModule.BRICK_GEOMETRY.rowStep === 32.8 &&
+          gameModule.BRICK_GEOMETRY.verticalGap ===
+            gameModule.BRICK_GEOMETRY.gap &&
+          gameModule.BRICK_GEOMETRY.rowStep === 26 &&
           gameModule.BRICK_GEOMETRY.padding < 31.5 &&
           gameModule.BRICK_GEOMETRY.width * 6 +
             gameModule.BRICK_GEOMETRY.gap * 5 +
@@ -207,7 +216,8 @@
           ...explosionTemplate,
           index,
           x: (index % 6) * 70,
-          y: Math.floor(index / 6) * 32.8,
+          y: Math.floor(index / 6) *
+            gameModule.BRICK_GEOMETRY.rowStep,
           maxHealth: 100,
           health: 100,
           penetratedBricks: undefined
@@ -759,15 +769,25 @@
           abandoned.totalScore === 0 &&
           abandoned.bestRunScore === 0 &&
           abandoned.runCount === 0 &&
-          abandoned.cycle === 0 &&
-          abandoned.campaignNumber === 0 &&
+          abandoned.cycle === preCampaignReset.cycle &&
+          abandoned.campaignNumber === preCampaignReset.cycle &&
           abandoned.unlockedBrickTiers.join(",") === "red",
-          "Reset Campaign clears progression and resets Cycle to 0.");
+          "Reset Campaign clears progression without incrementing or resetting the valid Cycle.");
         const reloadedCycleReset = loadProgress({
           getItem: () => JSON.stringify(abandoned)
         });
-        assert(reloadedCycleReset.cycle === 0 && reloadedCycleReset.campaignNumber === 0,
-          "A manually reset Cycle 0 remains valid after reload.");
+        assert(reloadedCycleReset.cycle === preCampaignReset.cycle &&
+          reloadedCycleReset.campaignNumber === preCampaignReset.cycle,
+          "A manually reset valid Cycle remains unchanged after reload.");
+        const zeroCycleSave = loadProgress({
+          getItem: () => JSON.stringify({
+            ...newProgress(),
+            cycle: 0,
+            campaignNumber: 0
+          })
+        });
+        assert(zeroCycleSave.cycle === 1 && zeroCycleSave.campaignNumber === 1,
+          "Invalid Cycle 0 saves normalize to Cycle 1.");
         const poweredLegacy = {
           ...newProgress(),
           permanentNodeIds: [
@@ -1072,7 +1092,7 @@
         frame.contentWindow.breakfinityTestRefreshHeaderLiveStatus();
         const stableArena = document.querySelector("#arena").getBoundingClientRect();
         assert(!document.querySelector("#header-live-status").hidden &&
-          document.querySelector("#header-live-status").getBoundingClientRect().height === 24 &&
+          document.querySelector("#header-live-status").getBoundingClientRect().height === 22 &&
           !document.querySelector("#ability-status").hidden &&
           !document.querySelector("#multiball-respawn-status").hidden &&
           document.querySelector("#multiball-respawn-time").textContent.includes("13s") &&
@@ -1095,7 +1115,7 @@
         frame.contentWindow.breakfinityTestRefreshHeaderLiveStatus();
         const stableAfterExpiry = document.querySelector("#arena").getBoundingClientRect();
         assert(!document.querySelector("#header-live-status").hidden &&
-          document.querySelector("#header-live-status").getBoundingClientRect().height === 24 &&
+          document.querySelector("#header-live-status").getBoundingClientRect().height === 22 &&
           document.querySelector("#ability-status").hidden &&
           document.querySelector("#multiball-respawn-status").hidden &&
           stableArena.x === stableAfterExpiry.x &&
@@ -1381,9 +1401,10 @@
         const mobileArenaRect = document.querySelector(".arena").getBoundingClientRect();
         assert(mobileArenaRect.width >= 300 &&
           Math.min(mobileArenaRect.left, frame.contentWindow.innerWidth -
-            mobileArenaRect.right) <= 20 &&
+            mobileArenaRect.right) <= 6 &&
+          mobileArenaRect.width >= frame.contentWindow.innerWidth - 10 &&
           document.documentElement.scrollWidth <= frame.contentWindow.innerWidth,
-          "Mobile portrait uses most available width without clipping or horizontal scrolling.");
+          "Mobile portrait uses nearly the full available width without clipping or horizontal scrolling.");
         document.querySelector("#new-game").click();
         assert(!document.querySelector("#reset-campaign-dialog").hidden,
           "RESET CAMPAIGN opens its confirmation dialog.");
@@ -1405,6 +1426,7 @@
           purchasedNodeIds: [resetNormalNode],
           levels: skills.purchasedPathLevels([resetNormalNode])
         };
+        const resetCycle = visibleGame.progress.cycle;
         document.querySelector("#new-game").click();
         document.querySelector("#confirm-reset-campaign").click();
         const savedReset = JSON.parse(localStorage.getItem("breakfinity.test.v1"));
@@ -1418,18 +1440,19 @@
           savedReset.totalScore === 0 &&
           savedReset.bestRunScore === 0 &&
           savedReset.runCount === 0 &&
-          savedReset.cycle === 0 &&
-          savedReset.campaignNumber === 0 &&
+          savedReset.cycle === resetCycle &&
+          savedReset.campaignNumber === resetCycle &&
           savedReset.legacyRewardsClaimed === 0 &&
           savedReset.unlockedBrickTiers.join(",") === "red" &&
-          document.querySelector("#stage-progress-label").textContent.includes("CYCLE 0"),
-          "RESET CAMPAIGN clears all scores and progression, restores Red ownership and immediately shows Cycle 0 in the swipe bar.");
+          document.querySelector("#stage-progress-label").textContent.includes(
+            `CYCLE ${resetCycle}`),
+          "RESET CAMPAIGN clears scores, restores Red ownership and preserves the valid Cycle in the swipe bar.");
         const reloadedReset = loadProgress({
           getItem: () => JSON.stringify(savedReset)
         });
         assert(reloadedReset.stage === 1 &&
-        reloadedReset.cycle === 0 &&
-        reloadedReset.campaignNumber === 0 &&
+        reloadedReset.cycle === resetCycle &&
+        reloadedReset.campaignNumber === resetCycle &&
           reloadedReset.stageScore === 0 &&
           reloadedReset.campaignScore === 0 &&
           reloadedReset.currencyUnits === 0 &&

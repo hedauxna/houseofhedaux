@@ -19,8 +19,9 @@ const BRICK_AREA_HEIGHT = 360;
 const BRICK_SLOT_COLUMNS = 6;
 const BRICK_SLOT_ROWS = 10;
 const BRICK_AREA_PADDING = 10;
-const BRICK_HORIZONTAL_GAP = 6;
-const BRICK_VERTICAL_GAP = 12.8;
+const BRICK_GRID_GAP = 6;
+const BRICK_HORIZONTAL_GAP = BRICK_GRID_GAP;
+const BRICK_VERTICAL_GAP = BRICK_GRID_GAP;
 export const BRICK_GEOMETRY = Object.freeze({
   arenaWidth: WIDTH,
   columnCount: BRICK_SLOT_COLUMNS,
@@ -806,12 +807,46 @@ function render(ctx, game, time) {
     ctx.scale(scale, scale);
     const healthRatio = brick.health / brick.maxHealth;
     const visualStage = brickVisualStage(brick.health, brick.maxHealth);
+    const isGold = brick.tier === "gold";
     if (visualStage === "critical") ctx.globalAlpha *= 0.9 + 0.1 * (0.5 + 0.5 * Math.sin(time / 180));
-    ctx.fillStyle = visualStage === "normal" ? definition.color :
-      visualStage === "damaged" ? definition.damaged : definition.critical;
+    if (isGold && visualStage === "normal") {
+      const metallic = ctx.createLinearGradient(
+        -BRICK_WIDTH / 2,
+        -BRICK_HEIGHT / 2,
+        BRICK_WIDTH / 2,
+        BRICK_HEIGHT / 2
+      );
+      metallic.addColorStop(0, "#6f4307");
+      metallic.addColorStop(0.35, definition.color);
+      metallic.addColorStop(0.52, "#f4cf62");
+      metallic.addColorStop(0.68, definition.color);
+      metallic.addColorStop(1, "#714608");
+      ctx.fillStyle = metallic;
+      ctx.shadowColor = "#e9b832";
+      ctx.shadowBlur = 7;
+    } else {
+      ctx.fillStyle = visualStage === "normal" ? definition.color :
+        visualStage === "damaged" ? definition.damaged : definition.critical;
+    }
     roundedRect(ctx, -BRICK_WIDTH / 2, -BRICK_HEIGHT / 2, BRICK_WIDTH, BRICK_HEIGHT, 4);
+    ctx.shadowBlur = 0;
+    if (isGold) {
+      ctx.strokeStyle = visualStage === "critical" ? "#c78c22" : "#ffe6a3";
+      ctx.lineWidth = 1.25;
+      roundedRect(ctx, -BRICK_WIDTH / 2 + 0.5, -BRICK_HEIGHT / 2 + 0.5,
+        BRICK_WIDTH - 1, BRICK_HEIGHT - 1, 3.5);
+      ctx.stroke();
+    }
     ctx.fillStyle = visualStage === "normal" ? definition.highlight : definition.color;
     ctx.fillRect(-BRICK_WIDTH / 2 + 5, -BRICK_HEIGHT / 2 + 3, BRICK_WIDTH - 10, 2);
+    if (isGold && visualStage === "normal") {
+      ctx.fillStyle = "#fff7d0";
+      ctx.fillRect(-BRICK_WIDTH / 2 + 7, -BRICK_HEIGHT / 2 + 3, 9, 2);
+      ctx.fillStyle = "#7d4b08";
+      ctx.globalAlpha *= 0.45;
+      ctx.fillRect(-BRICK_WIDTH / 2 + 5, BRICK_HEIGHT / 2 - 4, BRICK_WIDTH - 10, 1);
+      ctx.globalAlpha = Math.min(1, brick.spawnAge / SPAWN_ANIMATION);
+    }
     if (visualStage === "critical") {
       ctx.strokeStyle = definition.crack;
       ctx.lineWidth = healthRatio < 0.25 ? 2 : 1.4;

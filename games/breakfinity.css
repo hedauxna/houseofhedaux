@@ -31,8 +31,8 @@ body {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: clamp(3px, .6vh, 6px);
-  gap: clamp(3px, .6vh, 6px);
+  padding: clamp(2px, .4vh, 4px);
+  gap: 3px;
   background: linear-gradient(160deg, #10243b, #091628 65%);
   border: 1px solid #28415a;
   box-shadow: 0 16px 70px #0008;
@@ -53,9 +53,9 @@ h1 { margin: 0; font-size: clamp(20px, 3.2vh, 28px); letter-spacing: .1em; line-
 .stats span { display: block; color: #8ea8c0; font-size: clamp(7px, 1.1vh, 9px); font-weight: 700; letter-spacing: .12em; }
 .stats div:last-child span { font-size: clamp(6px, 1vh, 8px); letter-spacing: .02em; white-space: nowrap; }
 .stats strong { display: block; margin-top: 2px; color: #f1d38c; font-size: clamp(13px, 2vh, 17px); line-height: 1; }
-.header-live-status { flex: 0 0 24px; display: flex; align-items: stretch; gap: 4px; min-height: 24px; height: 24px; max-height: 24px; overflow: hidden; }
+.header-live-status { flex: 0 0 22px; display: flex; align-items: stretch; gap: 4px; min-height: 22px; height: 22px; max-height: 22px; overflow: hidden; }
 .header-live-status > div { min-width: 0; flex: 1; }
-.ability-status, .multiball-respawn-status { display: flex; align-items: center; justify-content: center; gap: 5px; height: 24px; padding: 3px 7px; border: 1px solid var(--ability-color, #3f8fb8); border-radius: 6px; background: #07182de8; color: #dcecf5; font-size: clamp(7px, 1.1vh, 9px); box-shadow: 0 0 12px color-mix(in srgb, var(--ability-color, #3f8fb8), transparent 70%); white-space: nowrap; pointer-events: none; }
+.ability-status, .multiball-respawn-status { display: flex; align-items: center; justify-content: center; gap: 5px; height: 22px; padding: 2px 7px; border: 1px solid var(--ability-color, #3f8fb8); border-radius: 6px; background: #07182de8; color: #dcecf5; font-size: clamp(7px, 1.1vh, 9px); box-shadow: 0 0 12px color-mix(in srgb, var(--ability-color, #3f8fb8), transparent 70%); white-space: nowrap; pointer-events: none; }
 .ability-status strong, .multiball-respawn-status span { overflow: hidden; color: var(--ability-color, #8bd7f5); letter-spacing: .06em; text-overflow: ellipsis; }
 .multiball-respawn-status { --ability-color: #55bff2; }
 .multiball-respawn-status strong { color: #fff0bd; font-size: 1.1em; }
@@ -70,7 +70,8 @@ h1 { margin: 0; font-size: clamp(20px, 3.2vh, 28px); letter-spacing: .1em; line-
   position: relative;
   flex: 1 1 0;
   align-self: center;
-  aspect-ratio: 440 / 620;
+  width: 100%;
+  aspect-ratio: auto;
   max-width: 100%;
   min-height: 0;
   overflow: hidden;
