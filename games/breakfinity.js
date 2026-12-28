@@ -1153,6 +1153,9 @@ function mount() {
   const runNumber = document.querySelector("#run-number");
   const unlockNotice = document.querySelector("#brick-unlock");
   const abilityStatus = document.querySelector("#ability-status");
+  const headerLiveStatus = document.querySelector("#header-live-status");
+  const multiballRespawnStatus = document.querySelector("#multiball-respawn-status");
+  const multiballRespawnTime = document.querySelector("#multiball-respawn-time");
   const abilityActivation = document.querySelector("#ability-activation");
   const missedBallNotice = document.querySelector("#missed-ball-notice");
   const stageProgressFill = document.querySelector("#stage-progress-fill");
@@ -1175,6 +1178,7 @@ function mount() {
   let shownCurrency = -1;
   let shownTime = -1;
   let shownAbility = "";
+  let shownMultiballRespawn = "";
   let upgradesOpen = false;
   let unlockNotificationActive = false;
   let unlockNoticeTimer = 0;
@@ -1666,6 +1670,24 @@ Brick health report:
     document.querySelector("#ability-time").textContent = active.map(item => `${Math.ceil(item.remaining)}s`).join(" / ");
   }
 
+  function refreshHeaderLiveStatus() {
+    const cooldowns = game.multiballRegenerationCooldowns;
+    const nearest = cooldowns.reduce((value, cooldown) =>
+      Math.min(value, cooldown.remaining), Infinity);
+    const respawnKey = Number.isFinite(nearest)
+      ? `${Math.ceil(nearest)}:${cooldowns.length}`
+      : "";
+    if (respawnKey !== shownMultiballRespawn) {
+      shownMultiballRespawn = respawnKey;
+      multiballRespawnStatus.hidden = !respawnKey;
+      if (respawnKey) {
+        const pending = cooldowns.length > 1 ? ` (${cooldowns.length})` : "";
+        multiballRespawnTime.textContent = `${Math.ceil(nearest)}s${pending}`;
+      }
+    }
+    headerLiveStatus.hidden = abilityStatus.hidden && multiballRespawnStatus.hidden;
+  }
+
   function showAbilityActivation() {
     const ability = game.pendingAbilityActivation;
     if (!ability) return;
@@ -1690,6 +1712,10 @@ Brick health report:
   if (params.has("breakfinityTest")) {
     window.breakfinityTestShowMissedBallPenalty = showMissedBallPenalty;
     window.breakfinityTestRefreshStageProgress = refreshStageProgress;
+    window.breakfinityTestRefreshHeaderLiveStatus = () => {
+      refreshAbilityStatus();
+      refreshHeaderLiveStatus();
+    };
   }
 
   function showTargetAchievement() {
@@ -2092,6 +2118,7 @@ Brick health report:
     if (direction) game.movePaddle(game.paddleX + direction * WIDTH * dt);
     game.update(dt, elapsed);
     refreshAbilityStatus();
+    refreshHeaderLiveStatus();
     showAbilityActivation();
     showMissedBallPenalty();
     showTargetAchievement();

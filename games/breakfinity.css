@@ -46,8 +46,8 @@ body {
 .eyebrow span { color: #6684a3; }
 h1 { margin: 0; font-size: clamp(20px, 3.6vh, 30px); letter-spacing: .1em; line-height: 1; }
 .title-block { min-width: 0; flex: 1; }
-.title-line { display: flex; align-items: baseline; gap: 8px; }
-.run-number { flex: 0 0 auto; color: #73c9ed; font-size: clamp(6px, 1.05vh, 9px); font-weight: 700; letter-spacing: .04em; white-space: nowrap; }
+.title-line { display: flex; align-items: flex-start; flex-direction: column; gap: 3px; }
+.run-number { flex: 0 0 auto; color: #73c9ed; font-size: clamp(9px, 1.35vh, 12px); font-weight: 800; letter-spacing: .04em; white-space: nowrap; }
 .subtitle { margin: 4px 0 0; color: #8da6c0; font-size: clamp(8px, 1.25vh, 10px); }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr) 1.2fr; margin-top: clamp(6px, 1vh, 10px); border: 1px solid #29435c; border-radius: 8px; background: #0a1a2c; }
 .stats div { min-width: 0; padding: clamp(4px, .75vh, 7px) 5px; }
@@ -55,6 +55,12 @@ h1 { margin: 0; font-size: clamp(20px, 3.6vh, 30px); letter-spacing: .1em; line-
 .stats span { display: block; color: #8ea8c0; font-size: clamp(7px, 1.1vh, 9px); font-weight: 700; letter-spacing: .12em; }
 .stats div:last-child span { font-size: clamp(6px, 1vh, 8px); letter-spacing: .02em; white-space: nowrap; }
 .stats strong { display: block; margin-top: 2px; color: #f1d38c; font-size: clamp(13px, 2vh, 17px); line-height: 1; }
+.header-live-status { display: flex; align-items: stretch; gap: 5px; margin-top: 5px; }
+.header-live-status > div { min-width: 0; flex: 1; }
+.ability-status, .multiball-respawn-status { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 22px; padding: 3px 7px; border: 1px solid var(--ability-color, #3f8fb8); border-radius: 6px; background: #07182de8; color: #dcecf5; font-size: clamp(7px, 1.1vh, 9px); box-shadow: 0 0 12px color-mix(in srgb, var(--ability-color, #3f8fb8), transparent 70%); white-space: nowrap; pointer-events: none; }
+.ability-status strong, .multiball-respawn-status span { overflow: hidden; color: var(--ability-color, #8bd7f5); letter-spacing: .06em; text-overflow: ellipsis; }
+.multiball-respawn-status { --ability-color: #55bff2; }
+.multiball-respawn-status strong { color: #fff0bd; font-size: 1.1em; }
 .developer-menu { position: relative; z-index: 4; font-size: 10px; }
 .developer-menu summary { padding: 5px 8px; border: 1px solid #ad8c4c; border-radius: 6px; background: #342d21; color: #f8df9f; cursor: pointer; list-style: none; }
 .developer-actions { position: absolute; right: 0; top: 100%; width: 205px; padding: 5px; border: 1px solid #49647b; border-radius: 6px; background: #091a2c; }
@@ -89,8 +95,6 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-
 .game-shell.run-complete .missed-ball-notice { display: none; }
 .game-shell.run-complete .arena { width: 100%; height: 100%; max-width: 100%; aspect-ratio: auto; border: 0; border-radius: 0; background: linear-gradient(160deg, #10243b, #071426 72%); box-shadow: none; }
 .game-shell.upgrades-active .arena { touch-action: pan-y; }
-.ability-status { position: absolute; z-index: 2; top: 6px; left: 50%; display: flex; align-items: center; gap: 5px; transform: translateX(-50%); padding: 4px 8px; border: 1px solid var(--ability-color); border-radius: 999px; background: #07182de8; color: #dcecf5; font-size: 8px; box-shadow: 0 0 12px color-mix(in srgb, var(--ability-color), transparent 55%); pointer-events: none; }
-.ability-status strong { color: var(--ability-color); letter-spacing: .08em; }
 .reset-campaign-dialog { position: absolute; z-index: 7; inset: 0; display: grid; place-items: center; padding: 14px; background: #030a14bf; }
 .reset-campaign-card { width: min(100%, 310px); padding: 16px; border: 1px solid #a17f3e; border-radius: 11px; background: #0b1d30; box-shadow: 0 12px 35px #000b; text-align: center; }
 .reset-campaign-card h2 { margin: 0 0 8px; color: #f7dd9f; font-size: 14px; letter-spacing: .08em; }
@@ -265,8 +269,8 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-
 }
 .stage-progress-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, #15527a, #2a91c7); opacity: .48; transition: width .15s linear, background .2s ease; pointer-events: none; }
 .control-zone.target-achieved .stage-progress-fill { width: 100% !important; background: linear-gradient(90deg, #8b6a1c, #f1d38c); animation: target-glow .8s ease-in-out infinite alternate; }
-.stage-progress-copy { position: absolute; z-index: 1; top: 5px; left: 8px; right: 8px; display: flex; justify-content: space-between; gap: 8px; color: #b8d5e7; font-size: 7px; line-height: 1; letter-spacing: .06em; pointer-events: none; }
-.stage-progress-copy strong { color: #f1d38c; font-size: 7px; }
+.stage-progress-copy { position: absolute; z-index: 1; top: 5px; left: 8px; right: 8px; display: flex; justify-content: space-between; gap: 8px; color: #c7e4f3; font-size: clamp(9px, 1.25vh, 11px); font-weight: 800; line-height: 1; letter-spacing: .04em; pointer-events: none; }
+.stage-progress-copy strong { color: #f1d38c; font-size: .9em; }
 .control-zone .control-mark, .control-zone .desktop-control-copy, .control-zone .mobile-control-copy { position: relative; z-index: 1; margin-top: 6px; }
 .target-achieved-notice { position: absolute; z-index: 2; top: 50%; left: 50%; transform: translate(-50%, -50%); color: #fff0bd; font-size: 10px; letter-spacing: .11em; text-shadow: 0 0 10px #f1d38c; animation: target-achieved 1.2s ease both; pointer-events: none; }
 @keyframes target-glow { to { opacity: .72; box-shadow: 0 0 16px #f1d38c44; } }
@@ -326,8 +330,9 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; -webkit-
 }
 @media (max-width: 600px) and (orientation: portrait) {
   .game-shell { width: 100%; height: 100%; }
-  .title-line { align-items: center; gap: 5px; }
   h1 { font-size: clamp(18px, 3.2vh, 26px); }
-  .run-number { font-size: 6px; letter-spacing: .02em; }
+  .run-number { font-size: clamp(8px, 1.35vh, 10px); letter-spacing: .025em; }
+  .header-live-status { gap: 4px; }
+  .ability-status, .multiball-respawn-status { padding-inline: 5px; }
 }
 button:focus-visible { outline: 2px solid #8bdbff; outline-offset: 2px; }
