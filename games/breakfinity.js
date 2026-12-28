@@ -1910,6 +1910,9 @@ Brick health report:
     controls.classList.remove("target-achieved");
     upgradeScreen.hidden = true;
     shownState = "";
+    shownRunNumber =
+      `CYCLE ${game.progress.cycle} | STAGE ${game.progress.stage} | RUN ${game.currentRunNumber}`;
+    runNumber.textContent = shownRunNumber;
     developerMenu.open = false;
     legacyOverview.hidden = true;
     canvas.focus({ preventScroll: true });
@@ -2170,10 +2173,10 @@ Brick health report:
       shownTime = displayedTime;
       timeRemaining.textContent = formatTime(game.timeRemaining);
     }
-    if (shownRunNumber !== game.currentRunNumber) {
-      shownRunNumber = game.currentRunNumber;
-      runNumber.textContent =
-        `CYCLE ${game.progress.cycle} | STAGE ${game.progress.stage} | RUN ${game.currentRunNumber}`;
+    const headerRun = `CYCLE ${game.progress.cycle} | STAGE ${game.progress.stage} | RUN ${game.currentRunNumber}`;
+    if (shownRunNumber !== headerRun) {
+      shownRunNumber = headerRun;
+      runNumber.textContent = headerRun;
     }
     render(ctx, game, game.state === "complete" ? 0 : time);
     requestAnimationFrame(frame);

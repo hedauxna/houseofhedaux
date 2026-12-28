@@ -196,7 +196,7 @@ export function validateProgressV3(progress) {
     ? progress.legacyRewardsClaimed : 0;
   const suppliedChoices = Array.isArray(progress.pendingLegacyChoices)
     ? progress.pendingLegacyChoices : [];
-  if (!Number.isSafeInteger(campaign) || campaign < 1 ||
+  if (!Number.isSafeInteger(campaign) || campaign < 0 ||
       !Number.isSafeInteger(progress.stage) || progress.stage < 1 ||
       !Number.isSafeInteger(progress.campaignRunsCompleted) || progress.campaignRunsCompleted < 0 ||
       !Number.isSafeInteger(progress.stageRunsCompleted) || progress.stageRunsCompleted < 0 ||
@@ -334,7 +334,7 @@ export function validateProgressV5(progress) {
     claimed.has(id) ||
     Number(id.slice("endurance-duration-".length)) <= claimedDurationLevel
   );
-  const campaignCycle = Number.isSafeInteger(progress.cycle) && progress.cycle > 0
+  const campaignCycle = Number.isSafeInteger(progress.cycle) && progress.cycle >= 0
     ? progress.cycle
     : validated.campaignNumber;
   return {
@@ -383,7 +383,7 @@ export function startNewCampaign(progress, legacyNodeId = null) {
   } else if (progress.pendingLegacyChoices.length) {
     throw new Error("A Legacy upgrade must be selected before starting a new campaign.");
   }
-  const currentCycle = Number.isSafeInteger(progress.cycle) && progress.cycle > 0
+  const currentCycle = Number.isSafeInteger(progress.cycle) && progress.cycle >= 0
     ? progress.cycle
     : progress.campaignNumber;
   return {
@@ -404,12 +404,9 @@ export function startNewCampaign(progress, legacyNodeId = null) {
 }
 
 export function abandonCampaign(progress = newProgress()) {
-  const cycle = Number.isSafeInteger(progress.cycle) && progress.cycle > 0
-    ? progress.cycle
-    : progress.campaignNumber || 1;
   return {
     ...newProgress(),
-    ...newCampaignProgress(cycle)
+    ...newCampaignProgress(0)
   };
 }
 

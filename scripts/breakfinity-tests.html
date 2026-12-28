@@ -728,10 +728,15 @@
           abandoned.totalScore === 0 &&
           abandoned.bestRunScore === 0 &&
           abandoned.runCount === 0 &&
-          abandoned.cycle === preCampaignReset.cycle &&
-          abandoned.campaignNumber === preCampaignReset.cycle &&
+          abandoned.cycle === 0 &&
+          abandoned.campaignNumber === 0 &&
           abandoned.unlockedBrickTiers.join(",") === "red",
-          "Reset Campaign clears progression while preserving Cycle without incrementing it.");
+          "Reset Campaign clears progression and resets Cycle to 0.");
+        const reloadedCycleReset = loadProgress({
+          getItem: () => JSON.stringify(abandoned)
+        });
+        assert(reloadedCycleReset.cycle === 0 && reloadedCycleReset.campaignNumber === 0,
+          "A manually reset Cycle 0 remains valid after reload.");
         const poweredLegacy = {
           ...newProgress(),
           permanentNodeIds: [
@@ -1313,13 +1318,18 @@
           savedReset.totalScore === 0 &&
           savedReset.bestRunScore === 0 &&
           savedReset.runCount === 0 &&
+          savedReset.cycle === 0 &&
+          savedReset.campaignNumber === 0 &&
           savedReset.legacyRewardsClaimed === 0 &&
-          savedReset.unlockedBrickTiers.join(",") === "red",
-          "RESET CAMPAIGN clears all scores and progression and restores Red ownership.");
+          savedReset.unlockedBrickTiers.join(",") === "red" &&
+          document.querySelector("#run-number").textContent.includes("CYCLE 0"),
+          "RESET CAMPAIGN clears all scores and progression, restores Red ownership and immediately shows Cycle 0.");
         const reloadedReset = loadProgress({
           getItem: () => JSON.stringify(savedReset)
         });
         assert(reloadedReset.stage === 1 &&
+        reloadedReset.cycle === 0 &&
+        reloadedReset.campaignNumber === 0 &&
           reloadedReset.stageScore === 0 &&
           reloadedReset.campaignScore === 0 &&
           reloadedReset.currencyUnits === 0 &&
