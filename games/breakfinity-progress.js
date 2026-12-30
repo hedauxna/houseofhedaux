@@ -413,13 +413,14 @@ export function abandonCampaign(progress = newProgress()) {
   return {
     ...progress,
     ...newCampaignProgress(1),
+    currencyUnits: 0,
     purchasedNodeIds: [],
     levels: emptyLevels(),
     legacyEffects: emptyLegacyEffects(),
     unlockedBrickTiers: ["red"],
-    permanentNodeIds: [...(progress.permanentNodeIds || [])],
-    legacyClaimedNodeIds: [...(progress.legacyClaimedNodeIds || [])],
-    legacyRewardsClaimed: progress.legacyRewardsClaimed || 0
+    permanentNodeIds: [],
+    legacyClaimedNodeIds: [],
+    legacyRewardsClaimed: 0
   };
 }
 

@@ -770,17 +770,17 @@
         const abandoned = progressModule.abandonCampaign(preCampaignReset);
         assert(abandoned.pendingLegacyChoices.length === 0 &&
           abandoned.legacyRewardEligible === false &&
-          abandoned.permanentNodeIds.join(",") === preCampaignReset.permanentNodeIds.join(",") &&
-          abandoned.legacyClaimedNodeIds.join(",") === preCampaignReset.legacyClaimedNodeIds.join(",") &&
-          abandoned.legacyRewardsClaimed === preCampaignReset.legacyRewardsClaimed &&
+          abandoned.permanentNodeIds.length === 0 &&
+          abandoned.legacyClaimedNodeIds.length === 0 &&
+          abandoned.legacyRewardsClaimed === 0 &&
           abandoned.totalScore === preCampaignReset.totalScore &&
           abandoned.bestRunScore === preCampaignReset.bestRunScore &&
           abandoned.runCount === preCampaignReset.runCount &&
-          abandoned.currencyUnits === preCampaignReset.currencyUnits &&
+          abandoned.currencyUnits === 0 &&
           abandoned.cycle === 1 &&
           abandoned.campaignNumber === 1 &&
           abandoned.unlockedBrickTiers.join(",") === "red",
-          "Reset Campaign sets Cycle 1 and clears campaign state while preserving permanent progression and cash.");
+          "Reset Campaign sets Cycle 1 and clears all cash, upgrades and permanent Legacy ownership.");
         const reloadedCycleReset = loadProgress({
           getItem: () => JSON.stringify(abandoned)
         });
@@ -1442,29 +1442,26 @@
           purchasedNodeIds: [resetNormalNode],
           levels: skills.purchasedPathLevels([resetNormalNode])
         };
-        const resetPermanentNodes = [...visibleGame.progress.permanentNodeIds];
-        const resetClaimedNodes = [...visibleGame.progress.legacyClaimedNodeIds];
-        const resetLegacyCount = visibleGame.progress.legacyRewardsClaimed;
         document.querySelector("#new-game").click();
         document.querySelector("#confirm-reset-campaign").click();
         const savedReset = JSON.parse(localStorage.getItem("breakfinity.test.v1"));
         assert(savedReset.stage === 1 &&
           savedReset.stageRunsCompleted === 0 &&
           savedReset.stageScore === 0 &&
-          savedReset.currencyUnits === 400 &&
+          savedReset.currencyUnits === 0 &&
           savedReset.purchasedNodeIds.length === 0 &&
-          savedReset.permanentNodeIds.join(",") === resetPermanentNodes.join(",") &&
-          savedReset.legacyClaimedNodeIds.join(",") === resetClaimedNodes.join(",") &&
+          savedReset.permanentNodeIds.length === 0 &&
+          savedReset.legacyClaimedNodeIds.length === 0 &&
           savedReset.totalScore === 9999 &&
           savedReset.bestRunScore === 8888 &&
           savedReset.runCount === 7 &&
           savedReset.cycle === 1 &&
           savedReset.campaignNumber === 1 &&
-          savedReset.legacyRewardsClaimed === resetLegacyCount &&
+          savedReset.legacyRewardsClaimed === 0 &&
           savedReset.unlockedBrickTiers.join(",") === "red" &&
           document.querySelector("#stage-progress-label").textContent.includes(
             "CYCLE 1"),
-          "RESET CAMPAIGN sets Cycle 1 and preserves cash and permanent progression.");
+          "RESET CAMPAIGN sets Cycle 1 and clears cash, all upgrades and permanent Legacy ownership.");
         const reloadedReset = loadProgress({
           getItem: () => JSON.stringify(savedReset)
         });
@@ -1473,7 +1470,9 @@
         reloadedReset.campaignNumber === 1 &&
           reloadedReset.stageScore === 0 &&
           reloadedReset.campaignScore === 0 &&
-          reloadedReset.currencyUnits === 400 &&
+          reloadedReset.currencyUnits === 0 &&
+          reloadedReset.permanentNodeIds.length === 0 &&
+          reloadedReset.legacyClaimedNodeIds.length === 0 &&
           new BreakfinityGame(reloadedReset).timeRemaining === 60 &&
           new BreakfinityGame(reloadedReset).bricks.every(brick =>
             brick.tier === "red"),
@@ -1481,8 +1480,8 @@
         assert(visibleGame.timeRemaining === 60 &&
           visibleGame.bricks.length === 6 &&
         visibleGame.bricks.every(brick => brick.tier === "red") &&
-          visibleGame.totalCurrency === 100,
-          "The active game immediately returns to the fresh timer, six Red bricks and carried cash.");
+          visibleGame.totalCurrency === 0,
+          "The active game immediately returns to the fresh timer, six Red bricks, no upgrades and zero cash.");
         const duplicateClaimProgress = loadProgress({
           getItem: () => JSON.stringify({
             ...savedLegacy,

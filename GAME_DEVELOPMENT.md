@@ -90,7 +90,7 @@ A dedicated fixed-height row above the arena carries active power-up durations a
 
 After a missed fifth-run stage target, the completed cycle keeps the failed stage's Legacy reward tier. Selecting a Legacy increments the cycle exactly once and starts at `max(1, failed stage - 1)` with zero campaign/stage scores and Red bricks. The new stage target is loaded normally, and the Skill Tree opens before Run 1 with carried cash and permanent Legacy ownership intact.
 
-Campaign stages use cumulative targets of 1,000, 100,000, 1,000,000, 10,000,000 and 100,000,000. The persistent Cycle starts at 1 and increments only when a failed campaign advances through Legacy selection; a manual campaign reset returns to Cycle 1 while preserving cash and permanent progression. Invalid Cycle 0 saves normalize to 1. Run Complete summaries and the control bar show Cycle, Stage and Run using the completed run's cycle.
+Campaign stages use cumulative targets of 1,000, 100,000, 1,000,000, 10,000,000 and 100,000,000. The persistent Cycle starts at 1 and increments only when a failed campaign advances through Legacy selection. A manual campaign reset returns to Cycle 1, sets cash to zero, clears normal and permanent Legacy upgrades, and keeps lifetime statistics and personal best. Invalid Cycle 0 saves normalize to 1. Run Complete summaries and the control bar show Cycle, Stage and Run using the completed run's cycle.
 
 The gameplay statistics use larger labels and values while reducing header gaps. Abundance presents Additional Starting Bricks before Brick Production without changing upgrade IDs or save data. Every Tier V displayed price is 1.5x its prior configured value; lower tiers are unchanged.
 
