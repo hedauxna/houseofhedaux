@@ -25,6 +25,7 @@ export function newProgress() {
     totalScore: 0,
     unlockedBrickTiers: ["red"],
     bestRunScore: 0,
+    bestCampaignScore: 0,
     lifetimeBestCombo: 0,
     purchasedNodeIds: [],
     levels: emptyLevels(),
@@ -340,11 +341,21 @@ export function validateProgressV5(progress) {
   const campaignCycle = Number.isSafeInteger(savedCampaignCycle) && savedCampaignCycle > 0
     ? savedCampaignCycle
     : 1;
+  const campaignStats = normalizeCampaignStats(
+    progress.campaignStats,
+    validated
+  );
   return {
     ...validated,
     version: 5,
     cycle: campaignCycle,
     campaignNumber: campaignCycle,
+    campaignVictory: progress.campaignVictory === true,
+    campaignStats,
+    bestCampaignScore: Number.isFinite(progress.bestCampaignScore) &&
+      progress.bestCampaignScore >= 0
+      ? progress.bestCampaignScore
+      : 0,
     unlockedBrickTiers: validated.campaignComplete
       ? ["red"] : unlockedTiersForCampaignScore(validated.campaignScore),
     permanentNodeIds,
@@ -354,6 +365,31 @@ export function validateProgressV5(progress) {
       runDuration: 60
     }
   };
+}
+
+function normalizeCampaignStats(stats, progress) {
+  const fallback = {
+    highestStage: progress.stage || 1,
+    runsCompleted: progress.campaignRunsCompleted || 0,
+    campaignScore: progress.campaignScore || 0,
+    highestRunScore: Math.max(0, ...(progress.campaignRunScores || [])),
+    totalDamage: 0,
+    bricksDestroyed: 0,
+    bestCombo: 0,
+    currencyEarned: 0,
+    playtimeSeconds: 0,
+    powerUpsCollected: 0
+  };
+  if (!stats || typeof stats !== "object") return fallback;
+  const result = { ...fallback };
+  for (const key of Object.keys(result)) {
+    const value = stats[key];
+    if (Number.isFinite(value) && value >= 0) result[key] = value;
+  }
+  result.highestStage = Math.max(1, Math.floor(result.highestStage));
+  result.runsCompleted = Math.floor(result.runsCompleted);
+  result.powerUpsCollected = Math.floor(result.powerUpsCollected);
+  return result;
 }
 
 export function activeNodeIds(progress) {
@@ -374,6 +410,7 @@ export function startNewCampaign(progress, legacyNodeId = null) {
         permanentNodeIds.includes(legacyNodeId)) {
       throw new Error(`Legacy upgrade cannot be selected: ${legacyNodeId}`);
     }
+
     const grantedNodes = allNodes.filter(node =>
       node.branch === legacyNode.branch &&
       node.path === legacyNode.path &&
@@ -406,6 +443,24 @@ export function startNewCampaign(progress, legacyNodeId = null) {
     legacyRewardClaimed: false,
     preRunShopPending: legacyNodeId !== null,
     checkpointOutcome: null
+  };
+}
+
+export function startCampaignAfterVictory(progress) {
+  if (!progress.campaignVictory || !progress.campaignComplete) {
+    throw new Error("A completed victorious campaign is required.");
+  }
+  return {
+    ...progress,
+    ...newCampaignProgress(progress.cycle + 1, 1),
+    purchasedNodeIds: [],
+    levels: emptyLevels(),
+    legacyEffects: emptyLegacyEffects(),
+    unlockedBrickTiers: ["red"],
+    preRunShopPending: true,
+    checkpointOutcome: null,
+    completedCampaignResult: null,
+    leaderboardSubmission: null
   };
 }
 

@@ -35,7 +35,20 @@ export function newCampaignProgress(campaignNumber = 1, startingStage = 1) {
     stageTargetAchieved: false,
     stageRunScores: [],
     campaignRunScores: [],
+    campaignStats: {
+      highestStage: stage,
+      runsCompleted: 0,
+      campaignScore: 0,
+      highestRunScore: 0,
+      totalDamage: 0,
+      bricksDestroyed: 0,
+      bestCombo: 0,
+      currencyEarned: 0,
+      playtimeSeconds: 0,
+      powerUpsCollected: 0
+    },
     campaignComplete: false,
+    campaignVictory: false,
     legacyRewardEligible: false,
     legacyRewardClaimed: false,
     legacyRewardsClaimed: 0,
@@ -90,6 +103,7 @@ export function recordCampaignRun(progress, runScore) {
     };
   }
   if (stageTargetAchieved) {
+    const victory = progress.stage >= 5;
     return {
       ...progress,
       campaignRunsCompleted,
@@ -99,8 +113,9 @@ export function recordCampaignRun(progress, runScore) {
       stageRunScores,
       campaignRunScores,
       stageTargetAchieved: true,
-      campaignComplete: false,
-      checkpointOutcome: "stage-complete"
+      campaignComplete: victory,
+      campaignVictory: victory,
+      checkpointOutcome: victory ? "campaign-victory" : "stage-complete"
     };
   }
   return {

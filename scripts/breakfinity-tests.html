@@ -19,6 +19,7 @@
         const powers = await importInFrame(new URL("games/breakfinity-powers.js", base).href);
         const bricks = await importInFrame(new URL("games/breakfinity-bricks.js", base).href);
         const campaign = await importInFrame(new URL("games/breakfinity-campaign.js", base).href);
+        const cloud = await importInFrame(new URL("games/breakfinity-cloud.js", base).href);
         const { BreakfinityGame } = gameModule;
         const { cashRewardUnits, cashUnits, displayCash, loadProgress, newProgress, wholeCash } = progressModule;
         const branches = skills.SKILL_BRANCHES;
@@ -342,6 +343,33 @@
         assert(missGame.state === "playing" && missGame.balls.length === 1 &&
           missGame.pendingMissedBallPenalty === 10,
           "The player can relaunch once after a missed ball.");
+        const simultaneousLossGame = new BreakfinityGame({
+          ...newProgress(),
+          purchasedNodeIds: [
+            "endurance-multiball-1", "endurance-multiball-2"
+          ]
+        });
+        simultaneousLossGame.launch();
+        simultaneousLossGame.balls.forEach(ball => {
+          ball.y = 700;
+          ball.vy = 270;
+        });
+        simultaneousLossGame.update(0.000001, 0);
+        assert(simultaneousLossGame.state === "ready" &&
+          simultaneousLossGame.multiballRegenerationCooldowns.length === 2 &&
+          new Set(simultaneousLossGame.multiballRegenerationCooldowns.map(
+            timer => timer.slotId
+          )).size === 2,
+          "Losing the main ball and every additional ball in one step preserves one timer for each stable additional slot.");
+        simultaneousLossGame.updateMultiballRegeneration(30);
+        assert(simultaneousLossGame.multiballRegenerationCooldowns.length === 2,
+          "Additional-ball timers pause while the game waits for the main-ball relaunch.");
+        simultaneousLossGame.launch();
+        simultaneousLossGame.updateMultiballRegeneration(30);
+        assert(simultaneousLossGame.balls.length === 3 &&
+          new Set(simultaneousLossGame.balls.map(ball => ball.slotId)).size === 3 &&
+          simultaneousLossGame.multiballRegenerationCooldowns.length === 0,
+          "Timers resume once and restore stable slots without duplicate balls.");
         const regenTierGame = new BreakfinityGame({
           ...newProgress(),
           purchasedNodeIds: [
@@ -604,6 +632,24 @@
           exactStageTarget.checkpointOutcome === "stage-complete" &&
           campaign.advanceCampaignCheckpoint(exactStageTarget).stage === 2,
           "A cumulative Stage 1 score equal to 1,000 completes after Run 5 and advances on confirmation.");
+        const stageFiveVictory = campaign.recordCampaignRun({
+          ...newProgress(),
+          stage: 5,
+          stageTarget: campaign.stageTarget(5),
+          stageRunsCompleted: 4,
+          stageScore: 99_999_999,
+          stageRunScores: [24_999_999, 25_000_000, 25_000_000, 25_000_000],
+          campaignRunsCompleted: 24,
+          campaignScore: 110_000_000,
+          campaignRunScores: []
+        }, 1);
+        assert(stageFiveVictory.campaignVictory &&
+          stageFiveVictory.campaignComplete &&
+          stageFiveVictory.checkpointOutcome === "campaign-victory" &&
+          stageFiveVictory.stage === 5 &&
+          stageFiveVictory.stageScore === 100_000_000 &&
+          stageFiveVictory.pendingLegacyChoices.length === 0,
+          "Meeting the Stage 5 target on Run 5 creates a definitive campaign victory without entering Stage 6.");
         const belowStageTarget = campaign.recordCampaignRun({
           ...newProgress(),
           stageRunsCompleted: 4,
@@ -617,6 +663,56 @@
           belowStageTarget.checkpointOutcome === "campaign-complete" &&
           belowStageTarget.unlockedBrickTiers.join(",") === "red",
           "A cumulative Stage 1 score below 1,000 ends the campaign and resets brick colours.");
+        const campaignStatsGame = new BreakfinityGame({
+          ...newProgress(),
+          stage: 5,
+          stageTarget: campaign.stageTarget(5),
+          stageRunsCompleted: 4,
+          stageScore: 99_999_999,
+          stageRunScores: [0, 0, 0, 0],
+          campaignRunScores: [0, 0, 0, 0],
+          campaignRunsCompleted: 24,
+          campaignScore: 99_999_999,
+          purchasedNodeIds: []
+        });
+        campaignStatsGame.damage = 1;
+        campaignStatsGame.bricksDestroyed = 1;
+        campaignStatsGame.bestCombo = 3;
+        campaignStatsGame.runCurrencyUnits = 40;
+        campaignStatsGame.runPlaytimeSeconds = 60;
+        campaignStatsGame.runPowerUpsCollected = 2;
+        campaignStatsGame.completeRun();
+        assert(campaignStatsGame.progress.campaignStats.campaignScore === 100_000_010 &&
+          campaignStatsGame.progress.campaignStats.totalDamage === 1 &&
+          campaignStatsGame.progress.campaignStats.bricksDestroyed === 1 &&
+          campaignStatsGame.progress.campaignStats.bestCombo === 3 &&
+          campaignStatsGame.progress.campaignStats.currencyEarned === 10 &&
+          campaignStatsGame.progress.campaignStats.playtimeSeconds === 60 &&
+          campaignStatsGame.progress.campaignStats.powerUpsCollected === 2 &&
+          campaignStatsGame.progress.completedCampaignResult.submission_id,
+          "Victory persists isolated campaign totals and a resumable leaderboard submission ID.");
+        const validSubmission = {
+          schema_version: 1,
+          submission_id: "00000000-0000-4000-8000-000000000001",
+          player_id: "00000000-0000-4000-8000-000000000002",
+          player_name: "Test Player",
+          country_code: "GB",
+          campaign_score: 100_000_000,
+          cycle_number: 2,
+          highest_stage: 5,
+          runs_completed: 25,
+          highest_run_score: 20_000_000,
+          total_damage: 500_000,
+          bricks_destroyed: 1000,
+          best_combo: 30,
+          currency_earned: 10000,
+          playtime_seconds: 1500,
+          power_ups_collected: 20
+        };
+        assert(cloud.validLeaderboardPayload(validSubmission) &&
+          !cloud.validLeaderboardPayload({ ...validSubmission, player_name: "<script>" }) &&
+          !cloud.validLeaderboardPayload({ ...validSubmission, country_code: "XX" }),
+          "Leaderboard payload validation accepts valid names/countries and rejects unsafe or unsupported values.");
         const stageTargetGame = new BreakfinityGame({
           ...newProgress(),
           stageTarget: 100

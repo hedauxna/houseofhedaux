@@ -17,6 +17,7 @@
           <div class="title-line"><h1>BREAKFINITY</h1></div>
         </div>
         <div class="header-actions">
+          <button class="leaderboard-button" id="open-leaderboard" type="button">BOARD</button>
           <button class="new-game-button" id="new-game" type="button">RESET<br>CAMPAIGN</button>
           <details class="developer-menu" hidden>
             <summary>DEV</summary>
@@ -76,6 +77,11 @@
             <div><dt>Cash Earned</dt><dd id="summary-currency">$0</dd></div>
             <div><dt>Run Duration</dt><dd id="summary-duration">1:00</dd></div>
           </dl>
+          <section id="summary-stage-progress" class="stage-summary-progress" aria-label="Stage progress">
+            <p><span id="summary-stage-progress-title">STAGE 1 PROGRESS</span><strong id="summary-stage-progress-values">0 / 1,000</strong></p>
+            <div class="stage-summary-progress-track"><span id="summary-stage-progress-fill"></span></div>
+            <small id="summary-stage-progress-state">1,000 remaining</small>
+          </section>
           <section id="game-over-explanation" class="game-over-explanation" hidden>
             <strong id="game-over-stage-missed">TARGET MISSED</strong>
             <p id="game-over-regression-copy">Your permanent Legacy upgrades and saved cash will carry forward.</p>
@@ -144,6 +150,38 @@
               <button id="upgrade-modal-cancel" type="button">CANCEL</button>
             </div>
           </div>
+        </div>
+      </section>
+      <section id="victory-screen" class="victory-screen" aria-labelledby="victory-title" hidden>
+        <div class="victory-particles" aria-hidden="true"></div>
+        <p class="victory-kicker">CAMPAIGN VICTORY</p>
+        <h2 id="victory-title">BREAKFINITY COMPLETE!</h2>
+        <p id="victory-cycle">CYCLE 1</p>
+        <div class="victory-score"><span>FINAL CAMPAIGN SCORE</span><strong id="victory-final-score">0</strong><small id="victory-personal-best" hidden>NEW PERSONAL BEST</small></div>
+        <dl id="victory-stats" class="victory-stats"></dl>
+        <form id="leaderboard-form" class="leaderboard-form">
+          <h3>ENTER THE LEADERBOARD</h3>
+          <label>PLAYER NAME<input id="leaderboard-name" maxlength="24" minlength="2" autocomplete="nickname" required></label>
+          <label>COUNTRY<select id="leaderboard-country" required></select></label>
+          <p id="leaderboard-submit-message" class="leaderboard-submit-message" aria-live="polite"></p>
+          <button id="submit-leaderboard-score" type="submit">SUBMIT SCORE</button>
+        </form>
+        <div class="victory-actions">
+          <button id="victory-view-leaderboard" type="button">VIEW LEADERBOARD</button>
+          <button id="victory-new-campaign" type="button">NEW CAMPAIGN</button>
+        </div>
+      </section>
+      <section id="leaderboard-screen" class="leaderboard-screen" aria-labelledby="leaderboard-title" hidden>
+        <header>
+          <div><p>BREAKFINITY</p><h2 id="leaderboard-title">LEADERBOARD</h2></div>
+          <button id="close-leaderboard" type="button">BACK</button>
+        </header>
+        <p id="leaderboard-status" class="leaderboard-status">Loading scores...</p>
+        <div class="leaderboard-table-wrap">
+          <table>
+            <thead><tr><th>RANK</th><th>PLAYER</th><th>COUNTRY</th><th>SCORE</th><th>CYCLE</th></tr></thead>
+            <tbody id="leaderboard-rows"></tbody>
+          </table>
         </div>
       </section>
       <section id="legacy-overview" class="legacy-overview" aria-labelledby="legacy-overview-title" hidden>
