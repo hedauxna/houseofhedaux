@@ -46,6 +46,13 @@ export const BREAKFINITY_CONFIG = Object.freeze({
   brickDestroyScore: 10,
   missedBallTimePenalty: 10,
   multiballRegenerationSeconds: 30,
+  brickDescent: Object.freeze({
+    intervalSeconds: 10,
+    distanceRows: 1,
+    animationSeconds: 0.25,
+    warningSeconds: 2,
+    lowerBoundary: PADDLE_Y - 28
+  }),
   scoreTransferDuration: 1200
 });
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -138,6 +145,9 @@ export class BreakfinityGame {
     this.lastHitMultiplier = 1;
     this.floatingFeedback = [];
     this.powerUps = [];
+    this.powerUpStates = new Map(ELEMENTAL_ABILITIES.map(ability =>
+      [ability.id, "available"]
+    ));
     this.activeAbilities = new Map();
     this.arcs = [];
     this.shockwaves = [];
@@ -149,6 +159,10 @@ export class BreakfinityGame {
     this.timeRemaining = this.runDuration;
     this.spawnTimer = 0;
     this.brickSpawnInterval = brickProductionInterval(this.progress);
+    this.brickDescentOffset = 0;
+    this.brickDescentTimer = BREAKFINITY_CONFIG.brickDescent.intervalSeconds;
+    this.brickDescentAnimation = null;
+    this.brickDescentStopped = false;
     this.runStarted = false;
     this.multiballInitialized = false;
     this.multiballRegenerationCooldowns = [];
@@ -189,7 +203,7 @@ export class BreakfinityGame {
         const index = row * BRICK_SLOT_COLUMNS + column;
         if (occupied.has(index)) continue;
         const x = BRICK_LEFT + column * BRICK_COLUMN_STEP;
-        const y = BRICK_AREA_TOP + row * BRICK_ROW_STEP;
+        const y = BRICK_AREA_TOP + row * BRICK_ROW_STEP + this.brickDescentOffset;
         if (y + BRICK_HEIGHT > BRICK_AREA_TOP + BRICK_AREA_HEIGHT) continue;
         candidates.push({ index, x, y });
       }
@@ -236,6 +250,7 @@ export class BreakfinityGame {
 
   spawnBrick() {
     if (this.bricks.length >= BREAKFINITY_CONFIG.maxActiveBricks) return false;
+    if (this.brickDescentAnimation) return false;
     return this.addBrick();
   }
 
@@ -302,6 +317,7 @@ export class BreakfinityGame {
   }
 
   flushBrickSpawns() {
+    if (this.brickDescentAnimation) return;
     if (this.pendingBrickSpawns === 0 && this.bricks.length > 0) return;
     const requested = this.pendingBrickSpawns || (this.bricks.length === 0 ? 1 : 0);
     this.pendingBrickSpawns = 0;
@@ -430,9 +446,16 @@ export class BreakfinityGame {
   maybeDropPowerUp(brick) {
     if (brick.dropRolled) return;
     brick.dropRolled = true;
-    const unlocked = ELEMENTAL_ABILITIES.filter(ability => this.unlockedAbilityIds.has(ability.id));
+    const unlocked = ELEMENTAL_ABILITIES.filter(ability =>
+      this.unlockedAbilityIds.has(ability.id)
+    );
     if (!unlocked.length || Math.random() >= POWER_UP_BALANCE.dropChance) return;
-    const ability = unlocked[Math.floor(Math.random() * unlocked.length)];
+    const eligible = unlocked.filter(ability =>
+      this.powerUpStates.get(ability.id) === "available"
+    );
+    if (!eligible.length) return;
+    const ability = eligible[Math.floor(Math.random() * eligible.length)];
+    this.powerUpStates.set(ability.id, "dropping");
     this.powerUps.push({
       abilityId: ability.id,
       x: brick.x + BRICK_WIDTH / 2,
@@ -444,7 +467,10 @@ export class BreakfinityGame {
   activateAbility(abilityId) {
     const ability = abilityDefinition(abilityId);
     if (!this.unlockedAbilityIds.has(abilityId)) return;
+    if (this.powerUpStates.get(abilityId) !== "dropping" &&
+        this.activeAbilities.has(abilityId)) return;
     this.activeAbilities.set(abilityId, ability.duration * this.runPowerUpDurationMultiplier);
+    this.powerUpStates.set(abilityId, "active");
     this.pendingAbilityActivation = ability;
   }
 
@@ -452,7 +478,10 @@ export class BreakfinityGame {
     for (const [abilityId, remaining] of this.activeAbilities) {
       const next = Math.max(0, remaining - dt);
       if (next) this.activeAbilities.set(abilityId, next);
-      else this.activeAbilities.delete(abilityId);
+      else {
+        this.activeAbilities.delete(abilityId);
+        this.powerUpStates.set(abilityId, "available");
+      }
     }
     for (const brick of [...this.bricks]) {
       if (brick.burnRemaining <= 0) continue;
@@ -492,7 +521,15 @@ export class BreakfinityGame {
         powerUp.caught = true;
       }
     }
-    this.powerUps = this.powerUps.filter(powerUp => !powerUp.caught && powerUp.y < HEIGHT + POWER_UP_BALANCE.pickupSize);
+    this.powerUps = this.powerUps.filter(powerUp => {
+      const remains = !powerUp.caught &&
+        powerUp.y < HEIGHT + POWER_UP_BALANCE.pickupSize;
+      if (!remains && !powerUp.caught &&
+          this.powerUpStates.get(powerUp.abilityId) === "dropping") {
+        this.powerUpStates.set(powerUp.abilityId, "available");
+      }
+      return remains;
+    });
   }
 
   completeRun() {
@@ -527,6 +564,10 @@ export class BreakfinityGame {
     this.multiballRegenerationCooldowns.length = 0;
     this.activeAbilities.clear();
     this.powerUps.length = 0;
+    for (const abilityId of this.powerUpStates.keys()) {
+      this.powerUpStates.set(abilityId, "available");
+    }
+    this.brickDescentAnimation = null;
     this.pendingAbilityActivation = null;
     this.persist(this.progress);
   }
@@ -638,6 +679,58 @@ export class BreakfinityGame {
     }
   }
 
+  beginBrickDescent() {
+    if (this.brickDescentStopped || this.brickDescentAnimation ||
+        this.state !== "playing" || !this.bricks.length) return false;
+    const distance = BRICK_ROW_STEP *
+      BREAKFINITY_CONFIG.brickDescent.distanceRows;
+    const lowestBrick = Math.max(...this.bricks.map(brick =>
+      brick.y + BRICK_HEIGHT));
+    if (lowestBrick + distance > BREAKFINITY_CONFIG.brickDescent.lowerBoundary) {
+      this.brickDescentStopped = true;
+      this.brickDescentTimer = BREAKFINITY_CONFIG.brickDescent.intervalSeconds;
+      return false;
+    }
+    this.brickDescentAnimation = {
+      elapsed: 0,
+      duration: BREAKFINITY_CONFIG.brickDescent.animationSeconds,
+      distance,
+      starts: new Map(this.bricks.map(brick => [brick, brick.y]))
+    };
+    return true;
+  }
+
+  updateBrickDescent(dt) {
+    if (!this.runStarted || this.state !== "playing" || this.timeRemaining <= 0 ||
+        this.brickDescentStopped) return;
+    if (this.brickDescentAnimation) {
+      this.brickDescentAnimation.elapsed += dt;
+      const progress = clamp(
+        this.brickDescentAnimation.elapsed /
+          this.brickDescentAnimation.duration,
+        0,
+        1
+      );
+      const eased = progress * progress * (3 - 2 * progress);
+      for (const brick of this.bricks) {
+        const start = this.brickDescentAnimation.starts.get(brick);
+        if (start !== undefined) {
+          brick.y = start + this.brickDescentAnimation.distance * eased;
+        }
+      }
+      if (progress >= 1) {
+        this.brickDescentOffset += this.brickDescentAnimation.distance;
+        this.brickDescentAnimation = null;
+      }
+      return;
+    }
+    this.brickDescentTimer = Math.max(0, this.brickDescentTimer - dt);
+    if (this.brickDescentTimer === 0) {
+      this.brickDescentTimer = BREAKFINITY_CONFIG.brickDescent.intervalSeconds;
+      this.beginBrickDescent();
+    }
+  }
+
   update(dt, elapsed = dt) {
     if (this.state === "complete") return;
     if (this.balls && this.ball && this.balls[0] !== this.ball) {
@@ -701,15 +794,22 @@ export class BreakfinityGame {
             ball.penetratedBricks.add(brick.index);
             continue;
           }
-          if (previousY + BALL_RADIUS <= brick.y || previousY - BALL_RADIUS >= brick.y + BRICK_HEIGHT) {
+          if (previousY + BALL_RADIUS <= brick.y ||
+              previousY - BALL_RADIUS >= brick.y + BRICK_HEIGHT) {
             ball.vy = -ball.vy;
             ball.y = previousY;
           } else if (previousX + BALL_RADIUS <= brick.x || previousX - BALL_RADIUS >= brick.x + BRICK_WIDTH) {
             ball.vx = -ball.vx;
             ball.x = previousX;
           } else {
-            ball.vy = -ball.vy;
-            ball.y = previousY;
+            const brickCenterY = brick.y + BRICK_HEIGHT / 2;
+            if (ball.y <= brickCenterY) {
+              ball.vy = -Math.abs(ball.vy);
+              ball.y = brick.y - BALL_RADIUS - 0.01;
+            } else {
+              ball.vy = Math.abs(ball.vy);
+              ball.y = brick.y + BRICK_HEIGHT + BALL_RADIUS + 0.01;
+            }
           }
           break;
         }
@@ -747,6 +847,7 @@ export class BreakfinityGame {
     this.updateEffects(activeDt);
     this.updateMultiballRegeneration(activeDt);
     this.updatePowerUps(activeDt);
+    this.updateBrickDescent(activeDt);
     this.updateBrickSurge(activeDt);
     this.flushBrickSpawns();
     this.checkStageTarget();
@@ -903,6 +1004,30 @@ function render(ctx, game, time) {
         ctx.fill();
       }
     }
+    if (game.brickDescentAnimation) {
+      ctx.globalAlpha = 0.42;
+      ctx.shadowColor = "#e5ae4d";
+      ctx.shadowBlur = 5;
+      ctx.strokeStyle = "#f0c66f";
+      ctx.lineWidth = 1.25;
+      roundedRect(ctx, -BRICK_WIDTH / 2 - 1, -BRICK_HEIGHT / 2 - 1,
+        BRICK_WIDTH + 2, BRICK_HEIGHT + 2, 5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (game.state === "playing" && !game.brickDescentStopped &&
+      !game.brickDescentAnimation &&
+      game.brickDescentTimer <= BREAKFINITY_CONFIG.brickDescent.warningSeconds) {
+    ctx.save();
+    ctx.globalAlpha = 0.48 + 0.12 *
+      Math.sin(game.brickDescentTimer * Math.PI);
+    ctx.fillStyle = "#f1c56a";
+    ctx.font = "800 10px Segoe UI, Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.letterSpacing = "1px";
+    ctx.fillText("BRICKS DESCENDING", WIDTH / 2, 408);
     ctx.restore();
   }
   for (const arc of game.arcs) {

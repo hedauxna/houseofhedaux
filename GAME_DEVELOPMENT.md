@@ -96,6 +96,10 @@ The gameplay statistics use larger labels and values while reducing header gaps.
 
 Gold bricks use a dedicated deep metallic gradient, champagne highlight, stronger border and static lightweight glow. The six other tiers retain their existing visual treatment.
 
+Elemental pickups use independent AVAILABLE, DROPPING and ACTIVE state. The existing drop chance runs once per destroyed brick, and only AVAILABLE unlocked types are eligible; misses and expirations release their type immediately, while run completion clears all temporary pickup state.
+
+Brick descent runs every 10 seconds of active play. The full existing formation moves down one 6px-grid row over 250ms while retaining brick identity, health, effects and logical grid indices. A two-second amber canvas warning precedes the move, and descent stops before the lowest brick crosses the configurable paddle-area safety boundary. The canvas overlay and animation do not participate in page layout, so arena dimensions remain fixed.
+
 Upgrade Tier I and II prices are unchanged. Tier III applies a 25% increase, while Tiers IV and V apply a 100% increase, rounded centrally in `games/breakfinity-skills.js`. Purchased ownership and effects remain unchanged. Desktop pointer movement over the control bar uses the same clamped paddle movement path as touch, keyboard and canvas input.
 
 ### Phase 5A campaign and Legacy foundation

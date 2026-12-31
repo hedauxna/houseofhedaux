@@ -26,6 +26,12 @@
           "Missed Ball Time Penalty is centrally configured as 10 seconds.");
         assert(gameModule.BREAKFINITY_CONFIG.multiballRegenerationSeconds === 30,
           "Multiball regeneration is centrally configured as 30 seconds.");
+        assert(gameModule.BREAKFINITY_CONFIG.brickDescent.intervalSeconds === 10 &&
+          gameModule.BREAKFINITY_CONFIG.brickDescent.distanceRows === 1 &&
+          gameModule.BREAKFINITY_CONFIG.brickDescent.animationSeconds === 0.25 &&
+          gameModule.BREAKFINITY_CONFIG.brickDescent.warningSeconds === 2 &&
+          gameModule.BREAKFINITY_CONFIG.brickDescent.lowerBoundary < 586,
+          "Brick descent timing, row distance, warning, animation and safety limit are centrally configured.");
         assert(newProgress().cycle === 1 && newProgress().campaignNumber === 1,
           "A fresh campaign starts at Cycle 1.");
         assert(branches.length === 4, "Exactly four branches exist.");
@@ -197,6 +203,36 @@
         frame.contentWindow.Math.random = dropRandom;
         assert(dropRolls === 2 && dropGame.powerUps.length === 1,
           "A destroyed brick performs only one drop roll; duplicate roll attempts cannot create a second drop.");
+        const availabilityGame = new BreakfinityGame(powerProgress);
+        frame.contentWindow.Math.random = () => 0;
+        availabilityGame.maybeDropPowerUp(availabilityGame.bricks[0]);
+        availabilityGame.maybeDropPowerUp(availabilityGame.bricks[1]);
+        assert(availabilityGame.powerUps.map(item => item.abilityId).join(",") ===
+            "flame,explosive" &&
+          availabilityGame.powerUpStates.get("flame") === "dropping" &&
+          availabilityGame.powerUpStates.get("explosive") === "dropping",
+          "Different AVAILABLE power-up types can drop independently without duplicating a DROPPING type.");
+        const flamePickup = availabilityGame.powerUps[0];
+        flamePickup.x = availabilityGame.paddleX + availabilityGame.paddleWidth / 2;
+        flamePickup.y = 580;
+        availabilityGame.updatePowerUps(0);
+        assert(availabilityGame.powerUpStates.get("flame") === "active" &&
+          availabilityGame.activeAbilities.has("flame"),
+          "Collecting a pickup transitions that power-up from DROPPING to ACTIVE.");
+        availabilityGame.maybeDropPowerUp(availabilityGame.bricks[2]);
+        assert(!availabilityGame.powerUps.some(item => item.abilityId === "flame"),
+          "An ACTIVE power-up cannot create another falling pickup.");
+        availabilityGame.activeAbilities.set("flame", 0.1);
+        availabilityGame.updateEffects(0.1);
+        assert(availabilityGame.powerUpStates.get("flame") === "available",
+          "An expired ACTIVE power-up immediately returns to AVAILABLE.");
+        const explosivePickup = availabilityGame.powerUps.find(item =>
+          item.abilityId === "explosive");
+        explosivePickup.y = 1000;
+        availabilityGame.updatePowerUps(0);
+        assert(availabilityGame.powerUpStates.get("explosive") === "available",
+          "A pickup that leaves the arena returns its type from DROPPING to AVAILABLE.");
+        frame.contentWindow.Math.random = originalRandom;
         const burnTarget = powerGame.bricks[0];
         burnTarget.health = 100;
         powerGame.applyElementalCollision(burnTarget, 0);
@@ -746,6 +782,77 @@
         geometryCollisionGame.update(0.03, 0.03);
         assert(geometryCollisionGame.ball.vy > 0,
           "Ball-to-brick collision and reflection remain aligned to the resized brick.");
+        const descentGame = new BreakfinityGame(newProgress());
+        descentGame.state = "playing";
+        descentGame.runStarted = true;
+        descentGame.brickDescentTimer = 0.01;
+        const descentStart = descentGame.bricks.map(brick => ({
+          brick,
+          x: brick.x,
+          y: brick.y,
+          health: brick.health,
+          tier: brick.tier
+        }));
+        descentGame.updateBrickDescent(0.01);
+        assert(descentGame.brickDescentAnimation &&
+          descentGame.bricks.every(brick =>
+            descentStart.some(item => item.brick === brick && item.y === brick.y)),
+          "The descent timer starts one simultaneous grid-row animation.");
+        descentGame.updateBrickDescent(
+          gameModule.BREAKFINITY_CONFIG.brickDescent.animationSeconds / 2
+        );
+        assert(descentGame.bricks.every(brick =>
+          brick.y > descentStart.find(item => item.brick === brick).y),
+          "Every brick moves smoothly during the descent animation.");
+        descentGame.updateBrickDescent(
+          gameModule.BREAKFINITY_CONFIG.brickDescent.animationSeconds / 2
+        );
+        assert(!descentGame.brickDescentAnimation &&
+          descentGame.brickDescentOffset ===
+            gameModule.BRICK_GEOMETRY.rowStep &&
+          descentGame.bricks.every(brick => {
+            const start = descentStart.find(item => item.brick === brick);
+            return brick.x === start.x &&
+              brick.y === start.y + gameModule.BRICK_GEOMETRY.rowStep &&
+              brick.health === start.health &&
+              brick.tier === start.tier;
+          }),
+          "One completed descent moves all bricks by one row while preserving health, colour and columns.");
+        const lowerLimitGame = new BreakfinityGame(newProgress());
+        lowerLimitGame.state = "playing";
+        lowerLimitGame.runStarted = true;
+        lowerLimitGame.bricks.forEach(brick => {
+          brick.y = gameModule.BREAKFINITY_CONFIG.brickDescent.lowerBoundary -
+            20 - gameModule.BRICK_GEOMETRY.rowStep + 1;
+        });
+        assert(!lowerLimitGame.beginBrickDescent() &&
+          lowerLimitGame.brickDescentStopped &&
+          lowerLimitGame.bricks.every(brick =>
+            brick.y + 20 <= gameModule.BREAKFINITY_CONFIG.brickDescent.lowerBoundary),
+          "Bricks stop descending before crossing the paddle-area safety boundary.");
+        const movingCollisionGame = new BreakfinityGame(newProgress());
+        movingCollisionGame.state = "playing";
+        movingCollisionGame.runStarted = true;
+        const movingCollisionBrick = movingCollisionGame.bricks[0];
+        movingCollisionBrick.health = 100;
+        movingCollisionBrick.maxHealth = 100;
+        movingCollisionGame.ball.x = movingCollisionBrick.x +
+          gameModule.BRICK_GEOMETRY.width / 2;
+        movingCollisionGame.ball.y = movingCollisionBrick.y + 10;
+        movingCollisionGame.ball.vx = 0;
+        movingCollisionGame.ball.vy = 100;
+        movingCollisionGame.update(0.01, 0);
+        assert(Number.isFinite(movingCollisionGame.ball.y) &&
+          (movingCollisionGame.ball.y + 6 <= movingCollisionBrick.y ||
+           movingCollisionGame.ball.y - 6 >= movingCollisionBrick.y + 20),
+          "A ball already overlapping a moving brick boundary is safely resolved without trapping.");
+        descentGame.completeRun();
+        const stoppedTimer = descentGame.brickDescentTimer;
+        descentGame.updateBrickDescent(10);
+        assert(descentGame.state === "complete" &&
+          descentGame.brickDescentTimer === stoppedTimer &&
+          [...descentGame.powerUpStates.values()].every(state => state === "available"),
+          "Brick descent stops and temporary power-up states clear when the run completes.");
         const wallGame = new BreakfinityGame(newProgress());
         wallGame.state = "playing";
         wallGame.runStarted = true;
