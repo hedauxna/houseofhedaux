@@ -691,6 +691,29 @@
           campaignStatsGame.progress.campaignStats.powerUpsCollected === 2 &&
           campaignStatsGame.progress.completedCampaignResult.submission_id,
           "Victory persists isolated campaign totals and a resumable leaderboard submission ID.");
+        const postVictoryReset = progressModule.startCampaignAfterVictory({
+          ...campaignStatsGame.progress,
+          currencyUnits: 4000,
+          purchasedNodeIds: ["power-damage-1"],
+          permanentNodeIds: ["endurance-duration-1"],
+          legacyClaimedNodeIds: ["endurance-duration-1"],
+          legacyRewardsClaimed: 1,
+          levels: skills.purchasedPathLevels(["power-damage-1"])
+        });
+        assert(postVictoryReset.cycle === 1 &&
+          postVictoryReset.stage === 1 &&
+          postVictoryReset.stageRunsCompleted === 0 &&
+          postVictoryReset.currencyUnits === 0 &&
+          postVictoryReset.purchasedNodeIds.length === 0 &&
+          postVictoryReset.permanentNodeIds.length === 0 &&
+          postVictoryReset.legacyClaimedNodeIds.length === 0 &&
+          postVictoryReset.legacyRewardsClaimed === 0 &&
+          postVictoryReset.unlockedBrickTiers.join(",") === "red" &&
+          postVictoryReset.totalScore === campaignStatsGame.progress.totalScore &&
+          postVictoryReset.bestRunScore === campaignStatsGame.progress.bestRunScore &&
+          postVictoryReset.pendingCampaignResults.length === 1 &&
+          new BreakfinityGame(postVictoryReset).runDuration === 60,
+          "Post-victory New Campaign fully resets gameplay while preserving historical stats and the unsubmitted result.");
         const validSubmission = {
           schema_version: 1,
           submission_id: "00000000-0000-4000-8000-000000000001",

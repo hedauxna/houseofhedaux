@@ -2117,6 +2117,8 @@ Brick health report:
     victoryScreen.hidden = false;
     victoryScreen.focus({ preventScroll: true });
     const submission = game.progress.leaderboardSubmission;
+    document.querySelector("#victory-new-campaign").hidden =
+      !game.progress.campaignVictory;
     if (submission?.status === "submitted") {
       leaderboardName.value = submission.player_name || "";
       leaderboardCountry.value = submission.country_code || "GB";
@@ -2124,6 +2126,16 @@ Brick health report:
       leaderboardCountry.disabled = true;
       leaderboardSubmit.disabled = true;
       leaderboardSubmit.textContent = "SCORE SUBMITTED";
+      game.progress = {
+        ...game.progress,
+        pendingCampaignResults: (game.progress.pendingCampaignResults || [])
+          .filter(result =>
+            result.submission_id !== payload.submission_id
+          )
+      };
+      if (!persistProgress(game.progress)) {
+        throw new Error("The score was submitted but pending recovery could not be cleared.");
+      }
       leaderboardMessage.textContent = `Submitted · Rank ${submission.rank}`;
     }
     playVictorySound();
@@ -2214,9 +2226,19 @@ Brick health report:
       leaderboardSubmit.textContent = "SCORE SUBMITTED";
     } catch (error) {
       console.error("Could not submit Breakfinity leaderboard score.", error);
+      if (params.has("breakfinityDebug")) {
+        console.error("Breakfinity leaderboard diagnostics", {
+          httpStatus: error.httpStatus || null,
+          databaseCode: error.databaseCode || null,
+          databaseHint: error.databaseHint || null,
+          message: error.message,
+          response: error.databaseResponse || null
+        });
+      }
       leaderboardMessage.classList.add("error");
-      leaderboardMessage.textContent =
-        "Submission failed. Your result is saved; try again.";
+      leaderboardMessage.textContent = params.has("breakfinityDebug")
+        ? `Submission failed${error.httpStatus ? ` (HTTP ${error.httpStatus})` : ""}: ${error.databaseCode ? `${error.databaseCode} — ` : ""}${error.message}`
+        : "Submission failed. Your result is saved; try again.";
     } finally {
       leaderboardSubmit.disabled =
         game.progress.leaderboardSubmission?.status === "submitted";
@@ -2233,6 +2255,9 @@ Brick health report:
     status.textContent = "Loading scores...";
     const rows = document.querySelector("#leaderboard-rows");
     rows.replaceChildren();
+    const pendingButton = document.querySelector("#submit-pending-result");
+    const hasPending = (game.progress.pendingCampaignResults || []).length > 0;
+    pendingButton.hidden = !hasPending;
     try {
       const entries = await fetchLeaderboard(100);
       status.textContent = entries.length
@@ -2262,7 +2287,26 @@ Brick health report:
       status.textContent =
         "Leaderboard unavailable. Please retry after the database migration is applied.";
     }
+
     document.querySelector("#close-leaderboard").focus({ preventScroll: true });
+  }
+
+  function restorePendingVictoryResult() {
+    const pending = [...(game.progress.pendingCampaignResults || [])].at(-1);
+    if (!pending) return;
+    game.progress = {
+      ...game.progress,
+      completedCampaignResult: pending,
+      leaderboardSubmission: { status: "pending", rank: null }
+    };
+    if (!persistProgress(game.progress)) return;
+    leaderboardOpen = false;
+    leaderboardScreen.hidden = true;
+    gameShell.classList.remove("leaderboard-active");
+    victoryScreen.hidden = false;
+    gameShell.classList.add("victory-active");
+    document.querySelector("#victory-new-campaign").hidden = true;
+    renderVictoryScreen();
   }
 
   function closeLeaderboard() {
@@ -2525,6 +2569,8 @@ Brick health report:
   document.querySelector("#open-leaderboard").addEventListener("click", renderLeaderboard);
   document.querySelector("#victory-view-leaderboard").addEventListener("click", renderLeaderboard);
   document.querySelector("#close-leaderboard").addEventListener("click", closeLeaderboard);
+  document.querySelector("#submit-pending-result")
+    .addEventListener("click", restorePendingVictoryResult);
   document.querySelector("#victory-new-campaign").addEventListener("click", () => {
     if (!game.progress.campaignVictory) return;
     const updated = startCampaignAfterVictory(game.progress);

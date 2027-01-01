@@ -70,7 +70,15 @@ async function request(path, options = {}) {
     });
     if (!response.ok) {
       const body = (await response.text()).slice(0, 500);
-      const error = new Error(`Leaderboard request failed (HTTP ${response.status}).`);
+      let databaseError = null;
+      try { databaseError = JSON.parse(body); } catch {}
+      const error = new Error(
+        databaseError?.message ||
+        `Leaderboard request failed (HTTP ${response.status}).`
+      );
+      error.httpStatus = response.status;
+      error.databaseCode = databaseError?.code || null;
+      error.databaseHint = databaseError?.hint || null;
       error.databaseResponse = body;
       throw error;
     }

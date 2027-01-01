@@ -32,6 +32,7 @@ export function newProgress() {
     legacyEffects: emptyLegacyEffects(),
     permanentNodeIds: [],
     legacyClaimedNodeIds: [],
+    pendingCampaignResults: [],
     ...newCampaignProgress(),
     migrationReport: []
   };
@@ -356,6 +357,11 @@ export function validateProgressV5(progress) {
       progress.bestCampaignScore >= 0
       ? progress.bestCampaignScore
       : 0,
+    pendingCampaignResults: Array.isArray(progress.pendingCampaignResults)
+      ? progress.pendingCampaignResults.filter(result =>
+          result && /^[0-9a-f-]{36}$/i.test(result.submission_id || "")
+        )
+      : [],
     unlockedBrickTiers: validated.campaignComplete
       ? ["red"] : unlockedTiersForCampaignScore(validated.campaignScore),
     permanentNodeIds,
@@ -450,17 +456,25 @@ export function startCampaignAfterVictory(progress) {
   if (!progress.campaignVictory || !progress.campaignComplete) {
     throw new Error("A completed victorious campaign is required.");
   }
+  const fresh = newProgress();
+  const pendingResults = [
+    ...(progress.pendingCampaignResults || []),
+    ...(!progress.leaderboardSubmission?.status ||
+        progress.leaderboardSubmission.status !== "submitted"
+      ? [progress.completedCampaignResult].filter(Boolean)
+      : [])
+  ];
   return {
-    ...progress,
-    ...newCampaignProgress(progress.cycle + 1, 1),
-    purchasedNodeIds: [],
-    levels: emptyLevels(),
-    legacyEffects: emptyLegacyEffects(),
-    unlockedBrickTiers: ["red"],
+    ...fresh,
+    totalScore: progress.totalScore,
+    bestRunScore: progress.bestRunScore,
+    bestCampaignScore: progress.bestCampaignScore,
+    lifetimeBestCombo: progress.lifetimeBestCombo,
+    runCount: progress.runCount,
+    migrationReport: progress.migrationReport || [],
+    pendingCampaignResults: pendingResults,
     preRunShopPending: true,
-    checkpointOutcome: null,
-    completedCampaignResult: null,
-    leaderboardSubmission: null
+    checkpointOutcome: null
   };
 }
 

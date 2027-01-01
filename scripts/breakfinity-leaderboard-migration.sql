@@ -19,6 +19,26 @@ create table if not exists public.breakfinity_scores (
   created_at timestamptz not null default now()
 );
 
+alter table public.breakfinity_scores
+  add column if not exists submission_id uuid,
+  add column if not exists player_id uuid,
+  add column if not exists player_name text,
+  add column if not exists country_code text,
+  add column if not exists campaign_score bigint,
+  add column if not exists cycle_number integer,
+  add column if not exists highest_stage integer,
+  add column if not exists runs_completed integer,
+  add column if not exists highest_run_score bigint,
+  add column if not exists total_damage bigint,
+  add column if not exists bricks_destroyed bigint,
+  add column if not exists best_combo integer,
+  add column if not exists currency_earned bigint,
+  add column if not exists playtime_seconds bigint,
+  add column if not exists power_ups_collected integer,
+  add column if not exists approved boolean default true,
+  add column if not exists received_at timestamptz default now(),
+  add column if not exists created_at timestamptz default now();
+
 create index if not exists breakfinity_scores_ranking_idx
   on public.breakfinity_scores
   (campaign_score desc, created_at asc, submission_id asc)
